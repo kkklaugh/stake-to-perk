@@ -17,11 +17,18 @@ async function main(){
  const creator=await testWallet(provider),member=await testWallet(provider);
  const creatorAddress=await creator.getChangeAddress(),memberAddress=await member.getChangeAddress();
  const id=stakeIdentity(creatorAddress),memberKey=paymentKeyHash(memberAddress);
- console.log("Preprod disposable creator test address (official free faucet only):\n"+creatorAddress);
- console.log("https://docs.cardano.org/cardano-testnet/tools/faucet/ — waiting up to 15 minutes. No keys persisted.");
- const deadline=Date.now()+900_000;
+ const defaultFaucet="addr_test1vzpwq95z3xyum8vqndgdd9mdnmafh3djcxnc6jemlgdmswcve6tkw";
+ const returnAddress=process.env.PREPROD_RETURN_ADDRESS?.trim()||defaultFaucet;
+ if(!returnAddress.startsWith("addr_test1"))throw Error("Return address must be a Preprod testnet key address.");
+ paymentKeyHash(returnAddress);
+ const minutes=Number(process.env.PREPROD_FUNDING_WAIT_MINUTES||15);
+ if(!Number.isSafeInteger(minutes)||minutes<1||minutes>30)throw Error("Funding wait must be 1–30 minutes.");
+ console.log("Preprod disposable creator test address (free faucet or explicitly authorized independent test wallet):\n"+creatorAddress);
+ console.log("Waiting up to "+minutes+" minutes for test ADA; no keys persisted. Unused funds return to the declared testnet source.");
+ const deadline=Date.now()+minutes*60_000;
+ let fundingInputTxs:string[]=[];
  while(true){
-  try{const balance=(await provider.fetchAddressUTxOs(creatorAddress)).reduce((n,u)=>n+BigInt(u.output.amount.find(a=>a.unit==="lovelace")?.quantity??0),0n);if(balance>=60_000_000n)break;}catch{}
+  try{const incoming=await provider.fetchAddressUTxOs(creatorAddress);const balance=incoming.reduce((n,u)=>n+BigInt(u.output.amount.find(a=>a.unit==="lovelace")?.quantity??0),0n);if(balance>=60_000_000n){fundingInputTxs=[...new Set(incoming.map(u=>u.input.txHash))];break;}}catch{}
   if(Date.now()>deadline)throw Error("Faucet funds not confirmed; no deployment.");
   await wait(6000);
  }
@@ -29,7 +36,7 @@ async function main(){
   await built.sign({signers:wallet,partial:false});await built.submit();await waitForTx(provider,built.txHash,300_000);
   console.log(label+": "+built.txHash);return built.txHash;
  };
- const record:Record<string,unknown>={network,stage:"funded",snapshotSource:"preprod-koios-history",memberPaymentKey:memberKey,creatorPaymentKey:id.creator,creatorStakeKey:id.stake,creatorStakeAddress:id.rewardAddress};
+ const record:Record<string,unknown>={network,stage:"funded",snapshotSource:"preprod-koios-history",memberPaymentKey:memberKey,creatorPaymentKey:id.creator,creatorStakeKey:id.stake,creatorStakeAddress:id.rewardAddress,fundingInputTxs,unusedTestAdaReturnAddress:returnAddress};
  mkdirSync(resolve("../deployments"),{recursive:true});
  writeFileSync(path,JSON.stringify(record,null,2)+"\n",{flag:"wx"});
  const save=()=>writeFileSync(path,JSON.stringify(record,null,2)+"\n");
@@ -100,19 +107,19 @@ async function main(){
  }else record.rewardWithdrawal="pending: no confirmed withdrawable rewards; no epoch waited";
  save();
  console.log("Recorded evidence:",path);
- // Return disposable test change to the official Preprod faucet; registry and
+ // Return disposable test change to the declared Preprod funding source; registry and
  // registration deposits remain as published testnet evidence.
- const faucet="addr_test1vzpwq95z3xyum8vqndgdd9mdnmafh3djcxnc6jemlgdmswcve6tkw";
+
  const returned:string[]=[];
  for(const [wallet,address] of [[creator,creatorAddress],[member,memberAddress]] as const){
   try{
    const u=await provider.fetchAddressUTxOs(address);
    if(!u.length)continue;
-   const sweep=await new TxBuilder({network,provider}).build(u.map(x=>spend.pubKey({utxo:x})),{payer:{changeAddress:faucet,utxos:[]}});
-   returned.push(await submit(sweep,wallet,"unused tADA returned to official faucet"));
-  }catch{console.log("Unused faucet return not confirmed; core deployment evidence retained.");}
+   const sweep=await new TxBuilder({network,provider}).build(u.map(x=>spend.pubKey({utxo:x})),{payer:{changeAddress:returnAddress,utxos:[]}});
+   returned.push(await submit(sweep,wallet,"unused tADA returned to declared testnet source"));
+  }catch{console.log("Unused test fund return not confirmed; core deployment evidence retained.");}
  }
- record.faucetReturnTxs=returned;save();
+ record.unusedTestAdaReturnTxs=returned;save();
 }
 main().catch(error=>{
  let msg=error instanceof Error?error.message:"Preprod deployment failed.";

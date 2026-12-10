@@ -1,0 +1,131 @@
+{
+  "network": "preprod",
+  "stage": "complete-subscription-round-confirmed",
+  "snapshotSource": "preprod-koios-history",
+  "memberPaymentKey": "5399509db9aa3143696b1ba33175dc47f482f2a37f0665aab5930769",
+  "creatorPaymentKey": "33d72a9d6a48de4e725454a84e8ce5f0b289192ceaa337bdfc890c41",
+  "creatorStakeKey": "618e129d33af06c349de21e922e2941dbbaf0cbdef0f7a9ee6a4e983",
+  "creatorStakeAddress": "stake_test1upscuy5axwhsds6fmcs7jghzjswmhtcvhhhs7757u6jwnqcl98gk7",
+  "fundingInputTxs": [
+    "eed63ad58843c1122f41bea7556c4d0c3f1a33ec6bc8fc97aa9fb639657e7c7b"
+  ],
+  "unusedTestAdaReturnAddress": "addr_test1vqadsjz7cvrkaj2htjy9r25crmlv87gewc52qqqpe09qrvcpxnq5u",
+  "fundingTx": "4ea44e800c69888caf32b8f6196a98f0258ee13f8ac2c2c879eac8a1a3111e00",
+  "stakeRegistrationDelegationTx": "a81896589f634bc6978db0a4b0b0f9d41846c0c4c4c0bc467a3f1e47c320bcda",
+  "stakePool": "pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys",
+  "stakeStatus": {
+    "known": true,
+    "registered": true,
+    "pool": "pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys",
+    "availableRewards": "0",
+    "drep": null
+  },
+  "settingsTx": "c77232a24e975f46affd0dfd3162c0e27a16b152f22d856fc462bb6e0f8b2e3f",
+  "settingsDeployment": {
+    "seedUtxo": {
+      "txHash": "4ea44e800c69888caf32b8f6196a98f0258ee13f8ac2c2c879eac8a1a3111e00",
+      "outputIndex": 0
+    },
+    "authKeyHash": "33d72a9d6a48de4e725454a84e8ce5f0b289192ceaa337bdfc890c41",
+    "applyDelay": 0
+  },
+  "plan": {
+    "terms": {
+      "minimum": "5000000",
+      "firstHeight": 5513986,
+      "periodBlocks": 12,
+      "periods": 2,
+      "creator": "33d72a9d6a48de4e725454a84e8ce5f0b289192ceaa337bdfc890c41",
+      "stake": "618e129d33af06c349de21e922e2941dbbaf0cbdef0f7a9ee6a4e983"
+    },
+    "seedUtxo": {
+      "txHash": "a81896589f634bc6978db0a4b0b0f9d41846c0c4c4c0bc467a3f1e47c320bcda",
+      "outputIndex": 0
+    },
+    "settings": {
+      "policyId": "a9b8762e5d9c3f1e099bfc3f088461e5e2f2eef03cb5c2bd6fc06838",
+      "tokenName": "73657474696e6773",
+      "address": "addr_test1wz5msa3wtkwr78sfn07r7zyyv8j79uhw7q7tts4adlqxswq9m46g9"
+    },
+    "publicationTxHash": "2ae5db5beef572c20ac30477779698980923a8d9339adc40fa1e1bdf0fe2c591",
+    "stakeAddress": "stake_test1upscuy5axwhsds6fmcs7jghzjswmhtcvhhhs7757u6jwnqcl98gk7",
+    "publicationPool": "pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys"
+  },
+  "planPolicyId": "e7f38453b4b8282a9a2799b59ac240f4896e58e3b2c0ce20793e881b",
+  "membershipAddress": "addr_test1wzjg4jy3qkgdytgqmcnh3n8w30lf2gqa2drvs8yvpvunchgrzulz3",
+  "hybridAddress": "addr_test1qpfej5yahx4rzsmfdvd6xvt4m3rlfqhj5dlsved2kkfsw6tp3cff6va0qmp5nh3pay3w99qahwhse000paafae4yaxps97uz6l",
+  "joinTx": "8fdea10fb7792bf0c29cbf51064291ace5efe780cab38111be09c516b09653aa",
+  "period0": {
+    "status": "eligible",
+    "snapshot": {
+      "point": {
+        "height": 5513986,
+        "hash": "4bf918ed4fb8739d9a1205148a35626db23525f08bb3047708b0cc9d8516982f",
+        "epoch": 330,
+        "slot": 141253098
+      },
+      "balance": "8000000",
+      "source": "preprod-koios-history"
+    }
+  },
+  "grantTx": "7b928c662e73413d067e24401668342ed68e308ec9bb2e6952ed4e01157e01be",
+  "redeemTx": "8ed98b0b4cf7174110998cd13e34b6d1d373ee61bdbda3d7fc45ed4afaaff265",
+  "exitTx": "bd456cbf570133af4ded0062575d50b8d794bd84722c1c234cce8fad9e88168d",
+  "principal": "8000000",
+  "exitFee": "165281",
+  "hybridEmptyAfterExit": true,
+  "period1": {
+    "status": "below-minimum",
+    "snapshot": {
+      "point": {
+        "height": 5513998,
+        "hash": "512370736b05212caf0108fed0707a1a59ba25fcb2a4f762dc33202f95b101e1",
+        "epoch": 330,
+        "slot": 141253428
+      },
+      "balance": "0",
+      "source": "preprod-koios-history"
+    }
+  },
+  "rewardStatus": {
+    "known": true,
+    "registered": true,
+    "pool": "pool1945cfqzmy2qe2z59mfdwm7jwqtucncfee5xkd8f4wu97zr8xuys",
+    "availableRewards": "0",
+    "drep": null
+  },
+  "rewardWithdrawal": "pending: no confirmed withdrawable rewards; no epoch waited",
+  "unusedTestAdaReturnTxs": [
+    "591cd201d2294434b6217fe689eab7227c282873b05e4978114a5cfdc6720169",
+    "95f416f39247618b5838b39b5ab036093d78105ff137af3bf7b494a99768047a"
+  ],
+  "period0AfterExit": {
+    "status": "eligible",
+    "snapshot": {
+      "point": {
+        "height": 5513986,
+        "hash": "4bf918ed4fb8739d9a1205148a35626db23525f08bb3047708b0cc9d8516982f",
+        "epoch": 330,
+        "slot": 141253098
+      },
+      "balance": "8000000",
+      "source": "preprod-koios-history"
+    }
+  },
+  "registryAfterRedemption": {
+    "entitlementCount": 1,
+    "redeemed": true,
+    "member": "5399509db9aa3143696b1ba33175dc47f482f2a37f0665aab5930769",
+    "period": 0
+  },
+  "independentVerification": {
+    "joinBlock": 5513980,
+    "grantBlock": 5513989,
+    "redeemBlock": 5513991,
+    "exitBlock": 5513992,
+    "principalReturned": "7834719",
+    "exitFee": "165281",
+    "stakeVoteDelegation": "drep_always_abstain",
+    "unusedTestAdaReturned": "84242492"
+  }
+}
