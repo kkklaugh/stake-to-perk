@@ -130,6 +130,7 @@ discarded after the demonstration.
 ## Verified locally (Windows + WSL)
 
 - `just build`: compiled Aiken and MeshJS/TypeScript successfully.
+- `CARDANO_INIT_REQUIRE_DEVNET=1 just test`: full aggregate suite passed on 2026-12-11 (Taiwan time), including an actual Yaci devnet run; no skip.
 - Aiken: 11/11 validator checks passed.
 - MeshJS and CIP-30: 15/15 unit checks passed (including all six wallet session tests).
 - `CARDANO_INIT_REQUIRE_DEVNET=1 just test-integration`: actual Yaci devnet passed, not skipped. Two independent disposable wallets exercised a real Settings launch, issue, pause/unpause, successful claim with exact creator refund, and rejection of a second claim.
