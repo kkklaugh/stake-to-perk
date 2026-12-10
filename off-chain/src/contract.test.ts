@@ -1,73 +1,42 @@
-import { describe, expect, it } from "vitest";
-
-import {
-  getBundledValidators,
-  GiftCardContract,
-  hasBundledBlueprint,
-  type SettingsRef,
-} from "./contract.js";
+import { cst } from "@meshsdk/core";
+import { describe, expect, it, vi } from "vitest";
+import { findLiveTicket, getTicketScripts, hasBundledBlueprint, getBundledValidators, type PerkTicket, type PerkProvider } from "./contract.js";
 import { settingsRefFor } from "./settings.js";
 
-// The blueprint is bundled before tests run (the npm "pretest" hook calls
-// scripts/bundle-blueprint.mjs), so these run only once the on-chain component
-// has been built. They need no wallet or network — script parameterisation and
-// address derivation are pure.
-const bundled = hasBundledBlueprint();
-
-// A throwaway seed UTxO — script derivation is pure, so any well-formed
-// reference works for an offline test.
-const SEED_UTXO = {
-  txHash: "0000000000000000000000000000000000000000000000000000000000000000",
-  outputIndex: 0,
+const seed = { txHash: "00".repeat(32), outputIndex: 0 };
+const creatorKey = "11".repeat(28), memberKey = "22".repeat(28);
+const ticket: PerkTicket = {
+  tokenName: "StudioPerk", seedUtxo: seed, memberKeyHash: memberKey,
+  creatorAddress: cst.serializeAddress({ pubKeyHash: creatorKey }, 0),
+  settings: settingsRefFor({ seedUtxo: seed, authKeyHash: creatorKey, applyDelay: 0 }, 0),
+  issueTxHash: "33".repeat(32),
 };
 
-function settingsRef(outputIndex: number): SettingsRef {
-  return settingsRefFor(
-    {
-      seedUtxo: { ...SEED_UTXO, outputIndex },
-      authKeyHash: "00000000000000000000000000000000000000000000000000000000",
-      applyDelay: 0,
-    },
-    0,
-  );
-}
-
-function offlineContract(settings: SettingsRef): GiftCardContract {
-  return new GiftCardContract({
-    // Pure derivation does not touch these; cast for the offline test.
-    provider: undefined as never,
-    wallet: undefined as never,
-    network: "preview",
-    settings,
+describe.runIf(hasBundledBlueprint())("Stake to Perk bindings", () => {
+  it("loads the two own validators from the generated blueprint", () => {
+    const v = getBundledValidators();
+    expect(v.giftCard.length).toBeGreaterThan(0);
+    expect(v.redeem.length).toBeGreaterThan(0);
   });
-}
-
-describe("GiftCard off-chain", () => {
-  it.runIf(bundled)("bundles both validators from the blueprint", () => {
-    const { giftCard, redeem } = getBundledValidators();
-    expect(giftCard.length).toBeGreaterThan(0);
-    expect(redeem.length).toBeGreaterThan(0);
+  it("binds the script to a unique seed, creator, member, and Settings instance", () => {
+    const a = getTicketScripts(ticket, "preprod");
+    expect(a.policyId).toMatch(/^[0-9a-f]{56}$/);
+    expect(a.redeemAddress).toMatch(/^addr_test1/);
+    expect(getTicketScripts({ ...ticket, memberKeyHash: "44".repeat(28) }, "preprod").redeemAddress).not.toBe(a.redeemAddress);
+    expect(getTicketScripts({ ...ticket, seedUtxo: { ...seed, outputIndex: 1 } }, "preprod").policyId).not.toBe(a.policyId);
+    const settings = settingsRefFor({ seedUtxo: { ...seed, outputIndex: 2 }, authKeyHash: creatorKey, applyDelay: 0 }, 0);
+    expect(getTicketScripts({ ...ticket, settings }, "preprod").redeemAddress).not.toBe(a.redeemAddress);
+    expect(() => getTicketScripts(ticket, "mainnet")).toThrow(/Testnet only/);
   });
-
-  it.runIf(bundled)(
-    "derives a policy id and redeem address from the bundled blueprint",
-    () => {
-      const scripts = offlineContract(settingsRef(0)).getScripts("hello world", SEED_UTXO);
-
-      // Policy id is a 28-byte blake2b-224 hash → 56 hex chars.
-      expect(scripts.policyId).toMatch(/^[0-9a-f]{56}$/);
-      // Preview/preprod script addresses are bech32 with the `addr_test` HRP.
-      expect(scripts.redeemAddress.startsWith("addr_test")).toBe(true);
-      // The asset unit is policy id + hex token name ("hello world").
-      expect(scripts.unit).toBe(scripts.policyId + "68656c6c6f20776f726c64");
-    },
-  );
-
-  it.runIf(bundled)("binds the redeem address to the Settings instance", () => {
-    const a = offlineContract(settingsRef(0)).getScripts("hello world", SEED_UTXO);
-    const b = offlineContract(settingsRef(1)).getScripts("hello world", SEED_UTXO);
-    // Same mint policy, different redeem script: the settings are a parameter.
-    expect(b.policyId).toBe(a.policyId);
-    expect(b.redeemAddress).not.toBe(a.redeemAddress);
+  it("uses the unspent ticket, not historical transaction outputs", async () => {
+    const s = getTicketScripts(ticket, "preprod");
+    const fetchAddressUTxOs = vi.fn().mockResolvedValueOnce([{
+      input: { txHash: ticket.issueTxHash, outputIndex: 0 },
+      output: { address: s.redeemAddress, amount: [{ unit: s.unit, quantity: "1" }] },
+    }]).mockResolvedValueOnce([]);
+    const provider = { fetchAddressUTxOs } as unknown as PerkProvider;
+    expect(await findLiveTicket(provider, "preprod", ticket)).toBeDefined();
+    expect(await findLiveTicket(provider, "preprod", ticket)).toBeUndefined();
+    expect(fetchAddressUTxOs).toHaveBeenCalledWith(s.redeemAddress, s.unit);
   });
 });

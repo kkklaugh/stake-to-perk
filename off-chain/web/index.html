@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Stake to Perk · Preprod</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark">S</span> Stake to Perk</div>
+    <span class="badge">PREPROD · TEST ADA ONLY</span>
+  </header>
+  <main>
+    <section class="intro">
+      <p class="eyebrow">One membership. One claim.</p>
+      <h1>Turn eligibility into a creator perk.</h1>
+      <p>A creator attests a demo membership, issues one on-chain ticket, and the eligible member claims studio access. Your staked ADA is never transferred.</p>
+    </section>
+    <p class="notice"><strong>Demo scope:</strong> This is a creator-attested test snapshot, not a live staking or reward tracker. All fees, collateral and escrow are test ADA on Cardano Preprod. No mainnet.</p>
+    <section class="card">
+      <h2><span>01</span> Connect a test wallet</h2>
+      <p>Use an injected CIP-30 wallet such as Typhon, switched to <strong>Preprod</strong>. Connection only reads public wallet information; it does not sign.</p>
+      <div class="controls">
+        <select id="wallets" aria-label="Available wallets"><option value="">No wallet detected</option></select>
+        <button id="connect">Connect</button><button id="refreshWallets" class="secondary">Refresh wallets</button><button id="disconnect" class="secondary" disabled>Disconnect</button>
+      </div>
+      <p id="walletStatus" class="status" role="status">Not connected.</p>
+    </section>
+    <section class="card">
+      <h2><span>02</span> Campaign &amp; eligibility</h2>
+      <p>ContractsLibrary Settings gates every claim. An issuer-funded 5 tADA escrow is returned to the issuer, not the member.</p>
+      <p id="chainStatus" class="status" role="status">Loading chain configuration…</p>
+      <div id="settingsDetails" class="details"></div>
+      <div id="setup" hidden><button data-action="initialize">Preview test Settings deployment</button></div>
+      <div id="issue" hidden>
+        <label for="member">Eligible member testnet payment address (blank = connected wallet)</label>
+        <input id="member" spellcheck="false" autocomplete="off" placeholder="addr_test1…">
+        <label class="check"><input type="checkbox" id="attest"> I attest this demo address is eligible for one creator studio-access perk.</label>
+        <button data-action="issue">Preview issuance</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2><span>03</span> Claim creator studio access</h2>
+      <p id="ticketStatus" class="status" role="status">No test ticket issued in this session.</p>
+      <div id="ticketDetails" class="details"></div>
+      <div class="controls"><button data-action="claim" id="claim" disabled>Preview one-time claim</button><button id="refreshState" class="secondary">Refresh chain</button></div>
+      <p class="small">Only the bound payment key can claim. A confirmed claim burns the pass and consumes the original UTxO; the benefit is fulfilled off-chain.</p>
+    </section>
+    <section class="card" id="preview" hidden>
+      <h2>Unsigned transaction preview</h2>
+      <p id="previewDetails" class="details"></p>
+      <p class="small">Verify the transaction and network in your wallet. Nothing is signed or submitted until you choose the next button and approve in the wallet.</p>
+      <div class="controls"><button id="sign">Sign and submit to Preprod</button><button class="secondary" id="cancel">Cancel preview</button></div>
+    </section>
+    <p id="result" aria-live="polite" class="result"></p>
+  </main>
+  <footer>Experimental hackathon prototype · No yield promise, renewal or principal movement.</footer>
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>

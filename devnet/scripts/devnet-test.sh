@@ -20,7 +20,23 @@ API_URL="http://localhost:8080/api/v1/"
 LOG=".yaci-devnet.log"
 # Written by the npm `yaci-devkit` wrapper; a later `yaci-devkit` run kills the
 # PID it names.
-YACI_PIDFILE="$HOME/.yaci-cli/yaci-cli.pid"
+# Keep this project's disposable chain isolated from other local projects.
+HOME="${STAKE_TO_PERK_YACI_HOME:-$(pwd)/.yaci-test-home}"
+# Upstream Yaci 0.12 emits a node-relay.sh without shell-quoting its paths.
+# A space-free runtime directory avoids this bug without moving the checkout.
+case "$HOME" in
+  *' '*)
+    if [ -n "${STAKE_TO_PERK_YACI_HOME:-}" ]; then
+      echo "Choose a space-free STAKE_TO_PERK_YACI_HOME."; exit 1
+    fi
+    HOME=$(mktemp -d /tmp/stake-to-perk-yaci.XXXXXXXX)
+    echo "Project path contains spaces; using disposable Yaci runtime: $HOME"
+    ;;
+esac
+export HOME
+mkdir -p "$HOME"
+export YACI_CLI_HOME="$HOME/.yaci-cli"
+YACI_PIDFILE="$YACI_CLI_HOME/yaci-cli.pid"
 
 if ! command -v yaci-devkit >/dev/null 2>&1; then
   if [ -n "${CARDANO_INIT_REQUIRE_DEVNET:-}" ]; then
@@ -34,6 +50,15 @@ if ! command -v yaci-devkit >/dev/null 2>&1; then
   exec node integration.test.mjs
 fi
 
+# Never take over another service or a live process named by an old PID file.
+node -e 'const net=require("node:net"); Promise.all([8080,10000].map(port=>new Promise((resolve,reject)=>{const s=net.connect({host:"127.0.0.1",port});s.on("connect",()=>{s.destroy();reject(new Error("Devnet port already used: "+port))});s.on("error",()=>resolve());}))).catch(e=>{console.error(e.message);process.exit(1)})'
+if [ -f "$YACI_PIDFILE" ]; then
+  pid=$(cat "$YACI_PIDFILE")
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "An isolated Yaci PID is still active. Refusing to replace it."; exit 1
+  fi
+  rm -f "$YACI_PIDFILE"
+fi
 DEVNET_PID=""
 
 # Is any of these PIDs (or `-PGID` process groups) still alive?
@@ -114,15 +139,15 @@ echo "Starting ephemeral Yaci devnet (logs: $LOG) ..."
 # control does it elsewhere (macOS), but dash turns job control off when
 # there is no terminal, as in CI.
 if command -v setsid >/dev/null 2>&1; then
-  nohup setsid yaci-devkit up --enable-yaci-store >"$LOG" 2>&1 &
+  nohup setsid yaci-devkit "-Duser.home=$HOME" "-Dyaci.cli.home=$YACI_CLI_HOME" up --enable-yaci-store >"$LOG" 2>&1 &
 else
   set -m 2>/dev/null
-  nohup yaci-devkit up --enable-yaci-store >"$LOG" 2>&1 &
+  nohup yaci-devkit "-Duser.home=$HOME" "-Dyaci.cli.home=$YACI_CLI_HOME" up --enable-yaci-store >"$LOG" 2>&1 &
   set +m
 fi
 DEVNET_PID=$!
 
-echo "Waiting for the devnet node, indexer and faucet (up to 150s) ..."
+echo "Waiting for the devnet node, indexer and faucet (up to 900s (first run may download node and indexer)) ..."
 node -e "
 const url = '${API_URL}blocks/latest';
 const adminUrl = 'http://localhost:10000/local-cluster/api/admin/devnet/tip';
@@ -130,7 +155,7 @@ const faucetUrl = 'http://localhost:10000/local-cluster/api/addresses/topup';
 // An enterprise address with an all-zero key hash. Nobody can spend from it,
 // so the probe's ADA never shows up in a test wallet.
 const probeAddress = 'addr_test1vqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqd9tg5t';
-const deadline = Date.now() + 150000;
+const deadline = Date.now() + 900000;
 let firstHeight;
 let chainReady = false;
 let lastFaucet = 'no response';
@@ -191,6 +216,6 @@ for component in off-chain protocol; do
   if [ -f "../$component/Justfile" ]; then
     echo "Running $component integration tests against the devnet ..."
     INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" \
-      just -f "../$component/Justfile" test
+      just -f "../$component/Justfile" integration
   fi
 done

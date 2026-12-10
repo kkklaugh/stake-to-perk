@@ -1,131 +1,87 @@
-# Gift card protocol
+# Stake to Perk: one-time creator perk
 
-> Example specification for the gift-card protocol shipped with this project.
-> Replace it with the specification of your own protocol.
+## Scope
 
-## Overview
+A creator publishes one demo eligibility attestation for one member payment
+key, issues a unique on-chain ticket, and the member claims an off-chain creator
+perk (here: studio access). The claim transaction is the receipt. All amounts
+and fees in this prototype are test ADA; it never reads or moves staking
+principal or rewards. Eligibility is trusted creator-attested sample data,
+not a live staking calculation or an oracle.
 
-A **giver** locks assets (the gift) at a script address together with a
-unique **gift-card token**. Anyone can **redeem** the gift by spending that UTxO
-in a transaction that burns the token. The validators guarantee that each gift
-card is unique and that the locked value is released only by burning its
-token. They do not restrict *who* redeems it.
+## Actors and assets
 
-An **admin** can **pause** the protocol through a Settings instance of the
-[contracts-library](https://github.com/input-output-hk/contracts-library)
-(beta). It holds one value, `pause_protocol: Bool`. While it is `True`, no gift
-card can be redeemed; creating gift cards is unaffected.
-
-## Actors
-
-| Actor     | Role                                                                     |
-|-----------|--------------------------------------------------------------------------|
-| Giver     | Creates the gift card: funds the gift and mints the token.               |
-| Redeemer  | Spends the locked UTxO, burns the token, and receives the gift.          |
-| Admin     | Owns the Settings instance: launches it and proposes/applies `pause_protocol`. |
-
-## Assets
-
-- **Gift-card token**: a single native token under the `gift_card` minting
-  policy.
-  - Its asset name is the `token_name` parameter.
-  - Its policy id is the hash of `gift_card` applied to its parameters, so each
-    gift card has its own policy.
-- **Gift**: the assets (typically lovelace) locked at the `redeem` script
-  address next to the token.
+- **Creator:** attests membership, spends their own seed and escrows 5 tADA
+  with the ticket. Receives the exact escrow back when claimed.
+- **Member:** payment key fixed by the ticket validator. Pays the testnet fee
+  and signs the one-time claim. Receives the off-chain perk, not an ADA payout.
+- **Campaign admin:** controls a ContractsLibrary Settings NFT; its current
+  `pause_protocol` boolean gates claims.
+- **Pass:** exactly one native asset under a policy parameterised by the
+  token name, issuer key and a unique one-shot seed UTxO. Its policy ID
+  identifies the specific published entitlement.
 
 ## Validators
 
-### `gift_card` (minting policy)
+### `gift_card` mint (Plutus V3)
 
-Parameters:
-- `token_name: ByteArray`: the asset name of the gift-card token.
-- `utxo_ref: OutputReference`: the seed UTxO, which must be spent when minting.
+Parameters: `token_name`, `utxo_ref`, `issuer` payment key hash.
+Redeemers: Mint (constructor 0) and Burn (constructor 1).
 
-Redeemer: `Action = Mint | Burn` (`Mint` = constructor 0, `Burn` = constructor 1).
+- Mint requires the unique seed among inputs, its payment credential to equal
+  the issuer, the issuer in extra signatories and exactly +1 of the named
+  asset (no additional asset under this policy).
+- Burn requires exactly -1 of that asset.
 
-Rules. In both cases, exactly one asset of this policy is minted or burned in
-the transaction.
+### `redeem` spend (Plutus V3)
 
-| Redeemer | Must hold                                                                           |
-|----------|-------------------------------------------------------------------------------------|
-| `Mint`   | `utxo_ref` is among the inputs, and exactly `+1` of `token_name` is minted.         |
-| `Burn`   | Exactly `-1` of `token_name` is burned.                                             |
+Parameters: `token_name`, `policy_id`, `settings_policy`,
+`settings_token_name`, `member`, `issuer`. Datum is a public display hint;
+identity and policy authority come from parameters, not the datum. Unit
+redeemer. Rules:
 
-### `redeem` (spending validator)
+1. The exact own input contains only lovelace and one matching pass asset.
+2. The member payment key must be in transaction extra signatories.
+3. A reference input holding the fixed ContractsLibrary Settings NFT must
+   decode correctly and have `pause_protocol = False`.
+4. Exactly -1 of the named pass must be burned under its policy.
+5. A creator-key output must contain exactly the input's lovelace, no tokens,
+   and the inline datum equal to this policy ID (unique refund tag).
 
-Parameters:
-- `token_name: ByteArray`: the gift-card token's asset name.
-- `policy_id: ByteArray`: the `gift_card` policy id for this gift card.
-- `settings_policy: PolicyId`: the policy id of the settings NFT.
-- `settings_token_name: AssetName`: the asset name of the settings NFT.
+The original seed cannot be spent twice, the original pass cannot be minted
+again, and the spent ticket cannot be used as a live input again. The off-chain
+builder checks current unspent outputs against the published issue transaction.
+Claim confirmation is not inferred solely from wallet UI state.
 
-Datum and redeemer: unused on-chain. Off-chain code attaches an inline datum
-`[seed_tx_hash, seed_output_index, token_name]` so the gift card's parameters
-can be recovered from the UTxO. The redeemer is unit.
+### Settings (ContractsLibrary)
 
-Rule: the locked UTxO can be spent only if the same transaction burns exactly
-`-1` of `token_name` under `policy_id`, and nothing else under that policy.
-In addition, a reference input must hold the settings NFT with an inline
-`SettingsDatum` whose `current` value is `ProtocolSettings { pause_protocol }`,
-and `pause_protocol` must be `False`.
-
-### Settings (contracts-library)
-
-The Settings validator comes from the contracts-library (`settings_typed`); it
-is not part of this project's blueprint. It is parameterised by a one-shot seed
-UTxO, the credentials allowed to propose and apply changes (both the admin's
-key here), an `apply_delay` in ms, and the token name `settings`.
-
-- Its datum is `SettingsDatum { current, next, next_apply }`; `current` is
-  `ProtocolSettings { pause_protocol: Bool }` (`Constr 0 [Bool]`).
-- **Propose** writes a new value to `next`, with `next_apply` at least
-  `apply_delay` after the transaction's validity range.
-- **Apply** moves `next` to `current` once `next_apply` has passed.
+The official `settings_typed` script ships with
+`@contracts-library/meshjs@0.2.0` and is driven by its launch/propose/apply
+parts. The matching Aiken library is pinned in `on-chain/aiken.toml`.
+The spend validator uses `get_settings_datum` on-chain and decodes the current
+one-field record. The settings NFT policy/name are validator parameters.
+The admin can propose a pause flag update then apply it after the configured
+delay. The Yaci test exercises the actual Settings launch and updates.
 
 ## Transactions
 
-### Create
+| Action | Inputs / reference | Mint | Outputs / authority |
+|---|---|---|---|
+| Issue | Creator seed and funding | +1 pass | 5 tADA and pass at member-bound script; issuer signs |
+| Claim | Live ticket, member fee inputs, Settings reference | -1 pass | Exact tagged escrow to creator, change to member; member signs |
 
-| | |
-|---|---|
-| Inputs  | The giver's seed UTxO (`utxo_ref`), plus any funding UTxOs. |
-| Mint    | `+1` `token_name` under `gift_card(token_name, utxo_ref)`, redeemer `Mint`. |
-| Outputs | The gift **and** the token, locked at the address of `redeem(token_name, policy_id)` with the inline datum above. |
+The frontend refuses mainnet and verifies the CIP-30 wallet's UTxOs on Preprod
+because Preview and Preprod share network ID 0. Preview creates an unsigned
+transaction. Signing and submission are separate explicit wallet operations.
 
-### Redeem
+## Limitations
 
-| | |
-|---|---|
-| Inputs  | The UTxO locked at the `redeem` address (it carries the token). |
-| Reference inputs | The Settings UTxO (it carries the settings NFT). |
-| Mint    | `-1` `token_name` under the same policy, redeemer `Burn`. |
-| Outputs | The released gift to the redeemer's address. |
-
-## Invariants
-
-1. **Uniqueness.** At most one gift-card token ever exists per policy. Minting
-   requires spending `utxo_ref`, and a UTxO can be spent only once.
-2. **Funds move only by redemption.** Value at the `redeem` address leaves only
-   in a transaction that burns that gift card's token.
-3. **Burn exactly once.** A redemption burns exactly one token. Minting or
-   burning any other amount or name under the policy fails.
-4. **Isolation.** Each gift card's policy is parameterised by its own seed, so
-   tokens and locked funds of different gift cards cannot be confused.
-5. **Pause.** While the Settings instance's `pause_protocol` is `True`, no
-   value leaves any `redeem` address. Which Settings instance counts is fixed
-   by `redeem`'s parameters, never by a datum or redeemer.
-
-## Out of scope
-
-- Expiry or reclaim by the giver (the gift is locked until redeemed).
-- Partial redemption.
-- Restricting who may redeem. The token is locked with the gift, so anyone who
-  finds the UTxO can claim it. A real protocol would add, for example, a
-  recipient signature check or send the token to the recipient's wallet.
-
-## Implementation
-
-- Validators: `on-chain/` (Aiken).
-- Transactions: `off-chain/` (MeshJS).
-- Compiled validators: `blueprint/plutus.json` (CIP-57 blueprint).
+One published ticket is one campaign entitlement. This MVP does not implement
+a global registry of human accounts or prevent a trusted creator from setting
+up a new campaign with a new seed. It does not prove real stake/reward status,
+auto-renew, lock members' ADA, return rewards, or deliver the off-chain benefit
+itself. There is no expiry or reclaim if a member abandons an issued ticket.
+Wallet switching is by payment key, not by a person's email or stake credential.
+No personal wallets or real assets should be used on this unaudited prototype.
+The official ContractsLibrary dependency is beta, not an audited production
+deployment.

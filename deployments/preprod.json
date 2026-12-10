@@ -1,0 +1,37 @@
+{
+  "network": "preprod",
+  "settingsDeployment": {
+    "seedUtxo": {
+      "txHash": "1cff51e7bc06ed6a3d205b0317aabf35dfc4fb301670c8233a5508146e0febf9",
+      "outputIndex": 0
+    },
+    "authKeyHash": "d466f8f74c07dac1d26a58598f0a3105e085890023d3c9cfc0660575",
+    "applyDelay": 0
+  },
+  "settingsTxHash": "889b9337ddc2810891fa3e9fb4093f73e2cb6bbc39511fedc2b307a2c68a6e53",
+  "settings": {
+    "policyId": "b285af48d498d4ff76b0ce19094a73f8cfee5d6b04012bff75218ba0",
+    "tokenName": "73657474696e6773",
+    "address": "addr_test1wzegtt6g6jvdflmkkr8pjz22w0uvlmjadvzqz2llw5schgq5dphum"
+  },
+  "example": {
+    "ticket": {
+      "tokenName": "StudioAccess",
+      "seedUtxo": {
+        "txHash": "1cff51e7bc06ed6a3d205b0317aabf35dfc4fb301670c8233a5508146e0febf9",
+        "outputIndex": 3
+      },
+      "memberKeyHash": "048a8d4d42c410a377802445b17130e72bafb7e616c41ec2a0f32848",
+      "creatorAddress": "addr_test1qr2xd78hfsra4swjdfv9nrc2xyz7ppvfqq3a8jw0cpnq2ag77xy2jucyge5s4ylv0pgufc4fw0ss2jmhan54r82zq9cs8ahkj9",
+      "settings": {
+        "policyId": "b285af48d498d4ff76b0ce19094a73f8cfee5d6b04012bff75218ba0",
+        "tokenName": "73657474696e6773",
+        "address": "addr_test1wzegtt6g6jvdflmkkr8pjz22w0uvlmjadvzqz2llw5schgq5dphum"
+      },
+      "issueTxHash": "b9b336276fc5d712bfd05c1474e32601e2cc0e99b84758ef4e1a00098ff87337"
+    },
+    "policyId": "0c91ac46254b796c196ecc6da90e3d491656327544efe4ac3ea2cd59",
+    "validatorAddress": "addr_test1wzk45zrcd87qcn00vf6q8dn34quy723s6vefrzmz8ztr8hgzgwu8f",
+    "claimTxHash": "eb520bf7be8664f60c5c03aad498afabffa4ef1215a9abeafe7e229cac3d7d6a"
+  }
+}

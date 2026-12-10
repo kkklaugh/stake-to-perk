@@ -41,7 +41,7 @@ build: build-on-chain build-off-chain
 # each component's tests in role order. A fullstack `protocol` component is the
 # blueprint producer, so it builds and tests first.
 test: build-on-chain test-on-chain test-off-chain test-integration
-    @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
+    @echo 'Unit tests complete. See devnet result above; set CARDANO_INIT_REQUIRE_DEVNET=1 to prohibit a skip.'
 
 clean:
     just -f on-chain/Justfile clean
@@ -49,3 +49,11 @@ clean:
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# Start the testnet frontend, compiling the blueprint first.
+frontend: build-on-chain
+    @just -f off-chain/Justfile frontend
+
+# Test-only public deployment; no keys are written.
+deploy-preprod: build-on-chain
+    @just -f off-chain/Justfile deploy-preprod

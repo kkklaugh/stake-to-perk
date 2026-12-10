@@ -1,7 +1,7 @@
 {
   "name": "stake-to-perk-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for stake-to-perk — importable as a library",
+  "description": "Stake to Perk membership ticket + ContractsLibrary Settings",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -31,7 +31,15 @@
     "prestart": "npm run bundle-blueprint",
     "start": "tsx src/cli.ts",
     "pretest": "npm run bundle-blueprint",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "pretest:unit": "npm run bundle-blueprint",
+    "test:unit": "vitest run --exclude \"**/*.integration.test.ts\"",
+    "pretest:integration": "npm run bundle-blueprint",
+    "test:integration": "vitest run src/contract.integration.test.ts",
+    "prefrontend": "npm run bundle-blueprint",
+    "frontend": "tsx src/frontend.ts",
+    "predeploy:preprod": "npm run bundle-blueprint",
+    "deploy:preprod": "tsx src/deploy-preprod.ts"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",

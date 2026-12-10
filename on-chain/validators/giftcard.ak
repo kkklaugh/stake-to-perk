@@ -1,52 +1,43 @@
 use aiken/collection/dict
 use aiken/collection/list
-use cardano/assets.{AssetName, PolicyId, from_asset}
-use cardano/transaction.{Input, OutputReference, Transaction, placeholder}
+use aiken/crypto.{VerificationKeyHash}
+use cardano/address.{VerificationKey}
+use cardano/assets.{AssetName, PolicyId, add, from_asset, from_lovelace, lovelace_of}
+use cardano/transaction.{InlineDatum, Input, Output, OutputReference, Transaction, placeholder}
 use helpers.{
   mock_input, mock_output_reference, test_policy_id, test_settings_policy,
   test_settings_token_name, test_token_name, with_settings,
 }
 use protocol_settings
 
-// The gift-card minting policy and the redeem spending validator, gated by the
-// contracts-library Settings protocol (beta).
-// Creating a gift card mints a single token and locks the gift assets at the
-// `redeem` script address. Redeeming burns that token and releases the assets
-// to whoever spends the UTxO, unless the protocol is paused: the Settings UTxO
-// (read as a reference input) holds `pause_protocol`, and while it is `True`
-// no gift card can be redeemed.
-
-// --------------------------- MINT POLICY --------------------------------------
-// ------------------------------------------------------------------------------
-
-/// Redeemer for the gift-card minting policy.
+// A creator issues one ticket for a published, off-chain eligibility snapshot.
+// A ticket is bound to a member payment credential, not a transferable asset or
+// a claim on the member's staked ADA. A successful claim consumes the sole pass
+// and returns the issuer's own escrow deposit; the perk itself is off-chain.
 pub type Action {
   Mint
   Burn
 }
 
-/// One-shot minting policy: parameterised by the token name and a specific
-/// UTxO that must be spent when minting. Spending that UTxO can only happen
-/// once, which guarantees the gift-card token is unique.
-validator gift_card(token_name: ByteArray, utxo_ref: OutputReference) {
+validator gift_card(
+  token_name: ByteArray,
+  utxo_ref: OutputReference,
+  issuer: VerificationKeyHash,
+) {
   mint(rdmr: Action, policy_id: PolicyId, tx: Transaction) {
-    // Extract inputs and minted values from the transaction
-    let Transaction { inputs, mint, .. } = tx
-    // Get all tokens of this policy minted/burned in this transaction and
-    // ensure it's only one.
     expect [Pair(asset_name, amount)] =
-      mint
-        |> assets.tokens(policy_id)
-        |> dict.to_pairs()
+      tx.mint |> assets.tokens(policy_id) |> dict.to_pairs()
     when rdmr is {
       Mint -> {
-        // Check that we're spending the parameterised UTxO.
-        expect Some(_input) =
-          list.find(inputs, fn(input) { input.output_reference == utxo_ref })
-        // Check that we're minting only one token of name `token_name`.
-        amount == 1 && asset_name == token_name
+        expect Some(seed) =
+          list.find(tx.inputs, fn(input) { input.output_reference == utxo_ref })
+        and {
+          seed.output.address.payment_credential == VerificationKey(issuer),
+          list.has(tx.extra_signatories, issuer),
+          amount == 1,
+          asset_name == token_name,
+        }
       }
-      // Check that we're burning only one token of name `token_name`.
       Burn -> amount == -1 && asset_name == token_name
     }
   }
@@ -56,38 +47,44 @@ validator gift_card(token_name: ByteArray, utxo_ref: OutputReference) {
   }
 }
 
-// ------------------------ REDEEM (SPEND) VALIDATOR ----------------------------
-// ------------------------------------------------------------------------------
-
-/// Spending validator guarding the locked gift assets. It only allows the UTxO
-/// to be spent when the protocol is not paused and the matching gift-card token
-/// is being burned in the same transaction. The Settings instance is fixed by
-/// the `settings_policy` / `settings_token_name` parameters.
+// Settings is the real contracts-library NFT, fixed as script parameters.
+// The refund is tagged with this unique policy id. It is an exact creator-only
+// output, not a payment to the member. Each ticket has its own refund tag.
 validator redeem(
   token_name: ByteArray,
-  policy_id: ByteArray,
+  policy_id: PolicyId,
   settings_policy: PolicyId,
   settings_token_name: AssetName,
+  member: VerificationKeyHash,
+  issuer: VerificationKeyHash,
 ) {
   spend(
     _datum: Option<Data>,
     _redeemer: Data,
-    _input: OutputReference,
+    own_ref: OutputReference,
     tx: Transaction,
   ) {
-    let settings =
-      protocol_settings.read(tx, settings_policy, settings_token_name)
-    // Extract minted values from the transaction
-    let Transaction { mint, .. } = tx
-    // Get all tokens of this policy minted/burned in this transaction and
-    // ensure it's only one.
+    let settings = protocol_settings.read(tx, settings_policy, settings_token_name)
+    expect Some(own) =
+      list.find(tx.inputs, fn(input) { input.output_reference == own_ref })
+    let escrow = from_lovelace(lovelace_of(own.output.value))
+    let refund_tag: Data = policy_id
     expect [Pair(asset_name, amount)] =
-      mint
-        |> assets.tokens(policy_id)
-        |> dict.to_pairs()
-    // Check the protocol is live and we're burning only one token of name
-    // `token_name`.
-    !settings.pause_protocol && amount == -1 && asset_name == token_name
+      tx.mint |> assets.tokens(policy_id) |> dict.to_pairs()
+    and {
+      !settings.pause_protocol,
+      list.has(tx.extra_signatories, member),
+      own.output.value == add(escrow, policy_id, token_name, 1),
+      amount == -1,
+      asset_name == token_name,
+      list.any(
+        tx.outputs,
+        fn(out) {
+          out.address.payment_credential == VerificationKey(issuer) &&
+          out.datum == InlineDatum(refund_tag) && out.value == escrow
+        },
+      ),
+    }
   }
 
   else(_) {
@@ -95,22 +92,58 @@ validator redeem(
   }
 }
 
-// --------------------------------- TESTS --------------------------------------
-// ------------------------------------------------------------------------------
+// Unit fixtures exercise the actual validator with a distinct issuer/member.
+const issuer = #"00000000000000000000000000000000000000000000000000000000"
+const member = #"22222222222222222222222222222222222222222222222222222222"
+const deposit = 5_000_000
 
-fn redeem_tx(burn: Int) -> Transaction {
+fn mint_tx(amount: Int) -> Transaction {
   Transaction {
     ..placeholder,
-    mint: from_asset(test_policy_id, test_token_name, burn),
+    inputs: [mock_input(mock_output_reference(0))],
+    extra_signatories: [issuer],
+    mint: from_asset(test_policy_id, test_token_name, amount),
   }
 }
 
-fn run_redeem(tx: Transaction) -> Bool {
+fn run_mint(tx: Transaction) -> Bool {
+  gift_card.mint(test_token_name, mock_output_reference(0), issuer, Mint, test_policy_id, tx)
+}
+
+fn claim_tx() -> Transaction {
+  let seed = mock_input(mock_output_reference(0))
+  let locked =
+    Output {
+      ..seed.output,
+      address: address.from_script(test_policy_id),
+      value: from_lovelace(deposit) |> add(test_policy_id, test_token_name, 1),
+    }
+  let tag: Data = test_policy_id
+  let refund =
+    Output {
+      ..seed.output,
+      address: address.from_verification_key(issuer),
+      datum: InlineDatum(tag),
+      value: from_lovelace(deposit),
+    }
+  Transaction {
+    ..placeholder,
+    inputs: [Input { ..seed, output: locked }],
+    outputs: [refund],
+    extra_signatories: [member],
+    mint: from_asset(test_policy_id, test_token_name, -1),
+  }
+    |> with_settings(False)
+}
+
+fn run_claim(tx: Transaction) -> Bool {
   redeem.spend(
     test_token_name,
     test_policy_id,
     test_settings_policy,
     test_settings_token_name,
+    member,
+    issuer,
     None,
     "",
     mock_output_reference(0),
@@ -118,58 +151,47 @@ fn run_redeem(tx: Transaction) -> Bool {
   )
 }
 
-test success_mint() {
-  let utxo_ref = mock_output_reference(0)
-  let tx =
-    Transaction {
-      ..placeholder,
-      inputs: [mock_input(utxo_ref)],
-      mint: from_asset(test_policy_id, test_token_name, 1),
-    }
-  gift_card.mint(test_token_name, utxo_ref, Mint, test_policy_id, tx)
+test creator_can_issue_one() {
+  run_mint(mint_tx(1))
 }
 
-test fail_mint_with_wrong_amount() fail {
-  let utxo_ref = mock_output_reference(0)
-  let tx =
-    Transaction {
-      ..placeholder,
-      inputs: [mock_input(utxo_ref)],
-      mint: from_asset(test_policy_id, test_token_name, 2),
-    }
-  gift_card.mint(test_token_name, utxo_ref, Mint, test_policy_id, tx)
+test issue_requires_one_unit() fail {
+  run_mint(mint_tx(2))
 }
 
-test fail_mint_without_param_utxo() fail {
-  let utxo_ref = mock_output_reference(0)
-  let tx =
-    Transaction {
-      ..placeholder,
-      inputs: [mock_input(mock_output_reference(1))],
-      mint: from_asset(test_policy_id, test_token_name, 1),
-    }
-  gift_card.mint(test_token_name, utxo_ref, Mint, test_policy_id, tx)
+test issue_requires_seed() fail {
+  run_mint(Transaction { ..mint_tx(1), inputs: [] })
 }
 
-test success_burn_and_redeem_when_live() {
-  let tx = redeem_tx(-1) |> with_settings(False)
-  gift_card.mint(
-    test_token_name,
-    mock_output_reference(0),
-    Burn,
-    test_policy_id,
-    tx,
-  ) && run_redeem(tx)
+test issue_requires_issuer() fail {
+  run_mint(Transaction { ..mint_tx(1), extra_signatories: [] })
 }
 
-test fail_redeem_when_paused() fail {
-  run_redeem(redeem_tx(-1) |> with_settings(True))
+test member_can_claim_live_ticket_and_return_escrow() {
+  let tx = claim_tx()
+  gift_card.mint(test_token_name, mock_output_reference(0), issuer, Burn, test_policy_id, tx) && run_claim(tx)
 }
 
-test fail_redeem_without_settings_reference() fail {
-  run_redeem(redeem_tx(-1))
+test claim_requires_member() fail {
+  run_claim(Transaction { ..claim_tx(), extra_signatories: [issuer] })
 }
 
-test fail_redeem_with_wrong_amount() fail {
-  run_redeem(redeem_tx(-2) |> with_settings(False))
+test claim_requires_live_settings() fail {
+  run_claim(claim_tx() |> with_settings(True))
+}
+
+test claim_requires_settings_reference() fail {
+  run_claim(Transaction { ..claim_tx(), reference_inputs: [] })
+}
+
+test claim_requires_original_ticket() fail {
+  run_claim(Transaction { ..claim_tx(), inputs: [] })
+}
+
+test claim_requires_burn() fail {
+  run_claim(Transaction { ..claim_tx(), mint: from_asset(test_policy_id, test_token_name, 0) })
+}
+
+test claim_returns_creator_deposit() fail {
+  run_claim(Transaction { ..claim_tx(), outputs: [] })
 }

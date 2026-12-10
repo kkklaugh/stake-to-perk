@@ -26,14 +26,14 @@ import {
   settingsTypedScript,
 } from "@contracts-library/meshjs";
 
-import { findSettingsUtxo, type GiftCardProvider, type SettingsRef } from "./contract.js";
+import { assertTestNetwork, findSettingsUtxo, type PerkProvider, type SettingsRef } from "./contract.js";
 
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
 // validator that the on-chain code reads through contracts-library-aiken
 // (../on-chain/aiken.toml). Bump the two together.
 //
 // The protocol's Settings instance, driven through @contracts-library/meshjs
-// (beta). It holds one value, `{ pause_protocol: Bool }`, that the gift card's
+// (beta). It holds one value, `{ pause_protocol: Bool }`, that the membership ticket's
 // `redeem` validator reads. Changing it takes two transactions: `propose` writes
 // the new value as pending, and `apply` makes it current once `applyDelay` ms
 // have passed since the proposal's validity window closed. The library gives
@@ -97,7 +97,7 @@ export function settingsScriptFor(deployment: SettingsDeployment) {
   return settingsTypedScript(settingsParams(deployment));
 }
 
-/** The settings NFT and address the gift card's `redeem` validator reads. */
+/** The settings NFT and address the membership ticket's `redeem` validator reads. */
 export function settingsRefFor(
   deployment: SettingsDeployment,
   networkId: number,
@@ -180,9 +180,9 @@ function paymentKeyHash(address: string): string {
 export type SettingsInput = {
   /**
    * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
-   * Give the wallet the same provider object (see `GiftCardProvider`).
+   * Give the wallet the same provider object (see `PerkProvider`).
    */
-  provider: GiftCardProvider;
+  provider: PerkProvider;
   /** The wallet that pays, signs, and holds the key that may change Settings. */
   wallet: TxWallet;
   /**
@@ -203,6 +203,7 @@ export type SettingsInput = {
 export async function launchSettings(
   input: SettingsInput & { applyDelay?: number; paused?: boolean },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
+  assertTestNetwork(input.network);
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
   const seed = utxos[0];
@@ -238,6 +239,7 @@ export class ProtocolSettings {
   private readonly builder: TxBuilder;
 
   constructor(input: SettingsInput & { deployment: SettingsDeployment }) {
+    assertTestNetwork(input.network);
     this.input = input;
     this.deployment = input.deployment;
     this.ref = settingsRefFor(input.deployment, networkConfig(input.network).networkId);
@@ -250,7 +252,7 @@ export class ProtocolSettings {
     if (utxo === undefined) {
       throw new Error(
         `Settings UTxO not found at ${this.ref.address}. ` +
-          "Launch it first (`just settings-init`).",
+          "Launch it first in the testnet frontend.",
       );
     }
     return { utxo, ...decodeSettings(utxo.output.plutusData!) };
@@ -269,13 +271,14 @@ export class ProtocolSettings {
   async proposePaused(
     paused: boolean,
     now?: number,
+    ttlMs = PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
     const timing = {
       validFrom,
       applyDelay: this.deployment.applyDelay,
-      ttlMs: PROPOSE_TTL_MS,
+      ttlMs,
     };
     const parts = proposeParts({
       ...timing,
