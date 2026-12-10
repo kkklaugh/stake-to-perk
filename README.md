@@ -130,6 +130,13 @@ Confirmed subscription deployment identifiers and join/exit transactions will
 be recorded separately as `deployments/preprod-subscription.json`.
 No unconfirmed future reward or opening snapshot is reported as real.
 
+**2026-12-11 Preprod attempt:** the disposable creator wallet did not receive
+confirmed faucet tADA during the bounded 15-minute wait; its in-memory keys
+were discarded. No subscription Preprod transaction was submitted. A new
+funded disposable test wallet is required for the public-chain demonstration.
+The local Yaci join/exit and subscription round above are actual verified
+devnet transactions, not Preprod deployment evidence.
+
 ```sh
 just deploy-preprod
 ```
