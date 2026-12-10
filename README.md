@@ -1,156 +1,169 @@
-# Stake to Perk
+# Stake to Perk · Dyad stake subscription
 
-A Cardano DevX hackathon prototype: **one eligible member, one creator perk.**
-A creator attests a demo membership, issues a unique on-chain ticket, and the
-bound member claims it exactly once. The receipt can unlock an off-chain
-studio-access benefit. There is no promise of rewards, yield or auto-renewal.
-
-**Testnet only.** Eligibility is explicitly creator-attested test data, not
-a proof of actual delegation, staking rewards, or personal stake. The issuer
-escrows 5 test ADA for the ticket and receives it back on claim; the member's
-staked principal is never transferred. Members pay testnet transaction fees.
+A **finite creator subscription built on separate Cardano payment and stake
+credentials**. Members support creator delegation/rewards while retaining
+their own ability to spend their principal. This branch implements the Dyad
+concept anew, not a renamed copy of an older repository. Earlier gift-card
+scaffold and validated example remain in Git history and as legacy tests;
+the core feature here is a normal CIP-19 dual-credential address, not a
+gift-card contract.
 
 Team/repository owner: [kkklaugh](https://github.com/kkklaugh) (GitHub handle).
 
-## Quick start
+**PREPROD/DEVNET ONLY.** No real ADA, custody, promised yield or transfer of
+private keys. The creator's separate stake credential directs delegation,
+applicable vote delegation and any actual rewards; the member's own payment
+key authorizes UTxO spending. Exit returns all hybrid value minus chain fee,
+with no creator, Settings or qualification approval.
 
-Requirements: Aiken **1.1.24**, Node.js **22+** with npm, and `just`. Linux/WSL
-is recommended for Yaci (the native CLI does not support Windows). Install
-Yaci DevKit **0.12** for the real local integration test:
-`npm install -g @bloxbean/yaci-devkit@0.12`.
+## Run
 
-From the project root:
+Requirements: Aiken 1.1.24, Node.js 22+ with npm, just; on Linux/WSL install
+Yaci DevKit 0.12 (`npm install -g @bloxbean/yaci-devkit@0.12`).
 
 ```sh
 just build
-just test
-# Require a real devnet; a missing CLI or blueprint is a failure:
 CARDANO_INIT_REQUIRE_DEVNET=1 just test
 ```
 
-The test target builds the blueprint, checks the project's own Aiken tests and
-MeshJS/browser unit tests, and starts, exercises and stops an ephemeral Yaci
-devnet. If Yaci is not installed, the scaffold's devnet path prints a skip
-unless the require flag is set. A skip is **not** an E2E pass. Run with free
-ports 8080 and 10000 and a disposable/local devnet environment. First-run downloads can take several minutes. If the checkout path has spaces, Yaci uses a disposable space-free temp folder; set `STAKE_TO_PERK_YACI_HOME` to a dedicated space-free absolute path to reuse cached binaries.
+The strict flag prevents a skipped devnet from passing. The complete suite
+checks the project's Aiken validators, deterministic history/epoch fixtures,
+MeshJS/CIP-30 tests and real local Yaci transactions. First-run Yaci downloads
+are large; use a disposable space-free `STAKE_TO_PERK_YACI_HOME` if the path
+contains spaces. Ports 8080/10000 must be free.
 
-### Frontend: Preprod, one command
+### One-command Preprod frontend
 
-Optionally copy `.env.example` to the ignored `.env.local` at the root
-and set **BLOCKFROST_PROJECT_ID** (a Preprod project ID) **or KOIOS_TOKEN**
-(a free Koios token). Without a key the server attempts anonymous Preprod
-Koios (which is subject to rate limits). The key stays in the local Node
-process, not browser assets. No recovery phrase is requested or stored.
+Copy `.env.example` to ignored `.env.local` if supplying a
+**BLOCKFROST_PROJECT_ID** (Preprod) or **KOIOS_TOKEN**. Koios public history
+is used for opening-point proof; if inaccessible, qualification is pending.
+No key is placed in browser assets. Anonymous Preprod Koios is rate-limited.
 
 ```sh
 just frontend
 ```
 
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173). Use an independent
-funded Preprod CIP-30 test wallet (e.g. Typhon). A script transaction needs
-separate test-ADA UTxOs for fees/collateral; do not select a mainnet wallet.
-Connect reads public data only. Preview creates an unsigned transaction;
-submission requires a second click and wallet approval. You can stop at
-the preview. A wallet's Preview/Preprod distinction is verified by actual
-Preprod UTxOs before building.
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in a CIP-30-capable
+browser; choose independent Preprod test accounts. The server is loopback
+only, not an internet service. Set `PREVIEW_ONLY=1` to block submission
+server-side and hide signing, or `FRONTEND_PORT` for another local port.
+Provider/chain and wallet UTxOs are checked before preview. Preview and explicit
+test-wallet signature/submission are separate actions.
 
-1. If no published Settings deployment is loaded, preview and initialize one
-   with a test wallet, sign, and refresh until confirmed.
-2. Confirm the sample eligibility and issue a ticket to a test member address
-   (or leave blank to use the connected test wallet for a self-demo).
-3. Connect the designated member account, refresh chain status, preview and
-   claim. The one-time ticket is consumed and the creator escrow returned.
-   The interface only reports confirmed after the provider observes the claim
-   and the original ticket is no longer unspent.
+1. Creator: register/delegate a dedicated stake credential, launch actual
+   Settings, then publish a finite plan (minimum, first opening block,
+   periods and blocks per period). Refresh to confirm the registry.
+2. Member: connect a different test wallet, preview/send a normal test output
+   to the derived hybrid address. The two credentials and rules are shown
+   before signing.
+3. Select the period index. Current balance is shown separately from the
+   scheduled opening's historical eligibility. Unknown opening/history is
+   pending. The creator may preview a grant **only** after verified
+   historical minimum; no checkbox is a staking proof.
+4. Member redeems the issued entitlement once (off-chain studio access).
+5. Withdraw all principal from that exact hybrid address at any time. After
+   exit, a later opening below minimum cannot renew. A past entitlement is
+   not erased by exit.
+6. Creator can inspect actual stake account data and preview reward withdrawal
+   only when the provider reports actual available rewards. No reward is
+   fabricated for a zero or unavailable balance.
 
-For a phone layout preview on a trusted local network, the optional
-`FRONTEND_HOST=0.0.0.0` binds the server beyond localhost. WSL networking,
-Windows firewall and wallet injection depend on the host and phone browser;
-do not expose this unauthenticated single-session demo to the internet.
+The built-in browser wallet API may not discover a custom hybrid address.
+The exit builder uses confirmed provider UTxOs and the member payment key,
+not CIP-30's displayed balance; it can build with no ordinary wallet UTxOs.
+Whether a particular extension signs such an unusual input is a separate
+compatibility question. The programmatic MeshWallet signing path is exercised
+in the devnet/deployment test; do not import any recovery phrase into the app.
 
-## Cardano DevX integration
+## Core protocol
 
-- Root commit
-  [`8c1547f57a85057f1c3903f658098bdb5903722e`](https://github.com/kkklaugh/stake-to-perk/commit/8c1547f57a85057f1c3903f658098bdb5903722e)
-  is the official generated scaffold, using the SHA-256-verified Windows
-  [cardano-init v0.6.1](https://github.com/input-output-hk/cardano-init/releases/tag/v0.6.1):
+[CIP-19](https://cips.cardano.org/cip/CIP-0019) key/key base addresses are
+derived from the member's public payment hash + the creator's plan-specific
+public stake hash. No script locks principal. The creator uses their own stake
+account for registration, delegation, and applicable governance delegation
+(the demo selects Always Abstain). Rewards can be delayed by ledger snapshots;
+the app does not estimate yield.
 
-  ```sh
-  cardano-init --name stake-to-perk --on-chain aiken --off-chain meshjs --devnet yaci --contracts-library
-  ```
+The creator publishes an immutable one-shot plan registry NFT. Aiken's
+`plan_anchor` and `membership` keep a single finite registry with one entry
+per member and period; the creator attests opening history, and only the
+member's payment signature marks that entitlement redeemed. Grants and
+redemption read the official ContractsLibrary Settings NFT and reject pause.
+Principal exit intentionally does not read that NFT or the plan registry.
 
-- **Real ContractsLibrary reuse:** pinned
-  `input-output-hk/contracts-library-aiken v0.1.0` and
-  `@contracts-library/meshjs 0.2.0`. The on-chain claim calls the library's
-  `get_settings_datum` against the authentic, parameterised Settings NFT;
-  the SDK deploys/updates it using the official Settings parts. The current
-  pause flag can stop claims. Both the contract library and this MVP are
-  unaudited and experimental.
-- **Own logic:** Plutus V3 member/issuer credential checks, exact pass burn,
-  one-shot mint from issuer seed, and tagged refund of the creator deposit.
-  See [the specification](spec/giftcard.md).
+Qualification uses scheduled **block height openings**, not the staking
+reward epoch itself. Koios's historical address transactions are replayed
+through an exact verified block (two-block testnet confirmation buffer).
+Current UTxOs cross-check completeness, but cannot replace the historical
+opening balance. Any missing or unreliable data must be pending. The creator
+is a trusted historical attestor; Plutus cannot independently retrieve old
+indexer history. [Specification](spec/subscription.md).
 
-## Preprod deployment
+Deterministic epoch fixtures demonstrate no automatic renewal after withdrawal
+and the possibility that an already-counted old stake snapshot still produces
+later rewards. This is simulation, not evidence of paid Preprod rewards.
 
-**Confirmed on Cardano Preprod on 2026-12-10 (Taiwan time).** The launch,
-issuance and claim transactions below were submitted and observed by the
-Preprod provider. The example ticket is consumed; the Settings NFT remains
-live and is loaded by the frontend. New test tickets can be issued in a
-new local frontend session.
+## Verified Windows / local WSL, 2026-12-11
 
-| Script | Address | Policy ID |
-|---|---|---|
-| ContractsLibrary Settings | `addr_test1wzegtt6g6jvdflmkkr8pjz22w0uvlmjadvzqz2llw5schgq5dphum` | `b285af48d498d4ff76b0ce19094a73f8cfee5d6b04012bff75218ba0` |
-| Member-bound redeem | `addr_test1wzk45zrcd87qcn00vf6q8dn34quy723s6vefrzmz8ztr8hgzgwu8f` | `0c91ac46254b796c196ecc6da90e3d491656327544efe4ac3ea2cd59` (one-shot pass mint policy) |
+- `just build` passed (Aiken and MeshJS). `CARDANO_INIT_REQUIRE_DEVNET=1 just test`
+  passed, **22/22 Aiken**, **22/22 off-chain** checks and 1 actual Yaci E2E (no skip).
+- The E2E used two distinct disposable wallets and a real node: stake+vote
+  certificate, Settings, plan registry, 8 tADA join, grant/redeem once, pause
+  Settings and member-only exit. Principal output equalled 8 tADA minus the
+  actual fee, with no live hybrid UTxOs remaining. The creator could not spend
+  the member's hybrid UTxOs; the member could not withdraw creator rewards.
+- Within the strict E2E, opening snapshots/epoch transitions are documented
+  **fixtures** (not actual historical Yaci or Preprod snapshots). Below-minimum,
+  missing history, no later renewal, and retained prior snapshot eligibility
+  were checked. The join/exit and ledger transactions themselves were real.
+  Local-only join `d7846d8358b52f3819db4d81843b6df32af75ed18988c6a986a54ec1f07bd324`,
+  exit `ea45d91918f5f813d940f973d1a06e0c5027784fbb4fc9a3d70a5ec2c63540a0`.
+- `just frontend` passed an HTTP smoke in Preview-only mode, confirmed actual
+  Preprod chain tip, assets, wrong-network/empty-wallet guard and HTTP 403
+  for submission. Real extension signing/phone acceptance is still separate.
 
-- Settings launch: [`889b9337ddc2810891fa3e9fb4093f73e2cb6bbc39511fedc2b307a2c68a6e53`](https://preprod.cardanoscan.io/transaction/889b9337ddc2810891fa3e9fb4093f73e2cb6bbc39511fedc2b307a2c68a6e53)
-- Ticket issuance: [`b9b336276fc5d712bfd05c1474e32601e2cc0e99b84758ef4e1a00098ff87337`](https://preprod.cardanoscan.io/transaction/b9b336276fc5d712bfd05c1474e32601e2cc0e99b84758ef4e1a00098ff87337)
-- Confirmed claim / burn: [`eb520bf7be8664f60c5c03aad498afabffa4ef1215a9abeafe7e229cac3d7d6a`](https://preprod.cardanoscan.io/transaction/eb520bf7be8664f60c5c03aad498afabffa4ef1215a9abeafe7e229cac3d7d6a)
-- Public parameters and transaction IDs: [deployments/preprod.json](deployments/preprod.json).
+## Preprod evidence
 
-The policies and redeem address are parameterised; new tickets have new
-policy IDs and validator addresses. The test-only Settings admin key and the
-example wallets are not retained. This is not a production deployment.
-
-To make a new test-only deployment from this project:
+The earlier main commit's [legacy gift-card deployment](deployments/preprod.json)
+is retained as prior evidence only, **not** proof of this subscription branch.
+Confirmed subscription deployment identifiers and join/exit transactions will
+be recorded separately as `deployments/preprod-subscription.json`.
+No unconfirmed future reward or opening snapshot is reported as real.
 
 ```sh
 just deploy-preprod
 ```
 
-This generates two throwaway wallets in memory and prints a **public** creator
-testnet address to fund with the [official faucet](https://docs.cardano.org/cardano-testnet/tools/faucet/).
-The command waits for confirmed test ADA and submits Settings, issue and claim
-transactions. It writes only public script identifiers/transaction IDs to
-`deployments/preprod.json`, never secrets; no real ADA. It refuses to
-overwrite an existing deployment record. A retained public Settings instance
-can support subsequent test tickets; the in-memory deployment admin key is
-discarded after the demonstration.
+This test-only command generates two disposable independent wallets in memory.
+Use just the printed public creator address with the official free
+[Preprod faucet](https://docs.cardano.org/cardano-testnet/tools/faucet/).
+It waits for confirmed test ADA, then attempts registration/delegation,
+Settings, publication, real join and historical entitlement if opening
+history is available, one-time redemption and unconditional principal exit.
+It records public evidence progressively, never saves keys, and does not wait
+for an actual reward epoch. A pending next opening or absent rewards is
+explicitly labelled. It never overwrites an existing deployment record.
 
-## Verified locally (Windows + WSL)
+## DevX and original work
 
-- `just build`: compiled Aiken and MeshJS/TypeScript successfully.
-- `CARDANO_INIT_REQUIRE_DEVNET=1 just test`: full aggregate suite passed on 2026-12-11 (Taiwan time), including an actual Yaci devnet run; no skip.
-- Aiken: 11/11 validator checks passed.
-- MeshJS and CIP-30: 15/15 unit checks passed (including all six wallet session tests).
-- `CARDANO_INIT_REQUIRE_DEVNET=1 just test-integration`: actual Yaci devnet passed, not skipped. Two independent disposable wallets exercised a real Settings launch, issue, pause/unpause, successful claim with exact creator refund, and rejection of a second claim.
-- `just frontend`: served the actual UI; the HTTP smoke confirmed the live Preprod Settings, page/assets, mainnet and empty-wallet rejection. Real browser-wallet approval/signing and phone hardware were not tested.
-- Preprod: the three launch/issue/claim transactions were independently confirmed at block heights 5513177, 5513178 and 5513179.
+Root commit [8c1547f](https://github.com/kkklaugh/stake-to-perk/commit/8c1547f57a85057f1c3903f658098bdb5903722e)
+was generated using SHA-256 verified cardano-init 0.6.1:
+`cardano-init --name stake-to-perk --on-chain aiken --off-chain meshjs --devnet yaci --contracts-library`.
+The verified legacy main is `0a69720269d7650f94dbc60f12c69dabf65efc70`.
+This work is isolated on `feat/dyad-stake-subscription`.
 
-## Repository layout
+Dependencies: Aiken stdlib v4.0.0, `contracts-library-aiken v0.1.0` and
+`@contracts-library/meshjs 0.2.0` (beta, unaudited). The actual Settings
+NFT is launched and updated by the official SDK, and read by the Aiken
+membership validator. MeshJS 2.0.1 builds Cardano transactions. See
+[Koios API](https://koios.rest/api.html) for historical sources.
 
-- `on-chain/`: Aiken validators and their unit tests; `blueprint/plutus.json`
-  is generated by build.
-- `off-chain/`: MeshJS 2 builder, ContractsLibrary Settings integration,
-  tests, Preprod-only frontend server and static responsive UI.
-- `devnet/`: generated Yaci lifecycle, smoke test and transaction E2E.
-- `spec/`: protocol requirements and security boundaries.
+## Limitations
 
-## Known limitations
-
-One campaign manifest holds a single ticket; this is not a global
-anti-duplicate registry across different campaigns or a durable server
-session. A creator can issue a new, distinct campaign, but a published pass
-cannot be claimed twice. There is no expiry or creator reclaim for an abandoned
-pass, no actual reward distribution or real-world perk delivery. No personal
-wallets or mainnet assets should be used.
+Single registry with limited intended membership/term size; trusted issuer
+and provider, not a historical trustless oracle. No prod deployment or actual
+perk delivery server. The stake account must be registered/delegated; effective
+reward accrual is subject to protocol epoch rules. Actual reward withdrawal
+cannot be claimed until testnet rewards exist. User-facing wallet extension
+signature compatibility and phone test are separate from programmatic on-chain
+proof. No real or personal wallets.

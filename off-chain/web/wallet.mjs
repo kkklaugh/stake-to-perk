@@ -41,7 +41,7 @@ export class WalletSession {
     }
   }
 
-  async snapshot() {
+  async snapshot({allowEmpty = false} = {}) {
     const active = this.current, version = this.#version;
     if (!active) throw new Error("Connect a testnet wallet first.");
     const networkId = await active.api.getNetworkId();
@@ -51,13 +51,13 @@ export class WalletSession {
       throw new Error("Wallet account/network changed. Reconnect before proceeding.");
     }
     const utxos = (await active.api.getUtxos()) ?? [];
-    if (!Array.isArray(utxos) || !utxos.length) throw new Error("No test UTxOs. Fund your Preprod wallet first.");
+    if (!Array.isArray(utxos) || (!allowEmpty && !utxos.length)) throw new Error("No test UTxOs. Fund your Preprod wallet first.");
     return { networkId, changeAddress: address, utxos };
   }
 
-  async sign(tx) {
+  async sign(tx, options) {
     const active = this.current;
-    await this.snapshot();
+    await this.snapshot(options);
     if (this.current !== active) throw new Error("Wallet changed. Reconnect.");
     // Explicit second user action only, CIP-30 returns a witness set.
     return active.api.signTx(tx, true);

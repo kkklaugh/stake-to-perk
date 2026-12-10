@@ -123,7 +123,7 @@ teardown() {
   trap - EXIT INT TERM # run once, even when a signal's exit re-fires EXIT
   if [ "$status" -ne 0 ]; then
     echo "Recent devnet log:"
-    tail -n 80 "$LOG" 2>/dev/null || true
+    tail -n 100 "$LOG" 2>/dev/null | grep -Eiv '(mnemonic|private key|secret key|payment key|staking key|ed25519.*_sk|txn cbor|skey|seed phrase|authorization|api.key)' | tail -n 35 || true
   fi
   echo "Tearing down the ephemeral devnet ..."
   stop_devnet

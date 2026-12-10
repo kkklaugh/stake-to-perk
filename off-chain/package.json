@@ -1,7 +1,7 @@
 {
   "name": "stake-to-perk-off-chain",
   "version": "0.0.0",
-  "description": "Stake to Perk membership ticket + ContractsLibrary Settings",
+  "description": "Dyad dual-credential subscription, ContractsLibrary Settings and finite entitlements",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -35,11 +35,14 @@
     "pretest:unit": "npm run bundle-blueprint",
     "test:unit": "vitest run --exclude \"**/*.integration.test.ts\"",
     "pretest:integration": "npm run bundle-blueprint",
-    "test:integration": "vitest run src/contract.integration.test.ts",
+    "test:integration": "vitest run src/subscription.integration.test.ts",
     "prefrontend": "npm run bundle-blueprint",
-    "frontend": "tsx src/frontend.ts",
+    "frontend": "tsx src/subscription-frontend.ts",
     "predeploy:preprod": "npm run bundle-blueprint",
-    "deploy:preprod": "tsx src/deploy-preprod.ts"
+    "deploy:preprod": "tsx src/deploy-subscription-preprod.ts",
+    "test:legacy-integration": "vitest run src/contract.integration.test.ts",
+    "frontend:legacy": "tsx src/frontend.ts",
+    "deploy:legacy": "tsx src/deploy-preprod.ts"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",

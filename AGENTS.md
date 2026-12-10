@@ -73,7 +73,7 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 ## Stake to Perk protocol
 
-One creator-attested demo ticket binds the member and issuer payment keys, burns once, and returns the issuer's own escrow. The ContractsLibrary Settings NFT gates claims. See spec/giftcard.md for the implemented invariants and limits. The original permissionless gift-card example is preserved in the root commit.
+Current branch: separate member payment and creator stake credentials, a normal CIP-19 base address, immutable finite registry and one-time period entitlement. Principal exit bypasses Settings and registry. See spec/subscription.md; legacy gift-card remains as prior work.
 
 ## Cardano knowledge: use cardano-dev-skills
 

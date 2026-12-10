@@ -34,6 +34,7 @@ describe("CIP-30 connect and preview", () => {
     const s = new WalletSession();
     expect((await s.connect(injected(api(0, null)), "typhoncip30")).state).toBe("empty");
     await expect(s.snapshot()).rejects.toThrow(/No test UTxOs/);
+    expect((await s.snapshot({allowEmpty:true})).utxos).toEqual([]); // hybrid exit discovery is independent
   });
   it("clears stale state on account switch and reconnects freshly", async () => {
     const w = api(), s = new WalletSession();
