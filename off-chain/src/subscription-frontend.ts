@@ -135,7 +135,7 @@ function json(res:ServerResponse,data:unknown,status=200){res.writeHead(status,{
 async function read(req:IncomingMessage){const chunks:Buffer[]=[];let n=0;for await(const c of req){n+=c.length;if(n>2000000)throw Error("Request too large");chunks.push(c);}const p=JSON.parse(Buffer.concat(chunks).toString());if(!p||typeof p!=="object"||Array.isArray(p))throw Error("JSON object required");return p as Record<string,unknown>;}
 const assets:Record<string,[string,string]>={
  "/":[resolve(web,"index.html"),"text/html"],"/app.mjs":[resolve(web,"app.mjs"),"text/javascript"],
- "/wallet.mjs":[resolve("web/wallet.mjs"),"text/javascript"],"/style.css":[resolve("web/style.css"),"text/css"],
+ "/wallet.mjs":[resolve("web/wallet.mjs"),"text/javascript"],"/style.css":[resolve(web,"style.css"),"text/css"],
 };
 const server=createServer(async(req,res)=>{
  res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Content-Security-Policy","default-src 'self'; connect-src 'self'; script-src 'self' chrome-extension: moz-extension:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");

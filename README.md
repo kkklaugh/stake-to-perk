@@ -50,6 +50,14 @@ server-side and hide signing, or `FRONTEND_PORT` for another local port.
 Provider/chain and wallet UTxOs are checked before preview. Preview and explicit
 test-wallet signature/submission are separate actions.
 
+The frontend opens in **For members**: connect, choose a stake amount,
+check your membership and redeem an issued perk, or withdraw your stake.
+**For creators** contains plan setup, perk grants, rewards and advanced
+status controls; **How it works** explains the separate rights and links to
+the actual public Preprod evidence. Technical details expand on demand.
+The loaded two-period demonstration plan is now completed: preview-only
+mode can demonstrate joining, but no new perk will be earned in that plan.
+
 1. Creator: register/delegate a dedicated stake credential, launch actual
    Settings, then publish a finite plan (minimum, first opening block,
    periods and blocks per period). Refresh to confirm the registry.
@@ -125,6 +133,11 @@ later rewards. This is simulation, not evidence of paid Preprod rewards.
   balances of 8 tADA and 0 tADA for periods 0 and 1 respectively. No signature
   or transaction submission took place during this frontend check. Real
   extension signing/phone acceptance is still separate.
+- Member-first UI browser smoke: default member view, creator and proof tabs,
+  real deployment links, 390px responsive layout without horizontal overflow,
+  and a synthetic read-only CIP-30 fixture using the public demo address.
+  It displayed the actual redeemed period 0 and below-minimum period 1,
+  then cleared wallet state on disconnect. No signature or submission.
 
 ## Preprod evidence — actual complete subscription round
 

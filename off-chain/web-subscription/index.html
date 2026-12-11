@@ -1,21 +1,97 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Stake to Perk · Dyad subscription</title><link rel="stylesheet" href="/style.css"></head><body>
-<header><div class="brand"><span class="mark">S</span> Stake to Perk</div><span class="badge" id="networkBadge">PREPROD · TEST ADA ONLY</span></header>
-<main><section class="intro"><p class="eyebrow">Subscription powered by separate payment &amp; stake credentials</p><h1>Support a creator with stake, keep control of your principal.</h1><p>A finite subscription uses a normal CIP-19 key/key base address: your payment key spends the UTxOs; the creator's dedicated stake key directs delegation and any protocol rewards.</p></section>
-<p class="notice"><strong>Testnet only.</strong> No yield promise, no transfer of private keys, no creator custody. Real chain transactions and historical opening-block eligibility are distinct from simulated epoch reward accounting. Use separate test wallets.</p>
-<section class="card"><h2><span>01</span> Connect Preprod</h2><div class="controls"><select id="wallets" aria-label="Available CIP-30 wallets"></select><button id="connect">Connect wallet</button><button id="walletRefresh" class="secondary">Find wallets</button><button id="disconnect" class="secondary">Disconnect</button></div><p id="walletStatus" class="status">Not connected.</p><p id="account" class="details"></p></section>
-<section class="card"><h2><span>02</span> Creator publishes a finite plan</h2><p id="planStatus" class="status">Loading confirmed plan…</p><p id="planDetails" class="details"></p><div id="newPlan">
-<p>Use a dedicated creator test account. Register/delegate its stake key, confirm Settings, then publish immutable terms.</p>
-<div class="controls"><button data-action="register">Preview register + delegate</button><button data-action="delegate" class="secondary">Preview re-delegation</button><button data-action="settings">Preview Settings launch</button></div>
-<label>Minimum tADA per opening snapshot <input type="number" id="minAda" min="2" value="5"></label>
-<label>First opening in blocks from current tip <input type="number" id="startIn" min="6" value="8"></label>
-<label>Blocks per period <input type="number" id="periodBlocks" min="1" value="12"></label>
-<label>Number of periods (1–12) <input type="number" id="periods" min="1" max="12" value="2"></label>
-<button data-action="publish">Preview publish plan</button></div>
-<div id="settingsActions" hidden><p id="settingsStatus" class="status"></p><div class="controls"><button data-action="pause" class="secondary">Propose pause</button><button data-action="unpause" class="secondary">Propose unpause</button><button data-action="apply-settings" class="secondary">Apply pending change</button></div></div>
-<p><button id="newSession" class="secondary">Start another local plan session</button></p></section>
-<section class="card" id="memberCard"><h2><span>03</span> Member's own dual-credential address</h2><p id="memberDetails" class="details">Connect the member's independent payment account.</p><p class="small"><strong>Before signing:</strong> the payment key keeps spend/return rights. The separate stake key controls pool delegation, reward withdrawal and applicable vote delegation. Only your member key authorizes the hybrid UTxOs.</p>
-<label>Join amount (test ADA) <input type="number" min="2" id="amountAda" value="8"></label><div class="controls"><button data-action="join">Preview join</button><button data-action="exit">Preview withdraw all principal</button></div><p class="small">Withdrawal remains available regardless of Settings, period status or creator signature. If CIP-30 cannot display/sign a hybrid UTxO, see the independently signed test-wallet path in README.</p></section>
-<section class="card"><h2><span>04</span> Period entitlement &amp; one-time redemption</h2><label>Period index (0 = first) <input type="number" min="0" id="period" value="0"></label><button id="refresh" class="secondary">Refresh confirmed chain / opening snapshot</button><p id="eligibility" class="status">Pending until exact opening block is confirmed.</p><p id="opening" class="details"></p><label>Creator: enter eligible member testnet payment address <input id="memberAddress" autocomplete="off" spellcheck="false" placeholder="addr_test1…"></label><div class="controls"><button data-action="grant">Preview snapshot entitlement grant</button><button data-action="redeem">Preview single-period redemption</button></div><p id="entitlements" class="details"></p><p class="small">An earned entitlement remains in the immutable registry; a member who exits before the next opening is not automatically renewed. Unknown or incomplete historical data is pending, never a current-balance substitute.</p></section>
-<section class="card"><h2><span>05</span> Creator stake rights &amp; verified evidence</h2><p id="rewards" class="status">No verified reward data yet.</p><button data-action="rewards">Preview actual reward withdrawal</button><p class="small">Epoch fixture demonstration only: stake already counted in a previous epoch may produce a later reward even after exit. This is not an observed reward or APR forecast.</p><p id="evidence" class="details"></p></section>
-<section class="card" id="preview" hidden><h2>Unsigned transaction preview</h2><p id="previewDetails" class="details"></p><p id="previewNote" class="small">Verify in the independent test wallet; explicitly choose signing and approve only test ADA.</p><div class="controls"><button id="sign">Sign and submit on Preprod</button><button id="cancel" class="secondary">Cancel</button></div></section>
-<p id="result" class="result" aria-live="polite">No transaction submitted.</p></main><footer>Independent testnet prototype · Not a live yield or custody product</footer><script type="module" src="/app.mjs"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#174b42">
+  <title>Stake to Perk · Dyad subscription</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell header-inner">
+      <a class="brand" href="/" aria-label="Stake to Perk home"><span class="mark" aria-hidden="true">S<span>·</span></span><span>Stake to Perk<small>Powered by Dyad</small></span></a>
+      <span class="badge" id="networkBadge">PREPROD · TEST ADA</span>
+    </div>
+  </header>
+  <main class="shell">
+    <nav class="nav" aria-label="Choose workspace">
+      <button class="tab active" type="button" data-view="member" aria-pressed="true">For members</button>
+      <button class="tab" type="button" data-view="creator" aria-pressed="false">For creators</button>
+      <button class="tab" type="button" data-view="proof" aria-pressed="false">How it works</button>
+    </nav>
+    <section class="wallet-bar" aria-labelledby="walletTitle">
+      <div class="wallet-info"><h2 id="walletTitle">Your wallet</h2><p id="walletStatus" class="muted" aria-live="polite">Connect your Preprod test wallet to start.</p></div>
+      <div class="wallet-controls">
+        <select id="wallets" aria-label="Available wallets"></select>
+        <button type="button" id="connect">Connect wallet</button>
+        <button type="button" id="disconnect" class="secondary" hidden>Disconnect</button>
+        <button type="button" id="walletRefresh" class="text-button">Find wallets</button>
+      </div>
+      <details id="accountDetails" class="account-details" hidden><summary>Wallet details</summary><p class="technical" id="account"></p></details>
+    </section>
+    <section data-panel="member" aria-label="Member subscription">
+      <div class="hero">
+        <div class="hero-copy"><span class="eyebrow">MEMBERSHIP, REIMAGINED</span><h1>Support a creator.<br> Keep your ADA.</h1><p>Unlock perks by staking to support a creator. Only you can withdraw your ADA, minus network fees.</p></div>
+        <div class="hero-note"><span class="hero-icon" aria-hidden="true">✓</span><div><strong>Your funds, your choice.</strong><p>The creator receives any staking rewards. Your principal stays under your payment key.</p></div></div>
+      </div>
+      <div class="plan-banner">
+        <div class="plan-icon" aria-hidden="true">✧</div><div class="plan-heading"><p class="eyebrow">CREATOR PLAN</p><h2>Studio Access</h2><p id="planStatus" class="muted" aria-live="polite">Checking the testnet plan…</p></div><div class="plan-price"><strong id="planMinimum">—</strong><span>minimum stake</span></div>
+      </div>
+      <p id="planNotice" class="callout" hidden></p>
+      <div class="member-grid">
+        <section class="card support-card" id="memberCard">
+          <div class="section-heading"><span class="step">1</span><div><h2>Support the creator</h2><p>Choose how much test ADA to stake.</p></div></div>
+          <label class="field-label" for="amountAda">Your stake amount</label>
+          <div class="amount-field"><input type="number" inputmode="numeric" min="2" id="amountAda" value="8"><span>tADA</span></div>
+          <p id="amountHint" class="hint">The creator's plan sets the minimum.</p>
+          <button data-action="join" class="full primary">Preview stake</button>
+          <p class="micro">No transaction until you explicitly approve. Preview mode never requests a signature.</p>
+          <details class="inline-details"><summary>What happens to my ADA?</summary><p>It goes to a normal Cardano address combining your spending key and the creator's stake key. Your payment key controls spending and withdrawal; the creator's stake key controls delegation, rewards and applicable voting delegation.</p><p class="technical" id="memberDetails">Connect your wallet to see your own address.</p></details>
+        </section>
+        <section class="card membership-card">
+          <div class="section-heading"><span class="step">2</span><div><h2>Your membership</h2><p>Track your stake and perks.</p></div></div>
+          <div class="balance"><span>Confirmed staked balance</span><strong id="currentBalance">—</strong><small id="balanceHint">Connect your wallet to check your balance.</small></div>
+          <div class="period-row"><label for="period">Perk period</label><select id="period"><option value="0">Period 1</option></select></div>
+          <div class="perk-panel"><span class="perk-icon" aria-hidden="true">✦</span><div><strong id="perkTitle">Studio Access</strong><p id="eligibility" class="muted">Connect your wallet to check eligibility.</p><p id="perkStatus" class="micro">One perk per eligible period.</p></div></div>
+          <div class="controls flexible"><button data-action="redeem" class="primary">Preview redeem perk</button><button id="refresh" class="secondary">Refresh</button></div>
+          <details class="inline-details"><summary>Eligibility details</summary><p>Eligibility uses a confirmed opening-block balance, not today's balance. Each granted perk can be redeemed once. If you exit before the next opening, you do not renew.</p><p class="technical" id="opening"></p><p class="technical" id="entitlements"></p></details>
+        </section>
+      </div>
+      <section class="withdraw-bar"><div><h2>Ready to stop supporting?</h2><p>Withdraw your confirmed stake yourself. No creator approval required.</p></div><button data-action="exit" class="secondary">Preview withdrawal</button></section>
+    </section>
+    <section data-panel="creator" aria-label="Creator workspace" hidden>
+      <div class="view-intro"><span class="eyebrow">CREATOR STUDIO</span><h1>Grow your community.</h1><p>Publish a membership plan and grant access to eligible supporters using a dedicated Preprod creator wallet.</p></div>
+      <div class="card"><h2>Your plan</h2><p id="creatorPlanStatus" class="muted">Checking the plan…</p><div id="newPlan">
+        <div class="setup-step"><span class="step">1</span><div><h3>Set up creator staking</h3><p>Register your dedicated stake account and delegate it to a pool.</p><div class="controls"><button data-action="register">Preview registration</button><button data-action="delegate" class="secondary">Preview change delegation</button></div></div></div>
+        <div class="setup-step"><span class="step">2</span><div><h3>Enable membership rules</h3><p>Set up the shared rules contract before publishing your plan.</p><button data-action="settings">Preview setup</button></div></div>
+        <div class="setup-step"><span class="step">3</span><div class="grow"><h3>Choose plan terms</h3><p>Each period has a fixed opening block. The minimum and schedule cannot be edited after publication.</p><div class="field-grid">
+          <label>Minimum test ADA<input type="number" min="2" id="minAda" value="5"></label>
+          <label>Start in (blocks)<input type="number" min="6" id="startIn" value="8"></label>
+          <label>Blocks per period<input type="number" min="1" id="periodBlocks" value="12"></label>
+          <label>Number of periods (1–12)<input type="number" min="1" max="12" id="periods" value="2"></label>
+        </div><button data-action="publish">Preview publish plan</button></div></div>
+      </div><details class="inline-details"><summary>Plan and contract details</summary><p class="technical" id="planDetails"></p></details></div>
+      <div class="card"><h2>Grant a member perk</h2><p>Choose the perk period and paste the member’s Preprod address. We check their balance at the period's actual opening block.</p><label class="field-label" for="creatorPeriod">Perk period</label><select id="creatorPeriod"><option value="0">Period 1</option></select><label class="field-label" for="memberAddress">Member wallet address</label><input id="memberAddress" autocomplete="off" spellcheck="false" placeholder="addr_test1…"><button data-action="grant">Preview grant perk</button></div>
+      <div class="card"><h2>Staking rewards</h2><p id="rewards" class="muted">Checking your plan's reward account…</p><button data-action="rewards">Preview reward withdrawal</button><p class="micro">Rewards depend on Cardano’s epoch rules; there is no promised return. A previously included stake may yield a later reward even after exit.</p></div>
+      <details class="card advanced"><summary>Advanced plan controls</summary><p>Pausing membership perks never prevents members from withdrawing their ADA.</p><div id="settingsActions" hidden><p id="settingsStatus" class="muted"></p><div class="controls"><button data-action="pause" class="secondary">Propose pause</button><button data-action="unpause" class="secondary">Propose resume</button><button data-action="apply-settings" class="secondary">Apply change</button></div></div><button id="newSession" class="secondary">Start another local plan session</button><p class="micro">Only resets this frontend session; it does not change the published plan.</p></details>
+    </section>
+    <section data-panel="proof" aria-label="How it works and testnet proof" hidden>
+      <div class="view-intro"><span class="eyebrow">BUILT ON DYAD</span><h1>Support without surrendering ownership.</h1><p>Separate payment and stake credentials give each side only the rights it needs.</p></div>
+      <div class="member-grid"><article class="card rights-card"><span class="right-tag">YOU · MEMBER</span><h2>Keep the keys to your funds.</h2><p>Only your payment key can spend the ADA in your membership address. Withdraw the confirmed funds without the creator, minus network fees.</p></article><article class="card rights-card"><span class="right-tag">CREATOR</span><h2>Receive staking rewards.</h2><p>The creator’s dedicated stake key directs stake delegation, rewards and applicable governance voting. It cannot spend your ADA.</p></article></div>
+      <section class="card"><h2>Real testnet proof</h2><p>Our published demonstration uses actual Preprod transactions. These are not your personal membership records.</p><div id="proofSummary" class="proof-summary"><p class="muted">Loading the public deployment record…</p></div><div id="proofLinks" class="proof-links"></div><details class="inline-details"><summary>Technical on-chain evidence</summary><p id="evidence" class="technical"></p></details><p class="micro">Actual staking reward withdrawal is not yet verified. Prior-epoch reward timing is a separate simulation, not an observed return.</p></section>
+      <section class="card"><h2>About this test</h2><p>Preprod only, with test ADA. This prototype is not a custody product or a promise of yield. Browser wallet support for signing custom-address inputs may vary; see the project README for the independently signed test.</p></section>
+    </section>
+    <section id="preview" class="card preview" aria-labelledby="previewTitle" hidden>
+      <div class="section-heading"><span class="preview-icon" aria-hidden="true">↗</span><div><h2 id="previewTitle">Review your transaction</h2><p id="previewNote" class="muted">This is an unsigned preview.</p></div></div>
+      <div class="preview-summary"><strong id="previewAction">Transaction</strong><span id="previewFee">Network fee: —</span></div>
+      <p id="previewDescription"></p><details class="inline-details"><summary>Technical transaction details</summary><p id="previewDetails" class="technical"></p></details>
+      <div class="controls"><button id="sign" hidden>Sign and submit on Preprod</button><button id="cancel" class="secondary">Close preview</button></div>
+    </section>
+    <p id="result" class="result" role="status" aria-live="polite" hidden></p>
+  </main>
+  <footer class="shell"><span>Stake to Perk · Dyad testnet prototype</span><span>No real ADA. No promised yield.</span></footer>
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>
