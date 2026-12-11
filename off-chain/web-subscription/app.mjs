@@ -30,7 +30,8 @@ function render(){
  $("wallets").disabled=busy||connecting;$("walletRefresh").disabled=busy||connecting;
  $("accountDetails").hidden=!connected||!$("account").textContent;
  $("networkBadge").textContent=state?.previewOnly?"PREPROD · PREVIEW ONLY":"PREPROD · TEST ADA";
- $("newPlan").hidden=Boolean(plan);$("settingsActions").hidden=!state?.settings;
+ $("newPlan").hidden=Boolean(plan);$("newSession").hidden=!plan;$("sessionHint").hidden=!plan;$("sessionHint").textContent=closed?"The example has ended. Start a fresh local session to create your own plan.":"A plan is already selected. Start another only after returning any member test stake; on-chain plans are not deleted.";$("settingsActions").hidden=!state?.settings;
+ const own=member?.ownStake;$("creatorSetupStatus").textContent=connected?(own?.known?(own.registered&&own.pool?"Creator stake account: registered and delegated.":"Creator stake account: registration or delegation still needed."):"Creator stake status unconfirmed. Refresh after the certificate is indexed.")+" "+(state?.settingsStatus==="live"?"Membership rules confirmed.":state?.settings?"Rules awaiting confirmation.":"Membership rules not created yet."):"Connect a dedicated Preprod creator account first.";
  $("settingsStatus").textContent=state?.settings?("Rules "+state.settingsStatus+" · "+(state.paused===true?"perks paused":state.paused===false?"perks open":"status unknown")+(state.pendingSettings?" · pending change":"")):"";
  $("planMinimum").textContent=plan?ada(plan.terms.minimum):"—";
  $("planStatus").textContent=plan?(closed?"Completed testnet plan":!registry?"Waiting for plan confirmation":hasTip&&tip<plan.terms.firstHeight?"Upcoming membership plan":"Membership plan · "+plan.terms.periods+" periods"):state?"No plan published yet":"Checking the testnet plan…";
@@ -55,7 +56,7 @@ function render(){
   const action=b.dataset.action,needsPlan=["join","exit","grant","redeem","rewards"].includes(action);
   b.disabled=busy||connecting||!connected||(needsPlan&&!plan)||(action!=="exit"&&session.current?.empty)||(action==="settings"&&!!state?.settings)||(action==="publish"&&(!state?.settings||!!plan))||(action==="exit"&&member?.current==="0")||(action==="join"&&(!Number.isSafeInteger(amount)||amount<2||(closed&&!state?.previewOnly)))||(action==="redeem"&&(!entry||entry.redeemed||state?.paused===true))||(action==="grant"&&state?.paused===true);
  }
- for(const id of ["amountAda","period","creatorPeriod","memberAddress","minAda","startIn","periodBlocks","periods","refresh"])$(id).disabled=busy||connecting;
+ for(const id of ["amountAda","period","creatorPeriod","memberAddress","minAda","startIn","periodBlocks","periods","refresh","refreshCreator"])$(id).disabled=busy||connecting;
  $("sign").hidden=state?.previewOnly!==false;$("sign").disabled=busy||!preview;$("newSession").disabled=busy||connecting;
 }
 async function refresh(){
@@ -73,8 +74,8 @@ for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>{if(!busy)
 $("walletRefresh").onclick=wallets;
 $("connect").onclick=async()=>{if(connecting||busy)return;clear();report("");member=null;refreshId++;connecting=true;$("walletStatus").textContent="Approve the connection in your wallet…";render();const c=await session.connect(window.cardano,$("wallets").value);$("walletStatus").textContent=messages[c.state]||messages.error;connecting=false;render();if(session.current)await refresh();};
 $("disconnect").onclick=()=>{session.disconnect();refreshId++;member=null;clear();report("");$("account").textContent="";$("walletStatus").textContent="Wallet disconnected. Connect when you’re ready.";render();};
-$("refresh").onclick=()=>{clear();render();refresh();};$("period").onchange=()=>{clear();member=null;render();refresh();};for(const id of ["amountAda","memberAddress","minAda","startIn","periodBlocks","periods"])$(id).oninput=()=>{clear();render();};$("creatorPeriod").onchange=()=>{clear();render();};
-$("newSession").onclick=async()=>{if(!confirm("Start a new local plan session? Existing on-chain plans remain unchanged."))return;clear();report("");try{await api("/api/new-session",{});await refresh();}catch(e){report(e.message,"error",true);}};
+$("refresh").onclick=$("refreshCreator").onclick=()=>{clear();render();refresh();};$("period").onchange=()=>{clear();member=null;render();refresh();};for(const id of ["amountAda","memberAddress","minAda","startIn","periodBlocks","periods"])$(id).oninput=()=>{clear();render();};$("creatorPeriod").onchange=()=>{clear();render();};
+$("newSession").onclick=async()=>{if(!confirm("Start a fresh local plan session? Existing on-chain plans and balances remain unchanged. Keep the server running until any test stake is returned."))return;clear();report("");try{await api("/api/new-session",{});await refresh();}catch(e){report(e.message,"error",true);}};
 $("cancel").onclick=()=>{clear();report("Preview closed. No transaction submitted.");render();};
 for(const b of document.querySelectorAll("[data-action]"))b.onclick=async()=>{
  if(busy||!session.current)return;busy=true;clear();render();report("Preparing your unsigned transaction…");

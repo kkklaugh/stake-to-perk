@@ -2,13 +2,15 @@
 
 A **finite creator subscription built on separate Cardano payment and stake
 credentials**. Members support creator delegation/rewards while retaining
-their own ability to spend their principal. This branch implements the Dyad
+their own ability to spend their principal. This project implements the Dyad
 concept anew, not a renamed copy of an older repository. Earlier gift-card
 scaffold and validated example remain in Git history and as legacy tests;
 the core feature here is a normal CIP-19 dual-credential address, not a
 gift-card contract.
 
-Team/repository owner: [kkklaugh](https://github.com/kkklaugh) (GitHub handle).
+## Team
+
+- [kkklaugh](https://github.com/kkklaugh) — participant and repository owner (public GitHub handle).
 
 **PREPROD/DEVNET ONLY.** No real ADA, custody, promised yield or transfer of
 private keys. The creator's separate stake credential directs delegation,
@@ -57,24 +59,70 @@ status controls; **How it works** explains the separate rights and links to
 the actual public Preprod evidence. Technical details expand on demand.
 The loaded two-period demonstration plan is now completed: preview-only
 mode can demonstrate joining, but no new perk will be earned in that plan.
+#### Quick review (no wallet or test funds required)
 
-1. Creator: register/delegate a dedicated stake credential, launch actual
-   Settings, then publish a finite plan (minimum, first opening block,
-   periods and blocks per period). Refresh to confirm the registry.
-2. Member: connect a different test wallet, preview/send a normal test output
-   to the derived hybrid address. The two credentials and rules are shown
-   before signing.
-3. Select the period index. Current balance is shown separately from the
-   scheduled opening's historical eligibility. Unknown opening/history is
-   pending. The creator may preview a grant **only** after verified
-   historical minimum; no checkbox is a staking proof.
-4. Member redeems the issued entitlement once (off-chain studio access).
-5. Withdraw all principal from that exact hybrid address at any time. After
-   exit, a later opening below minimum cannot renew. A past entitlement is
-   not erased by exit.
-6. Creator can inspect actual stake account data and preview reward withdrawal
-   only when the provider reports actual available rewards. No reward is
-   fabricated for a zero or unavailable balance.
+```sh
+git clone https://github.com/kkklaugh/stake-to-perk.git
+cd stake-to-perk
+PREVIEW_ONLY=1 just frontend
+```
+
+On Windows run the commands under Linux/WSL using the required tool versions.
+Open the local URL above, select **How it works** and follow the actual
+Preprod transaction links and the 8 tADA / 0 tADA opening proof. **For members**
+shows the completed public plan. Connect only an independent Preprod account
+if you want to check your own address or build an unsigned preview; a funded
+account is needed to preview a join. Preview mode blocks submission on the
+server. No hosted frontend, account sign-in, or private key is required to
+inspect the completed demonstration.
+
+#### Run your own fresh plan (two funded Preprod test accounts)
+
+The public plan has ended and its disposable signing keys were destroyed.
+Do not try to sign as that creator. Instead, stop the preview server, run
+`just frontend` with `PREVIEW_ONLY=0`, and open the same local URL. Use two
+separate disposable Preprod wallet accounts, funded from the free testnet
+faucet; allow funds for creator deposits, both accounts' transaction fees,
+and the member stake. Do not use a personal or mainnet wallet.
+
+1. **For creators**: connect your creator account and select **Use my own
+   test plan**. This selects a new local session, not a chain deletion.
+2. Preview and explicitly approve registration/delegation (or change
+   delegation if already registered). Wait for the transaction to be
+   indexed, then select **Refresh chain status**. Confirm it reports a
+   registered and delegated stake account.
+3. Preview/approve **setup** to launch ContractsLibrary Settings. Wait for
+   its confirmation and refresh. Choose the minimum, period length, number
+   of periods, and a first opening sufficiently far in the future (30 or
+   more blocks is a practical manual-test starting point, not a time
+   guarantee). Preview/approve publication, then refresh until the registry
+   is confirmed.
+4. Disconnect the creator; connect your separate member account in
+   **For members**. Preview and, if you want to exercise real Preprod
+   signing, approve a stake at or above the plan minimum. Inspect the
+   confirmed balance and both rights under **What happens to my ADA?**.
+5. At the first opening plus the confirmation buffer, select **Refresh**.
+   Eligibility must show the actual opening balance; `pending` is expected
+   until the block/history is confirmed. Copy the member's testnet change
+   address from **Wallet details**. Reconnect the creator, select the same
+   period and paste that address in **Grant a member perk**. Approve the
+   grant and wait for confirmation.
+6. Reconnect the member, refresh, and redeem the issued perk once. Preview
+   withdrawal and explicitly approve it before the next period opens if
+   checking non-renewal. Refresh after the next opening to see the new
+   opening balance below minimum. The old period remains recorded.
+
+Wait for chain confirmation between dependent actions. If a wallet extension
+cannot sign the hybrid-address withdrawal, the actual programmatic MeshWallet
+path is verified by the strict Yaci integration test and the recorded Preprod
+round; do not claim unsupported browser signing worked. The local server
+holds the selected plan in memory. Keep it running and return test principal
+before resetting the session or restarting; restarting reloads the public
+completed demonstration. On-chain payment rights are independent of this
+server. It is not an internet-facing or multi-user service.
+
+The creator may inspect confirmed rewards, but withdrawal is only possible
+when the provider reports actual available rewards; none are fabricated.
 
 The built-in browser wallet API may not discover a custom hybrid address.
 The exit builder uses confirmed provider UTxOs and the member payment key,
@@ -239,7 +287,7 @@ Root commit [8c1547f](https://github.com/kkklaugh/stake-to-perk/commit/8c1547f57
 was generated using SHA-256 verified cardano-init 0.6.1:
 `cardano-init --name stake-to-perk --on-chain aiken --off-chain meshjs --devnet yaci --contracts-library`.
 The verified legacy main is `0a69720269d7650f94dbc60f12c69dabf65efc70`.
-This work is isolated on `feat/dyad-stake-subscription`.
+The subscription implementation is in `main`; its development history is retained on `feat/dyad-stake-subscription`.
 
 Dependencies: Aiken stdlib v4.0.0, `contracts-library-aiken v0.1.0` and
 `@contracts-library/meshjs 0.2.0` (beta, unaudited). The actual Settings
