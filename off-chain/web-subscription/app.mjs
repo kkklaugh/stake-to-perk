@@ -29,7 +29,7 @@ function render(){
  $("connect").disabled=busy||connecting;
  $("wallets").disabled=busy||connecting;$("walletRefresh").disabled=busy||connecting;
  $("accountDetails").hidden=!connected||!$("account").textContent;
- $("networkBadge").textContent=state?.previewOnly?"PREPROD · PREVIEW ONLY":"PREPROD · TEST ADA";
+ $("networkBadge").textContent=state?.previewOnly?"Preprod · Preview only":"Preprod · Test ADA";
  $("newPlan").hidden=Boolean(plan);$("newSession").hidden=!plan;$("sessionHint").hidden=!plan;$("sessionHint").textContent=closed?"The example has ended. Start a fresh local session to create your own plan.":"A plan is already selected. Start another only after returning any member test stake; on-chain plans are not deleted.";$("settingsActions").hidden=!state?.settings;
  const own=member?.ownStake;$("creatorSetupStatus").textContent=connected?(own?.known?(own.registered&&own.pool?"Creator stake account: registered and delegated.":"Creator stake account: registration or delegation still needed."):"Creator stake status unconfirmed. Refresh after the certificate is indexed.")+" "+(state?.settingsStatus==="live"?"Membership rules confirmed.":state?.settings?"Rules awaiting confirmation.":"Membership rules not created yet."):"Connect a dedicated Preprod creator account first.";
  $("settingsStatus").textContent=state?.settings?("Rules "+state.settingsStatus+" · "+(state.paused===true?"perks paused":state.paused===false?"perks open":"status unknown")+(state.pendingSettings?" · pending change":"")):"";

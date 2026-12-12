@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#174b42">
+  <meta name="theme-color" content="#f5f7f6">
   <title>Stake to Perk · Dyad subscription</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="shell header-inner">
-      <a class="brand" href="/" aria-label="Stake to Perk home"><span class="mark" aria-hidden="true">S<span>·</span></span><span>Stake to Perk<small>Powered by Dyad</small></span></a>
-      <span class="badge" id="networkBadge">PREPROD · TEST ADA</span>
+      <a class="brand" href="/" aria-label="Stake to Perk home"><span>Stake to Perk<small>Powered by Dyad</small></span></a>
+      <span class="badge" id="networkBadge">Preprod · Test ADA</span>
     </div>
   </header>
   <main class="shell">
     <nav class="nav" aria-label="Choose workspace">
-      <button class="tab active" type="button" data-view="member" aria-pressed="true">For members</button>
-      <button class="tab" type="button" data-view="creator" aria-pressed="false">For creators</button>
+      <button class="tab active" type="button" data-view="member" aria-pressed="true">Membership</button>
+      <button class="tab" type="button" data-view="creator" aria-pressed="false">Creator tools</button>
       <button class="tab" type="button" data-view="proof" aria-pressed="false">How it works</button>
     </nav>
     <section class="wallet-bar" aria-labelledby="walletTitle">
@@ -32,17 +32,14 @@
       <details id="accountDetails" class="account-details" hidden><summary>Wallet details</summary><p class="technical" id="account"></p></details>
     </section>
     <section data-panel="member" aria-label="Member subscription">
-      <div class="hero">
-        <div class="hero-copy"><span class="eyebrow">MEMBERSHIP, REIMAGINED</span><h1>Support a creator.<br> Keep your ADA.</h1><p>Unlock perks by staking to support a creator. Only you can withdraw your ADA, minus network fees.</p></div>
-        <div class="hero-note"><span class="hero-icon" aria-hidden="true">✓</span><div><strong>Your funds, your choice.</strong><p>The creator receives any staking rewards. Your principal stays under your payment key.</p></div></div>
-      </div>
       <div class="plan-banner">
-        <div class="plan-icon" aria-hidden="true">✧</div><div class="plan-heading"><p class="eyebrow">CREATOR PLAN</p><h2>Studio Access</h2><p id="planStatus" class="muted" aria-live="polite">Checking the testnet plan…</p></div><div class="plan-price"><strong id="planMinimum">—</strong><span>minimum stake</span></div>
+        <div class="plan-heading"><h1>Studio Access</h1><p id="planStatus" class="muted" aria-live="polite">Checking the testnet plan…</p></div>
+        <dl class="plan-price"><dt>Minimum stake</dt><dd id="planMinimum">—</dd></dl>
       </div>
       <p id="planNotice" class="callout" hidden></p>
       <div class="member-grid">
         <section class="card support-card" id="memberCard">
-          <div class="section-heading"><span class="step">1</span><div><h2>Support the creator</h2><p>Choose how much test ADA to stake.</p></div></div>
+          <div class="section-heading"><div><h2>Stake test ADA</h2><p>Only your wallet can withdraw your principal.</p></div></div>
           <label class="field-label" for="amountAda">Your stake amount</label>
           <div class="amount-field"><input type="number" inputmode="numeric" min="2" id="amountAda" value="8"><span>tADA</span></div>
           <p id="amountHint" class="hint">The creator's plan sets the minimum.</p>
@@ -51,22 +48,22 @@
           <details class="inline-details"><summary>What happens to my ADA?</summary><p>It goes to a normal Cardano address combining your spending key and the creator's stake key. Your payment key controls spending and withdrawal; the creator's stake key controls delegation, rewards and applicable voting delegation.</p><p class="technical" id="memberDetails">Connect your wallet to see your own address.</p></details>
         </section>
         <section class="card membership-card">
-          <div class="section-heading"><span class="step">2</span><div><h2>Your membership</h2><p>Track your stake and perks.</p></div></div>
+          <div class="section-heading"><div><h2>Membership status</h2></div></div>
           <div class="balance"><span>Confirmed staked balance</span><strong id="currentBalance">—</strong><small id="balanceHint">Connect your wallet to check your balance.</small></div>
           <div class="period-row"><label for="period">Perk period</label><select id="period"><option value="0">Period 1</option></select></div>
-          <div class="perk-panel"><span class="perk-icon" aria-hidden="true">✦</span><div><strong id="perkTitle">Studio Access</strong><p id="eligibility" class="muted">Connect your wallet to check eligibility.</p><p id="perkStatus" class="micro">One perk per eligible period.</p></div></div>
+          <div class="perk-panel"><div><strong id="perkTitle">Studio Access</strong><p id="eligibility" class="muted">Connect your wallet to check eligibility.</p><p id="perkStatus" class="micro">One perk per eligible period.</p></div></div>
           <div class="controls flexible"><button data-action="redeem" class="primary">Preview redeem perk</button><button id="refresh" class="secondary">Refresh</button></div>
           <details class="inline-details"><summary>Eligibility details</summary><p>Eligibility uses a confirmed opening-block balance, not today's balance. Each granted perk can be redeemed once. If you exit before the next opening, you do not renew.</p><p class="technical" id="opening"></p><p class="technical" id="entitlements"></p></details>
         </section>
       </div>
-      <section class="withdraw-bar"><div><h2>Ready to stop supporting?</h2><p>Withdraw your confirmed stake yourself. No creator approval required.</p></div><button data-action="exit" class="secondary">Preview withdrawal</button></section>
+      <section class="withdraw-bar"><div><h2>Withdraw your stake</h2><p>Withdraw your confirmed stake yourself. No creator approval required.</p></div><button data-action="exit" class="secondary">Preview withdrawal</button></section>
     </section>
     <section data-panel="creator" aria-label="Creator workspace" hidden>
-      <div class="view-intro"><span class="eyebrow">CREATOR STUDIO</span><h1>Grow your community.</h1><p>Publish a membership plan and grant access to eligible supporters using a dedicated Preprod creator wallet.</p></div>
+      <div class="view-intro"><h1>Creator tools</h1><p>Publish a plan or grant perks from your Preprod creator wallet.</p></div>
       <div class="card"><h2>Your plan</h2><p id="creatorPlanStatus" class="muted">Checking the plan…</p><div class="controls"><button id="newSession" class="secondary" hidden>Use my own test plan</button><button id="refreshCreator" class="secondary">Refresh chain status</button></div><p id="sessionHint" class="micro" hidden>The published example is a completed demonstration. Start a fresh local session to create your own plan.</p><div id="newPlan"><p id="creatorSetupStatus" class="callout">Connect your dedicated creator test wallet.</p>
-        <div class="setup-step"><span class="step">1</span><div><h3>Set up creator staking</h3><p>Register your dedicated stake account and delegate it to a pool.</p><div class="controls"><button data-action="register">Preview registration</button><button data-action="delegate" class="secondary">Preview change delegation</button></div></div></div>
-        <div class="setup-step"><span class="step">2</span><div><h3>Enable membership rules</h3><p>Set up the shared rules contract before publishing your plan.</p><button data-action="settings">Preview setup</button></div></div>
-        <div class="setup-step"><span class="step">3</span><div class="grow"><h3>Choose plan terms</h3><p>Each period has a fixed opening block. Allow enough blocks for member approval and confirmation. The terms cannot be edited after publication.</p><div class="field-grid">
+        <div class="setup-step"><div><h3>Set up creator staking</h3><p>Register your dedicated stake account and delegate it to a pool.</p><div class="controls"><button data-action="register">Preview registration</button><button data-action="delegate" class="secondary">Preview change delegation</button></div></div></div>
+        <div class="setup-step"><div><h3>Enable membership rules</h3><p>Set up the shared rules contract before publishing your plan.</p><button data-action="settings">Preview setup</button></div></div>
+        <div class="setup-step"><div class="grow"><h3>Choose plan terms</h3><p>Each period has a fixed opening block. Allow enough blocks for member approval and confirmation. The terms cannot be edited after publication.</p><div class="field-grid">
           <label>Minimum test ADA<input type="number" min="2" id="minAda" value="5"></label>
           <label>Start in (blocks)<input type="number" min="6" id="startIn" value="30"></label>
           <label>Blocks per period<input type="number" min="1" id="periodBlocks" value="30"></label>
@@ -78,13 +75,16 @@
       <details class="card advanced"><summary>Advanced plan controls</summary><p>Pausing membership perks never prevents members from withdrawing their ADA.</p><div id="settingsActions" hidden><p id="settingsStatus" class="muted"></p><div class="controls"><button data-action="pause" class="secondary">Propose pause</button><button data-action="unpause" class="secondary">Propose resume</button><button data-action="apply-settings" class="secondary">Apply change</button></div></div><p class="micro">Keep this browser server running while you test a new plan. Its selection is local to this session.</p></details>
     </section>
     <section data-panel="proof" aria-label="How it works and testnet proof" hidden>
-      <div class="view-intro"><span class="eyebrow">BUILT ON DYAD</span><h1>Support without surrendering ownership.</h1><p>Separate payment and stake credentials give each side only the rights it needs.</p></div>
-      <div class="member-grid"><article class="card rights-card"><span class="right-tag">YOU · MEMBER</span><h2>Keep the keys to your funds.</h2><p>Only your payment key can spend the ADA in your membership address. Withdraw the confirmed funds without the creator, minus network fees.</p></article><article class="card rights-card"><span class="right-tag">CREATOR</span><h2>Receive staking rewards.</h2><p>The creator’s dedicated stake key directs stake delegation, rewards and applicable governance voting. It cannot spend your ADA.</p></article></div>
+      <div class="view-intro"><h1>How it works</h1><p>One Cardano address uses two credentials. They do not share spending rights.</p></div>
+      <dl class="credential-list">
+        <div><dt>Member’s payment credential</dt><dd>Only the member can spend the ADA at the membership address or withdraw it, minus network fees.</dd></div>
+        <div><dt>Creator’s stake credential</dt><dd>The creator controls delegation, any staking rewards and applicable voting delegation, but cannot spend the member’s ADA.</dd></div>
+      </dl>
       <section class="card"><h2>Real testnet proof</h2><p>Our published demonstration uses actual Preprod transactions. These are not your personal membership records.</p><div id="proofSummary" class="proof-summary"><p class="muted">Loading the public deployment record…</p></div><div id="proofLinks" class="proof-links"></div><details class="inline-details"><summary>Technical on-chain evidence</summary><p id="evidence" class="technical"></p></details><p class="micro">Actual staking reward withdrawal is not yet verified. Prior-epoch reward timing is a separate simulation, not an observed return.</p></section>
       <section class="card"><h2>About this test</h2><p>Preprod only, with test ADA. This prototype is not a custody product or a promise of yield. Browser wallet support for signing custom-address inputs may vary; see the project README for the independently signed test.</p></section>
     </section>
     <section id="preview" class="card preview" aria-labelledby="previewTitle" hidden>
-      <div class="section-heading"><span class="preview-icon" aria-hidden="true">↗</span><div><h2 id="previewTitle">Review your transaction</h2><p id="previewNote" class="muted">This is an unsigned preview.</p></div></div>
+      <div class="section-heading"><div><h2 id="previewTitle">Review your transaction</h2><p id="previewNote" class="muted">This is an unsigned preview.</p></div></div>
       <div class="preview-summary"><strong id="previewAction">Transaction</strong><span id="previewFee">Network fee: —</span></div>
       <p id="previewDescription"></p><details class="inline-details"><summary>Technical transaction details</summary><p id="previewDetails" class="technical"></p></details>
       <div class="controls"><button id="sign" hidden>Sign and submit on Preprod</button><button id="cancel" class="secondary">Close preview</button></div>
