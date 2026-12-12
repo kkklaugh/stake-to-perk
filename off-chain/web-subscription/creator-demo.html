@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Creator website example · Stake to Perk</title>
+ <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+ <main class="shell">
+  <header class="view-intro">
+   <h1>Studio Access</h1>
+   <p>Example creator website reading a public membership plan from Cardano Preprod.</p>
+  </header>
+  <p id="plan-message" role="status" aria-live="polite">Checking Preprod…</p>
+  <dl id="plan-data" class="credential-list" hidden>
+   <div><dt>Minimum stake</dt><dd id="plan-minimum"></dd></div>
+   <div><dt>Observed at Preprod block</dt><dd id="plan-block"></dd></div>
+   <div><dt>Next opening block</dt><dd id="plan-next"></dd></div>
+  </dl>
+  <div class="controls">
+   <button id="plan-reload" type="button" class="secondary">Refresh plan</button>
+   <a href="/">Open Stake to Perk</a>
+   <a href="/v1/plans">View API response</a>
+  </div>
+  <p class="micro">This page does not check membership or unlock content. No wallet or signature is requested.</p>
+ </main>
+ <script type="module" src="/creator-demo.mjs"></script>
+</body>
+</html>

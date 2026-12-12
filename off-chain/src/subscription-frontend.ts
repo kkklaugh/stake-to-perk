@@ -8,6 +8,7 @@ import {preprodProvider} from "./node.js";
 import {paymentKeyHash,findSettingsUtxo,type SettingsRef} from "./contract.js";
 import {Subscription,hybridAddress,stakeStatus,stakeIdentity,planState,getPlanScripts,type PlanManifest} from "./subscription.js";
 import {PreprodHistory,assess} from "./snapshot.js";
+import {publicPlans} from "./public-plans.js";
 import {launchSettings,settingsRefFor,decodeSettings,ProtocolSettings,type SettingsDeployment} from "./settings.js";
 
 const network="preprod" as const,provider=preprodProvider(),history=new PreprodHistory(process.env.KOIOS_TOKEN||undefined);
@@ -16,7 +17,9 @@ const previewOnly=process.env.PREVIEW_ONLY==="1";
 const file=resolve("../deployments/preprod-subscription.json");
 const evidence=existsSync(file)?JSON.parse(readFileSync(file,"utf8")):null;
 if(evidence&&evidence.network!==network)throw Error("Only Preprod evidence allowed.");
-let plan:PlanManifest|undefined=evidence?.plan;
+const publishedPlan:PlanManifest|undefined=evidence?.plan;
+
+let plan:PlanManifest|undefined=publishedPlan;
 let settingsDeployment:SettingsDeployment|undefined=evidence?.settingsDeployment;
 let settings:SettingsRef|undefined=settingsDeployment?settingsRefFor(settingsDeployment,0):undefined;
 let settingsTx:string|undefined=evidence?.settingsTx;
@@ -136,11 +139,26 @@ async function read(req:IncomingMessage){const chunks:Buffer[]=[];let n=0;for aw
 const assets:Record<string,[string,string]>={
  "/":[resolve(web,"index.html"),"text/html"],"/app.mjs":[resolve(web,"app.mjs"),"text/javascript"],
  "/wallet.mjs":[resolve("web/wallet.mjs"),"text/javascript"],"/style.css":[resolve(web,"style.css"),"text/css"],
+ "/creator-demo":[resolve(web,"creator-demo.html"),"text/html"],"/creator-demo.mjs":[resolve(web,"creator-demo.mjs"),"text/javascript"],
 };
 const server=createServer(async(req,res)=>{
  res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Content-Security-Policy","default-src 'self'; connect-src 'self'; script-src 'self' chrome-extension: moz-extension:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
  try{
   const path=new URL(req.url??"/","http://localhost").pathname;
+  if(path==="/v1/plans"||path.startsWith("/v1/plans/")){
+   const source=publishedPlan?{
+    manifest:publishedPlan,id:getPlanScripts(publishedPlan,network).policyId,
+    read:async()=>{
+     const [{state:registry},{height:blockHeight}]=await Promise.all([planState(provider,network,publishedPlan),history.tip()]);
+     return {registry,blockHeight};
+    },
+   }:undefined;
+   const answer=await publicPlans(req.method,path,source);
+   if(answer){
+    if(answer.status===405)res.setHeader("Allow","GET");
+    return json(res,answer.body,answer.status);
+   }
+  }
   if(req.method==="GET"&&path==="/api/state")return json(res,await state());
   if(req.method==="POST"){
    if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)return json(res,{error:"Origin refused"},403);

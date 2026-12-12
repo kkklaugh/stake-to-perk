@@ -52,9 +52,9 @@ server-side and hide signing, or `FRONTEND_PORT` for another local port.
 Provider/chain and wallet UTxOs are checked before preview. Preview and explicit
 test-wallet signature/submission are separate actions.
 
-The frontend opens in **For members**: connect, choose a stake amount,
+The frontend opens in **Membership**: connect, choose a stake amount,
 check your membership and redeem an issued perk, or withdraw your stake.
-**For creators** contains plan setup, perk grants, rewards and advanced
+**Creator tools** contains plan setup, perk grants, rewards and advanced
 status controls; **How it works** explains the separate rights and links to
 the actual public Preprod evidence. Technical details expand on demand.
 The loaded two-period demonstration plan is now completed: preview-only
@@ -69,12 +69,18 @@ PREVIEW_ONLY=1 just frontend
 
 On Windows run the commands under Linux/WSL using the required tool versions.
 Open the local URL above, select **How it works** and follow the actual
-Preprod transaction links and the 8 tADA / 0 tADA opening proof. **For members**
+Preprod transaction links and the 8 tADA / 0 tADA opening proof. **Membership**
 shows the completed public plan. Connect only an independent Preprod account
 if you want to check your own address or build an unsigned preview; a funded
 account is needed to preview a join. Preview mode blocks submission on the
 server. No hosted frontend, account sign-in, or private key is required to
 inspect the completed demonstration.
+
+#### Creator website integration (read-only)
+
+Use the [creator API and example](docs/creator-api.md) to display the verified
+public Preprod plan from another page without connecting a wallet. This slice
+does not authenticate members or unlock content.
 
 #### Run your own fresh plan (two funded Preprod test accounts)
 
@@ -85,7 +91,7 @@ separate disposable Preprod wallet accounts, funded from the free testnet
 faucet; allow funds for creator deposits, both accounts' transaction fees,
 and the member stake. Do not use a personal or mainnet wallet.
 
-1. **For creators**: connect your creator account and select **Use my own
+1. **Creator tools**: connect your creator account and select **Use my own
    test plan**. This selects a new local session, not a chain deletion.
 2. Preview and explicitly approve registration/delegation (or change
    delegation if already registered). Wait for the transaction to be
@@ -98,7 +104,7 @@ and the member stake. Do not use a personal or mainnet wallet.
    guarantee). Preview/approve publication, then refresh until the registry
    is confirmed.
 4. Disconnect the creator; connect your separate member account in
-   **For members**. Preview and, if you want to exercise real Preprod
+   **Membership**. Preview and, if you want to exercise real Preprod
    signing, approve a stake at or above the plan minimum. Inspect the
    confirmed balance and both rights under **What happens to my ADA?**.
 5. At the first opening plus the confirmation buffer, select **Refresh**.
