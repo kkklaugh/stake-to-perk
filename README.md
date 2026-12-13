@@ -10,6 +10,8 @@ gift-card contract.
 
 ## Team
 
+**uniSerVity** (solo) · [Business pitch (PDF)](docs/pitch.pdf)
+
 - [kkklaugh](https://github.com/kkklaugh) — participant and repository owner (public GitHub handle).
 
 **PREPROD/DEVNET ONLY.** No real ADA, custody, promised yield or transfer of
@@ -64,8 +66,12 @@ mode can demonstrate joining, but no new perk will be earned in that plan.
 ```sh
 git clone https://github.com/kkklaugh/stake-to-perk.git
 cd stake-to-perk
+git switch --detach SUBMITTED_COMMIT_SHA  # replace with the full SHA from the final submission
 PREVIEW_ONLY=1 just frontend
 ```
+
+If you are not reviewing a pinned submission, you can omit the checkout step
+to inspect the default branch.
 
 On Windows run the commands under Linux/WSL using the required tool versions.
 Open the local URL above, select **How it works** and follow the actual
@@ -195,6 +201,10 @@ later rewards. This is simulation, not evidence of paid Preprod rewards.
 
 ## Preprod evidence — actual complete subscription round
 
+A [second independent Preprod replay](docs/preprod-replay.md) confirms the
+full cycle with new test wallets, including 8 → 0 tADA opening balances.
+The default demo below remains the plan preloaded in the frontend.
+
 **Confirmed on 2026-12-11 (Taiwan time)** using two independent, disposable
 local test wallets. The earlier main commit's [legacy gift-card deployment](deployments/preprod.json)
 is retained as prior evidence only; the following is the new subscription.
@@ -293,7 +303,8 @@ Root commit [8c1547f](https://github.com/kkklaugh/stake-to-perk/commit/8c1547f57
 was generated using SHA-256 verified cardano-init 0.6.1:
 `cardano-init --name stake-to-perk --on-chain aiken --off-chain meshjs --devnet yaci --contracts-library`.
 The verified legacy main is `0a69720269d7650f94dbc60f12c69dabf65efc70`.
-The subscription implementation is in `main`; its development history is retained on `feat/dyad-stake-subscription`.
+The subscription development history is retained on `feat/dyad-stake-subscription`.
+This revision includes the membership frontend and the read-only creator API.
 
 Dependencies: Aiken stdlib v4.0.0, `contracts-library-aiken v0.1.0` and
 `@contracts-library/meshjs 0.2.0` (beta, unaudited). The actual Settings

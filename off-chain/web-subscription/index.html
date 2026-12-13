@@ -59,7 +59,10 @@
       <section class="withdraw-bar"><div><h2>Withdraw your stake</h2><p>Withdraw your confirmed stake yourself. No creator approval required.</p></div><button data-action="exit" class="secondary">Preview withdrawal</button></section>
     </section>
     <section data-panel="creator" aria-label="Creator workspace" hidden>
-      <div class="view-intro"><h1>Creator tools</h1><p>Publish a plan or grant perks from your Preprod creator wallet.</p></div>
+      <div class="view-intro creator-intro">
+        <div><h1>Creator tools</h1><p>Publish a plan or grant perks from your Preprod creator wallet.</p></div>
+        <a class="example-link" href="/creator-demo">See the creator site example <span aria-hidden="true">↗</span></a>
+      </div>
       <div class="card"><h2>Your plan</h2><p id="creatorPlanStatus" class="muted">Checking the plan…</p><div class="controls"><button id="newSession" class="secondary" hidden>Use my own test plan</button><button id="refreshCreator" class="secondary">Refresh chain status</button></div><p id="sessionHint" class="micro" hidden>The published example is a completed demonstration. Start a fresh local session to create your own plan.</p><div id="newPlan"><p id="creatorSetupStatus" class="callout">Connect your dedicated creator test wallet.</p>
         <div class="setup-step"><div><h3>Set up creator staking</h3><p>Register your dedicated stake account and delegate it to a pool.</p><div class="controls"><button data-action="register">Preview registration</button><button data-action="delegate" class="secondary">Preview change delegation</button></div></div></div>
         <div class="setup-step"><div><h3>Enable membership rules</h3><p>Set up the shared rules contract before publishing your plan.</p><button data-action="settings">Preview setup</button></div></div>

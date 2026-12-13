@@ -132,3 +132,7 @@ footer.shell { border-top: 1px solid var(--line); display: flex; gap: 6px 16px; 
 @media (forced-colors: active) {
   select { appearance: auto; background-image: none; }
 }
+
+.creator-intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 4px 20px; }
+.example-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--action); font-size: 14px; font-weight: 650; text-underline-offset: 3px; }
+.example-link:hover { color: var(--hover); }
