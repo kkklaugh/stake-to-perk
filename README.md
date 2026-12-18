@@ -34,6 +34,10 @@ MeshJS/CIP-30 tests and real local Yaci transactions. First-run Yaci downloads
 are large; use a disposable space-free `STAKE_TO_PERK_YACI_HOME` if the path
 contains spaces. Ports 8080/10000 must be free.
 
+For a persistent local devnet, run `just dev` from `devnet/`. It creates
+or updates the ignored root `.env` with the devnet connection settings.
+Keep provider credentials in `.env.local`, not in tracked files.
+
 ### One-command Preprod frontend
 
 Copy `.env.example` to ignored `.env.local` if supplying a
