@@ -11,7 +11,8 @@ const copy = {
   inviteCopyFailed: ['無法複製，可回建立頁取得原邀請連結。','Copy unavailable. Use the invitation from the creation page.'],
   returnedPlan: ['新方案已核對並存到此裝置。要讓訪客看到，請選擇公開上架。','Your new plan was verified and saved on this device. List it publicly when you want visitors to see it.'],
   returnedConnect: ['請重新連接建立方案的錢包，核對剛發布的方案。','Reconnect the wallet that created the plan to verify your new publication.'],
-  visibilityOffline: ['預覽的共享目錄暫未連線。方案已上鏈仍可憑邀請使用，暫時不能公開上架。','Preview directory storage is offline. Invitations still work for published plans, but public listing is unavailable.'],
+  visibilityReadOnly: ['這是唯讀預覽。請到公開版上架或下架。','This preview is read-only. Visit the public site to manage listings.'],
+  visibilityOffline: ['共享目錄暫未連線。方案已上鏈仍可憑邀請使用，暫時不能公開上架。','Directory storage is offline. Invitations still work for published plans, but public listing is unavailable.'],
   registerMerchant: ['註冊商家錢包', 'Register merchant wallet'],
   registerHelp: ['同一支付憑證發布的方案歸在同一個商家。註冊需在錢包簽署一則訊息，僅供本機管理。','Plans published with the same payment credential belong to one merchant. Sign a wallet message to register for this device.'],
   registerAction: ['驗證並註冊', 'Verify and register'],
@@ -128,6 +129,7 @@ function cleanMerchantName(input) {
 }
 let sharedListings = [];
 let sharedAvailable = false;
+let sharedWritable = false;
 let visibilityBusy = false;
 let visibilityStatus;
 let registration = 'noWallet';
@@ -505,8 +507,10 @@ async function loadSharedDirectory() {
     sharedListings = data.listings.filter(row => /^[a-f0-9]{56}$/.test(row.policy) &&
       /^[a-f0-9]{64}$/.test(row.publicationTxHash) && /^[1-9][0-9]{0,12}$/.test(row.minimum));
     sharedAvailable = true;
+    sharedWritable = data.writable===true;
   } catch {
     sharedAvailable = false;
+    sharedWritable = false;
     sharedListings = [];
   }
   render();
@@ -552,12 +556,12 @@ function renderPublicControls() {
   const listed = eligible && sharedListings.some(plan=>plan.policy===review.policy);
   id('publish-plan').hidden = !owned || listing?.id === review?.policy || listed;
   id('unlist-plan').hidden = !eligible || !listed;
-  id('publish-plan').disabled = visibilityBusy || !sharedAvailable;
-  id('unlist-plan').disabled = visibilityBusy;
-  id('visibility-result').textContent = visibilityStatus ? t(visibilityStatus) : owned && !sharedAvailable ? t('visibilityOffline') : '';
+  id('publish-plan').disabled = visibilityBusy || !sharedWritable;
+  id('unlist-plan').disabled = visibilityBusy || !sharedWritable;
+  id('visibility-result').textContent = visibilityStatus ? t(visibilityStatus) : owned ? !sharedAvailable ? t('visibilityOffline') : !sharedWritable ? t('visibilityReadOnly') : '' : '';
 }
 async function setDirectoryVisibility(action) {
-  if (visibilityBusy || !review || !merchantAddress || merchantOwner!==review.merchantId) return;
+  if (!sharedWritable || visibilityBusy || !review || !merchantAddress || merchantOwner!==review.merchantId) return;
   const token = generation, address = merchantAddress;
   const plan = review;
   const active = session.current;

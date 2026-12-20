@@ -19,6 +19,7 @@ cp ../off-chain/src/{subscription,contract,settings}.ts .work/off-chain/src/
 cp -R recovery/{creator-https,src,worker-beta} .work/off-chain/
 es="$root/google-src/node_modules/.bin/esbuild"
 mkdir -p public/google server dist .work/off-chain/dist/client
+cp media/operation.mp4 media/preview.jpg public/
 cp -R client/. .work/off-chain/dist/client/
 cp core/scripts/* .work/off-chain/scripts/
 node --input-type=commonjs -e 'const {plan,planPolicyId}=require("../deployments/preprod-subscription.json"); console.log("export const plan="+JSON.stringify(plan)+",planPolicyId="+JSON.stringify(planPolicyId)+";")' > .work/off-chain/scripts/example.mjs

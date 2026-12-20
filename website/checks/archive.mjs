@@ -24,8 +24,11 @@ for(const [path,hash] of Object.entries(expected)){
  const bytes=path==='/'?Buffer.from(await (await get('/')).arrayBuffer()):readFileSync('public'+dest);
  assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,path);
 }
-for(const p of ['v2/directory','member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
+for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
  assert.equal((await get('/api/'+p)).status,503,p);
+assert.equal((await api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path=/api/v2/directory/update',{
+ method:'POST',headers:{origin:'https://archive.invalid'},body:'{}'
+}))).status,405);
 process.env.DYAD_GOOGLE_PROJECT_ID='offline-production-id';
 assert.equal((await get('/api/google-wallet/config')).status,503);
 process.env.DYAD_GOOGLE_PREVIEW_PROJECT_ID='offline-test-id';
@@ -35,7 +38,10 @@ process.env.VERCEL_URL='stake-to-perk-preprod.vercel.app';
 assert.equal((await (await get('/api/google-wallet/config')).json()).projectId,'offline-production-id');
 const home=await get('/');
 assert.equal(home.status,200);
-assert.match(await home.text(),/href="\/v2">V2 Preprod/);
+const homeText=await home.text();
+assert.match(homeText,/href="\/v2">V2 Preprod/);
+assert.match(homeText,/<a class="brand" href="#top">Dyad<\/a>/);
+assert.equal((await get('/api/v2/directory')).status,503);
 for (const path of ['/v2.html','/v2-merchant.html','/merchant.html','/demo-google.html']) {
  const bytes=readFileSync('public'+path,'utf8');
  assert.match(bytes,/href="\/surface.css"/);
