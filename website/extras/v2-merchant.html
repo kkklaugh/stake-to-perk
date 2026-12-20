@@ -15,21 +15,43 @@
 <a href="/"><i aria-hidden="true"></i>Stake to Perk <small>by Dyad</small></a>
 <div class="tools">
 <a href="/v2" data-text="backDirectory">返回商家目錄</a>
-<button type="button" id="wallet-toggle" aria-expanded="true" aria-controls="wallet-controls" data-text="wallet"></button>
+<div id="wallet-widget" class="wallet-widget">
+<button type="button" id="wallet-toggle" aria-expanded="false" aria-haspopup="dialog" aria-controls="wallet-chooser" data-text="connect"></button>
+<div id="wallet-popover" class="wallet-popover" hidden>
+<div class="wallet-panel" role="region" aria-labelledby="wallet-provider-name">
+<div class="wallet-kicker">Cardano Preprod</div>
+<h2 id="wallet-provider-name"></h2>
+<dl class="wallet-facts">
+<div><dt data-text="walletBalance"></dt><dd id="wallet-balance"></dd></div>
+<div><dt data-text="walletAddress"></dt><dd class="wallet-address"><code id="wallet-address"></code><button type="button" id="wallet-copy" data-text="copyAddress"></button></dd></div>
+</dl>
+<p id="wallet-copy-status" role="status" hidden></p>
+<div class="wallet-roles">
+<div id="wallet-member"><span data-text="member"></span><p id="member-status"></p></div>
+<div><span data-text="creator"></span><p id="creator-status"></p><p id="settings-status"></p></div>
+</div>
+<div class="wallet-actions">
+<button type="button" id="wallet-switch" data-text="switchWallet"></button>
+<button type="button" id="wallet-disconnect" data-text="disconnect"></button>
+</div>
+</div>
+</div>
+</div>
 <button type="button" id="language" aria-label="English">EN</button>
 </div>
 </nav></header>
+<dialog id="wallet-chooser" class="wallet-chooser" aria-labelledby="wallet-chooser-title">
+<div class="wallet-dialog-heading">
+<div><div class="wallet-kicker">Cardano Preprod</div><h2 id="wallet-chooser-title" data-text="connect">連接錢包</h2></div>
+<button type="button" id="wallet-close" aria-label="關閉">×</button>
+</div>
+<div id="wallet-choices" class="wallet-choices"></div>
+<p id="wallet-message" role="status" hidden></p>
+<a class="wallet-choice google-wallet" href="/demo-google"><span class="wallet-icon" aria-hidden="true">G</span><span data-text="google"></span><span class="wallet-choice-meta" aria-hidden="true">↗</span></a>
+<p class="wallet-help" data-text="walletNetworkHelp"></p>
+</dialog>
 <main class="merchant-portal">
 <div class="intro"><div><h1 data-text="creatorEntry">商家入口</h1><p data-text="portalIntro">在 Cardano Preprod 連接商家錢包。</p></div></div>
-<div id="wallet-controls">
-<label for="provider" data-text="walletChoice"></label>
-<select id="provider"></select>
-<button type="button" id="connect" data-text="connect"></button>
-<button type="button" id="disconnect" hidden data-text="disconnect"></button>
-<a href="/demo-google" data-text="google"></a>
-</div>
-<p id="wallet-status" role="status" hidden></p>
-<div class="portal-status"><p id="creator-status" role="status"></p><p id="settings-status"></p></div>
 <div class="setup portal-sections">
 <section>
 <h2 data-text="registerMerchant"></h2>

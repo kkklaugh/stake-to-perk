@@ -21,19 +21,6 @@ async function refresh() {
  finally{working=false;button.disabled=false;showStatus();}
 }
 const translations={
- "From a plan to a membership":"從方案到會員",
- "Browse the directory":"開啟商家目錄",
- "Browse creators":"逛商家",
- "Choose a plan":"選方案",
- "Stake for membership":"質押換會員",
- "Merchant overview":"商家總覽",
- "Open a storefront to see what the creator offers.":"查看商家提供的方案。",
- "Plan terms":"方案規則",
- "Minimum stake and subscription periods":"最低質押額與訂閱期數",
- "Check the terms and availability before you connect.":"連接錢包前先查看規則與開放狀態。",
- "Your spending key":"你的支付憑證",
- "Creator staking rights":"創作者的質押權",
- "Your payment credential keeps control of the principal.":"本金仍由你的支付憑證控制。",
  "How does a membership unlock?":"訂閱後，網站怎麼開門？",
  "See how a creator can check membership with Dyad while keeping content on their own site.":"看看創作者如何透過 Dyad 核對會員資格，內容仍留在自己的網站。",
  "Try the access demo":"體驗會員門禁",

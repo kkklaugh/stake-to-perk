@@ -1,5 +1,5 @@
 .home-roll {
-  --home-paper: #f7f8f2;
+  --home-paper: #fcfdfa;
   --home-rule: #cbd9cf;
   --home-text: #24463b;
   background: var(--home-paper);
@@ -17,7 +17,7 @@ html:has(.home-topbar) {
   position: sticky;
   inset-block-start: 0;
   z-index: 20;
-  background: #f7f8f2f2;
+  background: #fcfdfaf5;
   -webkit-backdrop-filter: blur(15px) saturate(1.15);
   backdrop-filter: blur(15px) saturate(1.15);
   border-block-end: 1px solid var(--home-rule);
@@ -377,4 +377,10 @@ html:has(.home-topbar) {
 @media (max-width: 400px) {
   .home-roll .home-extension { min-height: 46px; }
   .home-roll .metric-top { flex-wrap: wrap; }
+}
+
+@media(min-width:1000px){
+  .home-roll .wrap{width:calc(100% - 2 * clamp(24px,2.6vw,56px))}
+  .home-roll .intro p{max-inline-size:58ch}
+  .home-roll .sectiontitle p,.home-roll .dyad-roadmap-intro p{max-inline-size:68ch}
 }

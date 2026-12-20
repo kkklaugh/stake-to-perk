@@ -1,7 +1,7 @@
 /* Dyad surfaces for the public overview and Preprod flows. */
-:root{--dyad-panel:#eef3ed;--dyad-subtle:#e3eee4;--dyad-focus:#116554}
-body{background:#f7f8f3}
-.wrap article:not(.showcase-step),.access-entry,#creator-api,.guide-steps,.directory,.pair section,
+:root{--dyad-panel:#f2f6f1;--dyad-subtle:#e3eee4;--dyad-focus:#116554}
+body{background:#fcfdfa}
+.wrap article,.access-entry,#creator-api,.guide-steps,.directory,.pair section,
 .setup section,.wallet-bar,.support-card,.member-grid .card,.monitor-main,.monitor-aside,
 .account-flow #walletStart,.terms-flow #draft .support-card,.role-change #memberSwitch,.tx-shell{
   border-color:transparent;
@@ -10,7 +10,7 @@ body{background:#f7f8f3}
 .plan,.metric{border-color:transparent}
 button,.secondary,.primary,.action,#walletToggle,.home-roll .home-cta-pair .home-google,
 .home-roll .home-cta-pair .home-unlock{border-color:transparent;box-shadow:none}
-button.secondary,.secondary,.tools button,#wallet-controls button,.setup button,.directory button,#refresh,
+button.secondary,.secondary,.tools button,.setup button,.directory button,#refresh,
 #walletToggle{background:var(--dyad-subtle);color:#183c31}
 button:hover:not(:disabled),.secondary:hover{border-color:transparent}
 .tag,.tag-dark,#networkBadge,.badge,.prepBadge{
@@ -25,40 +25,6 @@ button:hover:not(:disabled),.secondary:hover{border-color:transparent}
 .shared-list summary{cursor:pointer;font-weight:600}
 #shared-help{margin:10px 0}
 #directory-visibility{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
-.showcase{margin:50px 0}
-.showcase-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}
-.showcase-stage{display:grid;gap:12px}
-.showcase-frame{display:grid;gap:14px}
-.showcase-step{display:grid;align-items:center;gap:16px}
-.showcase-card{min-height:140px;border-radius:22px;background:#143c30;color:#eff6eb;padding:24px;display:grid;align-content:center}
-.showcase-card strong{font-size:clamp(23px,3.6vw,38px);font-weight:550;line-height:1.2}
-.showcase-card small{display:block;color:#daeddf;margin-top:8px}
-.showcase-steps{display:none;margin:0;padding-left:21px;color:#556960}
-.showcase-steps .current{color:#143c30;font-weight:700}
-.showcase-explain h3,.showcase-explain p{margin:0 0 7px}
-@media (min-width:1000px) and (min-height:700px) and (prefers-reduced-motion:no-preference){
-  .showcase-track[data-sticky]{min-height:204svh}
-  .showcase-track[data-sticky] .showcase-stage{
-    position:sticky;
-    top:var(--home-header-height,71px);
-    height:calc(100svh - var(--home-header-height,71px));
-    grid-template-columns:minmax(0,1fr) minmax(0,2.3fr) minmax(0,1fr);
-    align-items:center;
-    gap:clamp(20px,3vw,48px);
-  }
-  .showcase-track[data-sticky] .showcase-frame,
-  .showcase-track[data-sticky] .showcase-step:not([hidden]){display:contents}
-  .showcase-track[data-sticky] .showcase-step[hidden]{display:none}
-  .showcase-track[data-sticky] .showcase-steps{
-    display:grid;
-    grid-area:1/1;
-    gap:17px;
-    overflow-wrap:anywhere;
-  }
-  .showcase-track[data-sticky] .showcase-card{grid-area:1/2;min-height:250px}
-  .showcase-track[data-sticky] .showcase-explain{grid-area:1/3;overflow-wrap:anywhere}
-}
-
 /* Shared accessible ink pairs, independent of the base page palette. */
 :root{
   --dyad-ink:#173b30;
@@ -72,7 +38,7 @@ button:hover:not(:disabled),.secondary:hover{border-color:transparent}
 .directory,.pair section,.setup section,.wallet-bar,.support-card,.monitor-main,.monitor-aside,
 .account-flow #walletStart,.role-change #memberSwitch{color:var(--dyad-ink)}
 .directory p,.pair p,.setup p,.portal-status,.portal-directory-status,.merchant-portal .intro p,
-.wallet-info p,.showcase-explain p,.home-roll .intro p,.home-roll .dyad-roadmap-intro p{
+.wallet-info p,.home-roll .intro p,.home-roll .dyad-roadmap-intro p{
   color:var(--dyad-muted)
 }
 .home-roll .home-cta-pair .primary,.action,#connect:not(:disabled),#beginDemo:not(:disabled){

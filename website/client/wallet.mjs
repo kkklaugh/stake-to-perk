@@ -64,3 +64,15 @@ export class WalletSession {
     return active.api.signTx(tx, true);
   }
 }
+
+// CIP-30 Value encodes coin as an unsigned integer, alone or first in [coin, multiasset].
+// Read only the wallet's coin field locally. Never add a separate output to this figure.
+export function walletCoinValue(raw){
+ if(typeof raw!=='string'||raw.length>2000000||raw.length%2||!/^[a-f0-9]+$/i.test(raw))return null;
+ const tuple=raw.startsWith('82')||raw.startsWith('9f');
+ const offset=tuple?2:0, head=parseInt(raw.slice(offset,offset+2),16);
+ if(!(head>=0&&head<=27))return null;
+ const size=head<24?0:2**(head-24), end=offset+2+size*2;
+ if(tuple?!(parseInt(raw[end],16)===10||parseInt(raw[end],16)===11)||raw.length<end+2:raw.length!==end)return null;
+ return size?BigInt('0x'+raw.slice(offset+2,end)).toString():String(head);
+}

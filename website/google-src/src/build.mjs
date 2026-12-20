@@ -82,6 +82,8 @@ output('public/google/live.mjs',change(live,"from '/parity/live-i18n.mjs'","from
 for(const name of ['google-wallet.mjs','google.css'])copyFileSync(resolve(source,name),resolve(root,'public/google',name));
 
 await Promise.all([
+  build({absWorkingDir:dirname(source),entryPoints:['src/wallet-address.mjs'],bundle:true,platform:'browser',format:'esm',
+    outfile:resolve(root,'public/wallet-address.mjs')}),
   build({absWorkingDir:dirname(source),entryPoints:['src/sdk.mjs'],bundle:true,platform:'browser',format:'esm',minify:true,
     inject:['src/buffer-shim.mjs'],define:{global:'globalThis'},alias:{stream:'stream-browserify',crypto:'crypto-browserify',
       'libsodium-wrappers-sumo':'./node_modules/libsodium-wrappers-sumo/dist/modules-sumo/libsodium-wrappers.js'},

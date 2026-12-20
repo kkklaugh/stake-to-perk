@@ -1,4 +1,5 @@
-import {discoverWallets, WalletSession} from '/wallet.mjs';
+import {walletControls} from '/wallet-controls.mjs';
+import {WalletSession} from '/wallet.mjs';
 
 const copy = {
   registerMerchant: ['註冊商家錢包', 'Register merchant wallet'],
@@ -45,6 +46,17 @@ const copy = {
   visibilityUnknown: ['尚未確認變更，請重新查詢目錄。', 'Change unconfirmed. Refresh the directory.'],
   backDirectory: ['返回商家目錄', 'Back to directory'],
   portalIntro: ['在 Cardano Preprod 連接商家錢包，驗證後即可設定或管理方案。', 'Connect your Cardano Preprod merchant wallet to verify ownership and manage plans.'],
+  walletBalance: ['錢包回報餘額', 'Wallet balance'],
+  walletAddress: ['錢包地址', 'Wallet address'],
+  copyAddress: ['複製', 'Copy'],
+  copied: ['已複製地址', 'Address copied'],
+  copyFailed: ['無法複製地址', 'Could not copy the address'],
+  balanceUnavailable: ['餘額暫不可用', 'Balance unavailable'],
+  switchWallet: ['切換錢包', 'Switch wallet'],
+  reconnect: ['重新連接錢包', 'Reconnect wallet'],
+  closeWallet: ['關閉錢包選擇', 'Close wallet chooser'],
+  installed: ['已安裝', 'Installed'],
+  walletNetworkHelp: ['請在錢包選擇 Cardano Preprod 測試帳戶。', 'Select a Cardano Preprod test account in your wallet.'],
   title: ['V2 商家目錄', 'V2 creator directory'],
   directory: ['商家與創作者', 'Merchants and creators'],
   overview: ['查看商家總覽', 'View merchant overview'],
@@ -116,16 +128,9 @@ function render() {
   });
   id('language').textContent = language ? '中文' : 'EN';
   id('language').setAttribute('aria-label', language ? '繁體中文' : 'English');
-  id('wallet-status').hidden = walletState === 'noWallet';
-  id('wallet-status').textContent = t(walletState);
-  if (!merchantPage) id('member-status').textContent = t(memberState);
-  id('creator-status').textContent = t(creatorState);
-  id('settings-status').textContent = settingsState ? t(settingsState) : '';
-  id('disconnect').hidden = walletState !== 'connecting' && !session.current;
-  id('connect').disabled = walletState === 'connecting';
+  walletUi.render({walletState,memberState,creatorState,settingsState,merchantPage});
   id('retry').hidden = directoryState !== 'unknown' && sharedAvailable;
   if (merchantPage) {
-    id('creator-status').hidden = creatorState === 'noWallet';
     renderSetup();
   } else {
     id('directory-status').textContent = listing ? '' : t(directoryState);
@@ -190,10 +195,10 @@ async function stillConnected(token) {
     return false;
   }
 }
-async function connect() {
+async function connect(providerId) {
   clearWallet('connecting');
   const token = generation;
-  const result = await session.connect(window.cardano, id('provider').value);
+  const result = await session.connect(window.cardano, providerId);
   if (token !== generation) return;
   if (!session.current) {
     clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing'}[result.state] ?? 'error');
@@ -202,6 +207,7 @@ async function connect() {
   walletState = 'connected';
   memberState = creatorState = 'checking';
   render();
+  walletUi.connected();
   let wallet;
   try { wallet = await session.snapshot({identityOnly:true}); }
   catch { if (token === generation) clearWallet('changed'); return; }
@@ -242,27 +248,15 @@ async function checkCreator(wallet, settings, token) {
   }
 }
 
-function refreshProviders() {
-  const previous = id('provider').value;
-  const providers = discoverWallets(window.cardano);
-  id('provider').replaceChildren(...providers.map(p => new Option(p.name, p.id, false, p.id === previous)));
-  if (!providers.length) id('provider').append(new Option(t('missing'), ''));
-}
-id('wallet-toggle').onclick = () => {
-  const panel = id('wallet-controls');
-  panel.hidden = !panel.hidden;
-  id('wallet-toggle').setAttribute('aria-expanded', String(!panel.hidden));
-  if (!panel.hidden) refreshProviders();
-};
-id('provider').onfocus = refreshProviders;
-id('provider').onchange = () => clearWallet('noWallet');
-id('connect').onclick = connect;
-id('disconnect').onclick = () => clearWallet('noWallet');
+const walletUi = walletControls({
+  session,connect,t,
+  disconnect:()=>clearWallet('noWallet'),
+  recheck:active=>session.current===active && stillConnected(generation)
+});
 id('retry').onclick = () => { void loadDirectory(); void loadSharedDirectory(); };
 id('language').onclick = () => {
   language = 1 - language;
   try { localStorage.setItem('dyad-language', language ? 'en' : 'zh'); } catch {}
-  if (!id('wallet-controls').hidden) refreshProviders();
   render();
 };
 const checkAccount = () => { if (!document.hidden && session.current) void stillConnected(generation); };
@@ -494,7 +488,6 @@ async function setDirectoryVisibility(action) {
 if (merchantPage) {
   id('publish-plan').onclick = () => void setDirectoryVisibility('publish');
   id('unlist-plan').onclick = () => void setDirectoryVisibility('unlist');
-  refreshProviders();
 }
 void loadSharedDirectory();
 
