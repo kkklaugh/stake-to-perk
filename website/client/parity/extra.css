@@ -324,8 +324,15 @@ dialog.preview:focus {outline:none}
  }
  html[data-mode="wallet-beta"] .topbar{flex:none}
  html[data-mode="wallet-beta"] .header-inner{min-height:60px;padding-block:7px}
- html[data-mode="wallet-beta"] body>.google-mode{flex:none;margin-block:6px;padding-block:7px}
- html[data-mode="wallet-beta"] body>.google-mode p{margin-block:4px}
+ html[data-mode="wallet-beta"] body>.google-mode{
+  flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;margin-block:5px;padding:6px 12px
+ }
+ html[data-mode="wallet-beta"] body>.google-mode h2,
+ html[data-mode="wallet-beta"] body>.google-mode p{margin:0;font-size:.84rem;line-height:1.35}
+ html[data-mode="wallet-beta"] body>.google-mode .google-actions{margin-inline-start:auto;gap:6px}
+ html[data-mode="wallet-beta"] body>.google-mode .google-actions button{min-height:36px;padding-block:4px}
+ html[data-mode="wallet-beta"] main #guidedSteps{margin-block:4px 8px}
+ html[data-mode="wallet-beta"] main.terms-flow .wallet-bar{padding-block:4px}
  html[data-mode="wallet-beta"] body>main.shell,
  html[data-mode="wallet-beta"] body>#prep{
   flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:14px;padding:10px 8px 16px

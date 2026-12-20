@@ -167,7 +167,7 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
   body:is(.v2-marketplace-page,.v2-merchant-page){display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
   body:is(.v2-marketplace-page,.v2-merchant-page)>header{flex:none;position:relative;z-index:10}
   body:is(.v2-marketplace-page,.v2-merchant-page)>main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;padding-bottom:18px}
-  body:is(.v2-marketplace-page,.v2-merchant-page) .intro{flex:none;padding:clamp(14px,2.7vh,26px) 0}
+  body:is(.v2-marketplace-page,.v2-merchant-page) .intro{flex:none;margin:clamp(10px,2.4vh,23px) 0 14px;padding:0}
   .v2-marketplace-page .marketplace-directory{
     display:flex;flex-direction:column;flex:0 1 auto;min-height:0;margin:0;
     max-height:100%;
