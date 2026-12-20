@@ -9,6 +9,7 @@ export const dictionary={
  merchantCreateConsent:['Approve each transaction yourself. Never share your recovery phrase.','每筆交易都需自行簽署，請勿提供助記詞。'],
  merchantPublished:['Plan confirmed. Return to the portal to manage it and choose whether to list it.','方案已確認。返回商家入口管理，並選擇是否上架。'],
  merchantReturn:['Back to merchant portal','返回商家入口'],
+ merchantWalletReconnect:['Reconnect the wallet you registered in the merchant portal.','請重新連接你在商家入口註冊的錢包。'],
  projects:['My projects','我的項目'],
  projectNote:['Names are saved in this browser only. History matches plan tokens and terms for this wallet’s payment keys. A match does not confirm an active plan.','名稱僅儲存於此瀏覽器。歷史查詢比對錢包付款憑證、方案代幣與條款，不代表方案仍開放。'],
  projectName:['Project name · local only','項目名稱 · 僅存本機'],

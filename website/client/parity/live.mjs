@@ -1465,6 +1465,38 @@ dialog.prepend(mark);
 for(const progressMark of document.querySelectorAll('.progress-mark'))progressMark.append(halves());
 $('publishBadge')?.append(halves('still'));
 if(edge){setNewStart();setInterval(()=>{if(view==='creator'&&!locked)render();},5000);}
+let creatorWalletResume;
+if(merchantCreation)try{
+ const key='dyad-v2-creator-wallet', raw=sessionStorage.getItem(key);
+ sessionStorage.removeItem(key);
+ if(raw?.length<500){
+  const hint=JSON.parse(raw), now=Date.now();
+  if(/^[\w.-]{1,80}$/.test(hint.provider??'') && /^00[a-f0-9]{112}$/.test(hint.address??'') &&
+     Number.isSafeInteger(hint.expires) && hint.expires>now && hint.expires<=now+120_000) creatorWalletResume=hint;
+ }
+}catch{}
+async function restoreRegisteredWallet(hint){
+ locked=true;
+ render();
+ try{
+  const extensions=window['cardano'];
+  const provider=extensions?.[hint.provider];
+  if(!Object.hasOwn(extensions??{},hint.provider)||typeof provider?.isEnabled!=='function'||!await provider.isEnabled()) throw Error();
+  if(Date.now()>=hint.expires) throw Error();
+  await session.connect(extensions,hint.provider);
+  const identity=await session.snapshot({identityOnly:true});
+  if(identity.networkId!==0||identity.changeAddress!==hint.address) throw Error();
+  $('walletPicker').value=hint.provider;
+  emptyAccount=!!session.current.empty;
+  restoreTerms();
+ }catch{
+  session.disconnect();
+  error='merchantWalletReconnect';
+ }finally{
+  locked=false;
+ }
+ await foregroundRead(refresh);
+}
 function startExperience(){
  started=true;$('prep').hidden=true;
  const main=document.querySelector('main.shell');main.hidden=false;
@@ -1476,7 +1508,11 @@ function startExperience(){
   title.focus({preventScroll:true});
   if(window.scrollY>0)window.scrollTo(0,0);
  }
- void foregroundRead(refresh);
+ if(creatorWalletResume){
+  const hint=creatorWalletResume;
+  creatorWalletResume=null;
+  void restoreRegisteredWallet(hint);
+ }else void foregroundRead(refresh);
 }
 $('beginDemo').onclick=()=>{if(!started)startExperience()};
 if(started)startExperience();else render();

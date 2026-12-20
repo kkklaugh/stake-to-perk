@@ -443,6 +443,16 @@ function loadInvitation(value) {
   catch { ++reviewRequest; review = null; reviewState = 'invalidInvite'; render(); }
 }
 if (merchantPage) {
+  id('manage-merchant').addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const active = session.current;
+    if (!active || !merchantOwner) return;
+    try {
+      sessionStorage.setItem('dyad-v2-creator-wallet', JSON.stringify({
+        provider:active.id, address:active.address, expires:Date.now()+120_000
+      }));
+    } catch {}
+  });
   id('merchant-profile').onsubmit = event=>{ event.preventDefault(); void registerMerchant(); };
   id('copy-invite').onclick = async () => {
     if (!review || merchantOwner!==review.merchantId) return;
