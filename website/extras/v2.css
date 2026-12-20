@@ -40,7 +40,7 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
   border:0;
   border-radius:23px;
   color:#173b30;
-  background:#f7faf5;
+  background:var(--dyad-panel-raised);
   box-shadow:0 15px 46px #163b322b;
 }
 .wallet-panel{padding:18px}
@@ -54,7 +54,7 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
 .wallet-address{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .wallet-address code{font:13px ui-monospace,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wallet-address button{flex:none}
-.wallet-roles{background:#eaf2e9;padding:10px 12px;border-radius:14px;display:grid;gap:7px}
+.wallet-roles{background:var(--dyad-panel);padding:10px 12px;border-radius:14px;display:grid;gap:7px}
 .wallet-roles p,#wallet-copy-status{font-size:13px;line-height:1.4;color:#285043;margin:2px 0 0}
 .wallet-roles p:empty{display:none}
 .wallet-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -82,12 +82,4 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
   header nav{position:relative}
   .wallet-widget{position:static}
   .wallet-popover{inset-inline-end:0;width:min(340px,100%);padding-top:3px}
-}
-@media(min-width:1000px){
-  main,nav{width:calc(100% - 2 * clamp(24px,2.6vw,56px))}
-  .directory-grid{display:grid;grid-template-columns:1fr 1.35fr;gap:clamp(24px,4vw,62px);align-items:start;margin-top:20px}
-  .directory-grid #store{margin:0;border:0;padding:20px;background:#f8fbf6;border-radius:18px}
-  .directory-shared h3{margin:0}
-  .shared-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
-  .portal-sections section>p,.portal-sections form,.portal-sections #imported-plan{max-width:64ch}
 }

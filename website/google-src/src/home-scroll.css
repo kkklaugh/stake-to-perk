@@ -1,6 +1,6 @@
 .home-roll {
   --home-paper: #fcfdfa;
-  --home-rule: #cbd9cf;
+  --home-rule: #becfc2;
   --home-text: #24463b;
   background: var(--home-paper);
 }
@@ -202,7 +202,7 @@ html:has(.home-topbar) {
 .home-roll .metric {
   width: 100%;
   padding: clamp(22px, 3.2vw, 39px);
-  background: #e9f0e7;
+  background: #e3ece2;
   color: #173c2f;
   border-radius: 18px;
 }
@@ -266,12 +266,20 @@ html:has(.home-topbar) {
 .home-roll .watch video { border-radius: 12px; margin-block-start: 23px; }
 
 .home-roll .rights .cards {
+  gap: clamp(14px, 2.4vw, 24px);
   margin-block-start: 20px;
 }
 
 .home-roll .rights .cards article {
-  padding: 18px 0 0;
-  border-top: 1px solid var(--home-rule);
+  min-inline-size: 0;
+  padding: clamp(20px, 2.6vw, 30px);
+  border: 0;
+  border-radius: 18px;
+  background: var(--dyad-panel);
+}
+
+.home-roll .rights .cards article p {
+  margin-block-end: 0;
 }
 
 .home-roll .rights .cards article .tag {
@@ -361,7 +369,6 @@ html:has(.home-topbar) {
 
   .home-roll .intro h1 { font-size: clamp(2.62rem, 9.2vw, 4.2rem); }
   .home-roll .sectiontitle { align-items: flex-start; flex-wrap: wrap; gap: 9px; }
-  .home-roll .rights .cards { row-gap: 20px; }
   .home-roll .nav .dyad-home-nav { row-gap: 9px; margin-left: 0; }
 }
 
@@ -380,7 +387,6 @@ html:has(.home-topbar) {
 }
 
 @media(min-width:1000px){
-  .home-roll .wrap{width:calc(100% - 2 * clamp(24px,2.6vw,56px))}
   .home-roll .intro p{max-inline-size:58ch}
   .home-roll .sectiontitle p,.home-roll .dyad-roadmap-intro p{max-inline-size:68ch}
 }
