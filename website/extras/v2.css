@@ -21,3 +21,12 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
 .setup form label{display:block}
 .setup input{width:100%;padding:10px;min-height:44px;border:1px solid #7d998e;border-radius:10px;font:inherit;margin:5px 0 10px}
 #view-publication{margin-right:12px}
+.merchant-portal .intro p{margin-top:9px;max-width:56ch}
+.merchant-portal #wallet-controls{margin-top:0}
+.portal-status{margin:10px 0 18px}
+.portal-status:has(p:empty):has(p[hidden]){margin:0}
+.portal-sections{display:grid;gap:16px;margin:18px 0}
+.portal-sections section{min-width:0;margin:0}
+.portal-sections h2 + p{margin-top:8px}
+.portal-directory-status{margin-bottom:36px}
+@media(min-width:820px){.portal-sections{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:start}}

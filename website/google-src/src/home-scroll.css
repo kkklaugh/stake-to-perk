@@ -378,21 +378,3 @@ html:has(.home-topbar) {
   .home-roll .home-extension { min-height: 46px; }
   .home-roll .metric-top { flex-wrap: wrap; }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .home-roll [data-scroll-reveal="pending"] {
-    opacity: 0;
-    transform: translateY(23px);
-    clip-path: inset(0 0 24% 0);
-  }
-
-  .home-roll [data-scroll-reveal="entered"] {
-    opacity: 1;
-    transform: none;
-    clip-path: inset(0);
-    transition:
-      opacity .42s ease-out,
-      transform .56s cubic-bezier(.2, .72, .25, 1),
-      clip-path .56s cubic-bezier(.2, .72, .25, 1);
-  }
-}

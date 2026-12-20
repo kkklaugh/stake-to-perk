@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>商家入口 · Stake to Perk</title>
+<link rel="stylesheet" href="/merchant.css">
+<link rel="stylesheet" href="/v2.css">
+<script type="module" src="/v2.mjs"></script>
+<link rel="stylesheet" href="/surface.css">
+</head>
+<body data-page="merchant">
+<header><nav aria-label="Stake to Perk">
+<a href="/"><i aria-hidden="true"></i>Stake to Perk <small>by Dyad</small></a>
+<div class="tools">
+<a href="/v2" data-text="backDirectory">返回商家目錄</a>
+<button type="button" id="wallet-toggle" aria-expanded="true" aria-controls="wallet-controls" data-text="wallet"></button>
+<button type="button" id="language" aria-label="English">EN</button>
+</div>
+</nav></header>
+<main class="merchant-portal">
+<div class="intro"><div><h1 data-text="creatorEntry">商家入口</h1><p data-text="portalIntro">在 Cardano Preprod 連接商家錢包。</p></div></div>
+<div id="wallet-controls">
+<label for="provider" data-text="walletChoice"></label>
+<select id="provider"></select>
+<button type="button" id="connect" data-text="connect"></button>
+<button type="button" id="disconnect" hidden data-text="disconnect"></button>
+<a href="/demo-google" data-text="google"></a>
+</div>
+<p id="wallet-status" role="status" hidden></p>
+<div class="portal-status"><p id="creator-status" role="status"></p><p id="settings-status"></p></div>
+<div class="setup portal-sections">
+<section>
+<h2 data-text="registerMerchant"></h2>
+<p data-text="registerHelp"></p>
+<button type="button" id="register-merchant" data-text="registerAction"></button>
+<p id="registration-result" role="status"></p>
+<a class="action" href="/demo" id="stake-setup" hidden data-text="stakeSetup"></a>
+<a class="action" href="/demo" id="manage-merchant" hidden data-text="manage"></a>
+</section>
+<section>
+<h2 data-text="recover"></h2>
+<p data-text="recoverHelp"></p>
+<form id="invite-check">
+<label for="invite" data-text="inviteLabel"></label>
+<input id="invite" type="url" autocomplete="off" maxlength="5300">
+<div class="tools">
+<button type="submit" id="inspect" data-text="inspect"></button>
+<button type="button" id="last-plan" data-text="lastPlan"></button>
+</div>
+</form>
+<div id="device-plan-control" hidden>
+<label for="device-plans" data-text="devicePlans"></label>
+<select id="device-plans"></select>
+<button type="button" id="recheck" data-text="inspect"></button>
+</div>
+<p id="review-result" role="status"></p>
+<div id="imported-plan" hidden>
+<p id="plan-facts"></p>
+<a href="#" id="view-publication" target="_blank" rel="noreferrer" data-text="publication"></a>
+<a class="action" id="continue-invite" hidden data-text="join"></a>
+<button type="button" id="save-plan" hidden data-text="savePlan"></button>
+<div id="directory-visibility">
+<button type="button" id="publish-plan" hidden data-text="publishPlan"></button>
+<button type="button" id="unlist-plan" hidden data-text="unlistPlan"></button>
+</div>
+<p id="visibility-result" role="status"></p>
+</div>
+</section>
+
+</div>
+<div class="tools portal-directory-status"><p id="shared-help" role="status"></p><button type="button" id="retry" hidden data-text="retry"></button></div>
+</main></body></html>

@@ -150,8 +150,6 @@ html:lang(zh) .intro h1{letter-spacing:-.015em;line-height:1.2}
  .intro h1{font-size:clamp(2rem,9.8vw,3.8rem)}
 }
 @media(prefers-reduced-motion:no-preference){
- .hero{animation:home-enter .42s ease-out both}
- @keyframes home-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 }
 
 .access-entry{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}.access-entry h3{margin-top:0}.access-entry a{flex:none}

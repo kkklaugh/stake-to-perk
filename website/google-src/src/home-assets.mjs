@@ -21,17 +21,6 @@ export function updateHomeAssets(assets) {
     '<a class="secondary" href="/practice">Try without a wallet</a><a class="secondary" href="#watch">Watch the demo</a>',
     '<div class="home-quicklinks"><a href="/practice">Try without a wallet</a><a href="#watch">Watch the demo</a></div>');
 
-  const revealTargets=[
-    /<div class="sectiontitle">/g, /<video controls/g, /<p class="fine">/g,
-    /<h2 id="rights-heading">/g, /<article>/g, /<div class="guide-grid">/g,
-    /<div class="api-sample(?: access-entry)?">/g,
-    /<li><a href="https:\/\/preprod\.cardanoscan\.io\/transaction\//g,
-    /<header class="dyad-roadmap-intro">/g, /<li class="dyad-stage(?: dyad-stage-active)?">/g,
-    /<div class="dyad-vision">/g,
-  ];
-  for(const pattern of revealTargets){
-    homepage=homepage.replace(pattern,(tag)=>tag.replace(/^<([^ >]+)/,'<$1 data-scroll-reveal'));
-  }
   assets['/index.html']={...assets['/index.html'],base64:Buffer.from(homepage).toString('base64')};
   const siteScript=Buffer.from(assets['/site.mjs'].base64,'base64').toString();
   const localized=change(siteScript,'const translations={','const translations={\n  "V2 Preprod": "V2 Preprod 體驗",');

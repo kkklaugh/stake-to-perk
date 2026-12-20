@@ -43,6 +43,8 @@ const copy = {
   visibilityPublic: ['此方案摘要已公開。', 'Your plan summary is public.'],
   visibilityPrivate: ['此方案摘要已從共享目錄下架。', 'Your plan summary has been removed.'],
   visibilityUnknown: ['尚未確認變更，請重新查詢目錄。', 'Change unconfirmed. Refresh the directory.'],
+  backDirectory: ['返回商家目錄', 'Back to directory'],
+  portalIntro: ['在 Cardano Preprod 連接商家錢包，驗證後即可設定或管理方案。', 'Connect your Cardano Preprod merchant wallet to verify ownership and manage plans.'],
   title: ['V2 商家目錄', 'V2 creator directory'],
   directory: ['商家與創作者', 'Merchants and creators'],
   overview: ['查看商家總覽', 'View merchant overview'],
@@ -80,6 +82,7 @@ const copy = {
 
 const id = name => document.getElementById(name);
 const session = new WalletSession();
+const merchantPage = document.body.dataset.page === 'merchant';
 let language = navigator.language.startsWith('zh') ? 0 : 1;
 let generation = 0;
 let walletState = 'noWallet';
@@ -107,6 +110,7 @@ try {
 const t = key => copy[key][language];
 function render() {
   document.documentElement.lang = language ? 'en' : 'zh-Hant';
+  document.title = t(merchantPage ? 'creatorEntry' : 'title')+' · Stake to Perk';
   document.querySelectorAll('[data-text]').forEach(element => {
     element.textContent = t(element.dataset.text);
   });
@@ -114,19 +118,23 @@ function render() {
   id('language').setAttribute('aria-label', language ? '繁體中文' : 'English');
   id('wallet-status').hidden = walletState === 'noWallet';
   id('wallet-status').textContent = t(walletState);
-  id('member-status').textContent = t(memberState);
+  if (!merchantPage) id('member-status').textContent = t(memberState);
   id('creator-status').textContent = t(creatorState);
   id('settings-status').textContent = settingsState ? t(settingsState) : '';
   id('disconnect').hidden = walletState !== 'connecting' && !session.current;
   id('connect').disabled = walletState === 'connecting';
-  id('directory-status').textContent = listing ? '' : t(directoryState);
-  id('store').hidden = !listing;
   id('retry').hidden = directoryState !== 'unknown' && sharedAvailable;
-  renderSetup();
+  if (merchantPage) {
+    id('creator-status').hidden = creatorState === 'noWallet';
+    renderSetup();
+  } else {
+    id('directory-status').textContent = listing ? '' : t(directoryState);
+    id('store').hidden = !listing;
+    if (listing) id('plan-status').textContent = t({
+      ended:'plansClosed', upcoming:'plansSoon', active:'plansOpen'
+    }[listing.status]);
+  }
   renderPublicControls();
-  if (listing) id('plan-status').textContent = t({
-    ended:'plansClosed', upcoming:'plansSoon', active:'plansOpen'
-  }[listing.status]);
 }
 async function read(path, body) {
   const options = {cache:'no-store', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(20000)};
@@ -166,7 +174,7 @@ function clearWallet(state) {
   reviewState = null;
   registrationRequest++;
   reviewRequest++;
-  renderSaved();
+  if (merchantPage) renderSaved();
   walletState = state;
   memberState = creatorState = 'noWallet';
   settingsState = null;
@@ -203,7 +211,7 @@ async function connect() {
     const raw = localStorage.getItem('dyad-demo:settings:'+wallet.changeAddress);
     if (raw?.length < 2500) settings = JSON.parse(raw);
   } catch {}
-  void checkMember(wallet, token);
+  if (!merchantPage) void checkMember(wallet, token);
   void checkCreator(wallet, settings, token);
 }
 async function checkMember(wallet, token) {
@@ -379,39 +387,38 @@ function loadInvitation(value) {
   try { void inspectPlan(safeInvite(value)); }
   catch { ++reviewRequest; review = null; reviewState = 'invalidInvite'; render(); }
 }
-id('creator-entry').onclick = () => { id('creator-settings').open = true; };
-if (location.hash === '#creator-settings') id('creator-settings').open = true;
-id('register-merchant').onclick = registerMerchant;
-id('invite-check').onsubmit = event => {
-  event.preventDefault();
-  loadInvitation(id('invite').value.trim());
-};
-id('last-plan').onclick = () => {
-  let input;
-  try {
-    const address = session.current?.address;
-    const plan = address && JSON.parse(localStorage.getItem('dyad-demo:plan:'+address) ?? 'null');
-    input = plan ? {network:'preprod',plan} : JSON.parse(localStorage.getItem('dyad-last-plan') ?? 'null');
-  } catch {}
-  if (input?.network === 'preprod' && input.plan) return void inspectPlan(input);
-  ++reviewRequest;
-  review = null;
-  reviewState = 'lastMissing';
-  render();
-};
-id('recheck').onclick = () => loadInvitation(location.origin+id('device-plans').value);
-id('save-plan').onclick = () => {
-  if (!review || merchantOwner !== review.merchantId) return;
-  try {
-    localStorage.setItem(bookKey(),JSON.stringify([
-      {policy:review.policy,path:review.path},...savedPlans().filter(p=>p.policy!==review.policy)
-    ].slice(0,12)));
-    reviewState = 'savedPlan';
-    renderSaved();
-  } catch { reviewState = 'saveFailed'; }
-  render();
-};
-
+if (merchantPage) {
+  id('register-merchant').onclick = registerMerchant;
+  id('invite-check').onsubmit = event => {
+    event.preventDefault();
+    loadInvitation(id('invite').value.trim());
+  };
+  id('last-plan').onclick = () => {
+    let input;
+    try {
+      const address = session.current?.address;
+      const plan = address && JSON.parse(localStorage.getItem('dyad-demo:plan:'+address) ?? 'null');
+      input = plan ? {network:'preprod',plan} : JSON.parse(localStorage.getItem('dyad-last-plan') ?? 'null');
+    } catch {}
+    if (input?.network === 'preprod' && input.plan) return void inspectPlan(input);
+    ++reviewRequest;
+    review = null;
+    reviewState = 'lastMissing';
+    render();
+  };
+  id('recheck').onclick = () => loadInvitation(location.origin+id('device-plans').value);
+  id('save-plan').onclick = () => {
+    if (!review || merchantOwner !== review.merchantId) return;
+    try {
+      localStorage.setItem(bookKey(),JSON.stringify([
+        {policy:review.policy,path:review.path},...savedPlans().filter(p=>p.policy!==review.policy)
+      ].slice(0,12)));
+      reviewState = 'savedPlan';
+      renderSaved();
+    } catch { reviewState = 'saveFailed'; }
+    render();
+  };
+}
 
 async function loadSharedDirectory() {
   try {
@@ -430,7 +437,7 @@ function renderPublicControls() {
   const count = sharedListings.length;
   const marker = language+':'+JSON.stringify(sharedListings);
   id('shared-help').textContent = t(sharedAvailable ? (count?'publicHelp':'noneListed') : 'sharedUnavailable');
-  if (marker !== id('shared-list').dataset.marker) {
+  if (!merchantPage && marker !== id('shared-list').dataset.marker) {
     id('shared-list').dataset.marker = marker;
     const fmt = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6});
     id('shared-list').replaceChildren(...sharedListings.map(plan=>{
@@ -448,6 +455,7 @@ function renderPublicControls() {
       return card;
     }));
   }
+  if (!merchantPage) return;
   const owned = Boolean(review && merchantOwner === review.merchantId && merchantAddress);
   const eligible = owned && sharedAvailable && listing?.id !== review.policy;
   const listed = eligible && sharedListings.some(plan=>plan.policy===review.policy);
@@ -483,8 +491,11 @@ async function setDirectoryVisibility(action) {
     if (token === generation) { visibilityBusy = false; render(); }
   }
 }
-id('publish-plan').onclick = () => void setDirectoryVisibility('publish');
-id('unlist-plan').onclick = () => void setDirectoryVisibility('unlist');
+if (merchantPage) {
+  id('publish-plan').onclick = () => void setDirectoryVisibility('publish');
+  id('unlist-plan').onclick = () => void setDirectoryVisibility('unlist');
+  refreshProviders();
+}
 void loadSharedDirectory();
 
 render();

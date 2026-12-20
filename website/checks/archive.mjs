@@ -36,7 +36,7 @@ assert.equal((await (await get('/api/google-wallet/config')).json()).projectId,'
 const home=await get('/');
 assert.equal(home.status,200);
 assert.match(await home.text(),/href="\/v2">V2 Preprod/);
-for (const path of ['/v2.html','/merchant.html','/demo-google.html']) {
+for (const path of ['/v2.html','/v2-merchant.html','/merchant.html','/demo-google.html']) {
  const bytes=readFileSync('public'+path,'utf8');
  assert.match(bytes,/href="\/surface.css"/);
 }
