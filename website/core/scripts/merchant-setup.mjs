@@ -47,7 +47,7 @@ async function registerWallet(input,origin) {
   return reply({network:'preprod',merchantId:paymentCredential(address)});
 }
 
-async function inspectPlan(input) {
+export async function inspectPlan(input) {
   const {network,plan,planPolicyId} = input;
   if (network !== 'preprod' || (planPolicyId != null && !credential.test(planPolicyId)) ||
       !digest.test(plan?.publicationTxHash ?? '') || !digest.test(plan?.seedUtxo?.txHash ?? '')) {

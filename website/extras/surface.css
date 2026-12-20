@@ -1,0 +1,46 @@
+/* Dyad surfaces for the public overview and Preprod flows. */
+:root{--dyad-panel:#eef3ed;--dyad-subtle:#e3eee4;--dyad-focus:#116554}
+body{background:#f7f8f3}
+.wrap article,.access-entry,#creator-api,.guide-player,.guide-steps,.directory,.pair section,
+.setup section,.wallet-bar,.support-card,.member-grid .card,.monitor-main,.monitor-aside,
+.account-flow #walletStart,.terms-flow #draft .support-card,.role-change #memberSwitch,.tx-shell{
+  border-color:transparent;
+  background-color:var(--dyad-panel);
+}
+.plan,.metric{border-color:transparent}
+button,.secondary,.primary,.action,#walletToggle,.home-roll .home-cta-pair .home-google,
+.home-roll .home-cta-pair .home-unlock{border-color:transparent;box-shadow:none}
+button.secondary,.secondary,.tools button,#wallet-controls button,.setup button,.directory button,#refresh,
+#walletToggle{background:var(--dyad-subtle);color:#183c31}
+button:hover:not(:disabled),.secondary:hover{border-color:transparent}
+.tag,.tag-dark,#networkBadge,.badge,.prepBadge{
+  border:0;box-shadow:none;border-radius:0;background:none;letter-spacing:normal;padding:0;font-weight:500;
+}
+.tag>i,.tag-dark>i{display:none}
+#networkBadge{color:#385149;font-size:13px}
+:focus-visible{outline:3px solid var(--dyad-focus)!important;outline-offset:4px}
+.metric :focus-visible,.plan :focus-visible{outline-color:#d4edb7!important}
+.shared-list{display:grid;gap:10px;margin:14px 0}
+.shared-list details{background:#f9fbf7;padding:14px 18px;border-radius:16px}
+.shared-list summary{cursor:pointer;font-weight:600}
+#shared-help{margin:10px 0}
+#directory-visibility{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.showcase{margin:50px 0}
+.showcase-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.showcase-stage{display:grid;gap:12px}
+.showcase-frame{display:grid;gap:14px}
+.showcase-step{display:grid;align-items:center;gap:16px}
+.showcase-card{min-height:140px;border-radius:22px;background:#143c30;color:#eff6eb;padding:24px;display:grid;align-content:center}
+.showcase-card strong{font-size:clamp(23px,3.6vw,38px);font-weight:550;line-height:1.2}
+.showcase-card small{display:block;color:#daeddf;margin-top:8px}
+.showcase-steps{display:none;margin:0;padding-left:21px;color:#556960}
+.showcase-steps .current{color:#143c30;font-weight:700}
+.showcase-explain h3,.showcase-explain p{margin:0 0 7px}
+@media (min-width:820px) and (prefers-reduced-motion:no-preference){
+  .showcase-track[data-sticky]{min-height:152svh}
+  .showcase-track[data-sticky] .showcase-stage{position:sticky;top:var(--home-anchor-offset,92px);grid-template-columns:minmax(120px,.24fr) 1fr;align-items:center}
+  .showcase-track[data-sticky] .showcase-steps{display:grid;gap:17px;padding-right:8px}
+  .showcase-track[data-sticky] .showcase-step{grid-template-columns:1.15fr 1fr}
+  .showcase-track[data-sticky] .showcase-step[hidden]{display:none}
+  .showcase-card{min-height:230px}
+}

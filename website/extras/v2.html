@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/merchant.css">
 <link rel="stylesheet" href="/v2.css">
 <script type="module" src="/v2.mjs"></script>
+<link rel="stylesheet" href="/surface.css">
 </head>
 <body>
 <header><nav aria-label="Stake to Perk">
@@ -27,7 +28,7 @@
 <a href="/demo-google" data-text="google"></a>
 </div>
 <p id="wallet-status" role="status" hidden></p>
-<div class="intro"><div><small>Cardano Preprod</small><h1 data-text="title"></h1></div></div>
+<div class="intro"><div><h1 data-text="title"></h1></div></div>
 <div class="pair" aria-label="Wallet">
 <section><h2 data-text="member"></h2><p id="member-status" role="status"></p></section>
 <section><h2 data-text="creator"></h2><p id="creator-status" role="status"></p><p id="settings-status"></p></section>
@@ -39,7 +40,10 @@
 <p id="plan-status"></p>
 <a class="action" href="/merchant" data-text="overview"></a>
 </article>
-<button type="button" id="retry" hidden data-text="retry"></button>
+<h3 data-text="sharedHeading"></h3>
+<p id="shared-help" role="status"></p>
+<div class="shared-list" id="shared-list"></div>
+<button type="button" id="retry"  hidden data-text="retry"></button>
 </section>
 <details id="creator-settings" class="setup">
 <summary data-text="creatorEntry"></summary>
@@ -73,6 +77,11 @@
 <a href="#" id="view-publication" target="_blank" rel="noreferrer" data-text="publication"></a>
 <a class="action" id="continue-invite" hidden data-text="join"></a>
 <button type="button" id="save-plan" hidden data-text="savePlan"></button>
+<div id="directory-visibility">
+<button type="button" id="publish-plan" hidden data-text="publishPlan"></button>
+<button type="button" id="unlist-plan" hidden data-text="unlistPlan"></button>
+</div>
+<p id="visibility-result" role="status"></p>
 </div>
 </section>
 </details>

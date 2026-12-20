@@ -7,10 +7,12 @@ import {creatorOnDemo} from './creator-wrapper.mjs';
 import {plans} from './plans.mjs';
 import {memberPosition} from './member-position.mjs';
 import {merchantSetup} from './merchant-setup.mjs';
+import {sharedDirectory} from './shared-directory.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  
+ if (/^\/api\/v2\/directory(?:\/(?:challenge|update))?$/.test(url.pathname)) return sharedDirectory(req);
  const setup=/^\/api\/v2\/merchant\/(register|plan)$/.exec(url.pathname);
  if (setup && process.env.VERCEL_ENV === 'preview') return merchantSetup(req,setup[1]);
  if(url.pathname==='/api/v2/member-position')return memberPosition(req);

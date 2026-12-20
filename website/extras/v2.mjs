@@ -8,9 +8,9 @@ const copy = {
   registerFailed: ['未能驗證簽名或 Preprod 質押狀態。','Could not verify the signature or Preprod stake status.'],
   registerStakeFirst: ['此錢包尚未完成 Preprod 質押憑證註冊。','This wallet needs Preprod stake registration first.'],
   stakeSetup: ['前往質押註冊', 'Set up stake registration'],
-  manage: ['建立或管理方案', 'Create or manage plans'],
+  manage: ['新增方案內容', 'Add plan details'],
   recover: ['找回已建立的方案', 'Recover a published plan'],
-  recoverHelp: ['公開目錄目前只列出 Dyad 示範方案。已發布的方案可以用邀請連結查證。保存限這台裝置，所有訪客共用的上架功能尚未開放。','The public directory lists the Dyad demo. Verify a published plan with its invitation. Saved plans stay on this device. Shared listings are unavailable.'],
+  recoverHelp: ['公開目錄目前只列出 Dyad 示範方案。已發布的方案可以用邀請連結查證。保存限這台裝置，公開摘要須另外由錢包簽署同意。','The public directory lists the Dyad demo. Verify a published plan with its invitation. Saved plans stay on this device. You can separately sign to publish a plan summary.'],
   inviteLabel: ['方案邀請連結', 'Plan invitation'],
   inspect: ['核對鏈上方案', 'Verify on Preprod'],
   lastPlan: ['使用此裝置的上次方案', 'Use last plan on this device'],
@@ -33,10 +33,20 @@ const copy = {
   saveFailed: ['此裝置無法保存方案。','This device could not save the plan.'],
   devicePlans: ['此裝置保存的商家方案', 'Merchant plans saved on this device'],
   ownerMismatch: ['此方案以另一支付憑證發布，請用原創作者錢包註冊。','A different payment credential published this plan. Register the original creator wallet.'],
+  sharedHeading: ['公開上架方案', 'Public listings'],
+  sharedUnavailable: ['共享目錄暫未連線。既有邀請仍可核對。', 'The shared directory is unavailable. You can still verify an invitation.'],
+  publicHelp: ['商家已同意公開以下方案摘要。', 'Merchants have made these plan summaries public.'],
+  noneListed: ['目前沒有商家公開上架。', 'No merchant listings yet.'],
+  publicPlan: ['方案', 'Plan'],
+  publishPlan: ['公開方案摘要', 'Publish plan summary'],
+  unlistPlan: ['下架方案摘要', 'Unlist plan summary'],
+  visibilityPublic: ['此方案摘要已公開。', 'Your plan summary is public.'],
+  visibilityPrivate: ['此方案摘要已從共享目錄下架。', 'Your plan summary has been removed.'],
+  visibilityUnknown: ['尚未確認變更，請重新查詢目錄。', 'Change unconfirmed. Refresh the directory.'],
   title: ['V2 商家目錄', 'V2 creator directory'],
   directory: ['商家與創作者', 'Merchants and creators'],
   overview: ['查看商家總覽', 'View merchant overview'],
-  creatorEntry: ['創作者設定', 'Creator settings'],
+  creatorEntry: ['商家入口', 'Merchant portal'],
   wallet: ['錢包', 'Wallet'],
   walletChoice: ['選擇 CIP-30 錢包', 'Select a CIP-30 wallet'],
   connect: ['連接錢包', 'Connect wallet'],
@@ -79,6 +89,11 @@ let settingsState;
 let directoryState = 'checking';
 let listing;
 let merchantOwner;
+let merchantAddress;
+let sharedListings = [];
+let sharedAvailable = false;
+let visibilityBusy = false;
+let visibilityStatus;
 let registration = 'noWallet';
 let review;
 let reviewState;
@@ -106,8 +121,9 @@ function render() {
   id('connect').disabled = walletState === 'connecting';
   id('directory-status').textContent = listing ? '' : t(directoryState);
   id('store').hidden = !listing;
-  id('retry').hidden = directoryState !== 'unknown';
+  id('retry').hidden = directoryState !== 'unknown' && sharedAvailable;
   renderSetup();
+  renderPublicControls();
   if (listing) id('plan-status').textContent = t({
     ended:'plansClosed', upcoming:'plansSoon', active:'plansOpen'
   }[listing.status]);
@@ -142,7 +158,9 @@ async function loadDirectory() {
 function clearWallet(state) {
   ++generation;
   session.disconnect();
-  merchantOwner = null;
+  merchantOwner = merchantAddress = null;
+  visibilityBusy = false;
+  visibilityStatus = null;
   registration = 'noWallet';
   review = null;
   reviewState = null;
@@ -232,7 +250,7 @@ id('provider').onfocus = refreshProviders;
 id('provider').onchange = () => clearWallet('noWallet');
 id('connect').onclick = connect;
 id('disconnect').onclick = () => clearWallet('noWallet');
-id('retry').onclick = loadDirectory;
+id('retry').onclick = () => { void loadDirectory(); void loadSharedDirectory(); };
 id('language').onclick = () => {
   language = 1 - language;
   try { localStorage.setItem('dyad-language', language ? 'en' : 'zh'); } catch {}
@@ -257,7 +275,7 @@ function renderSetup() {
     id('continue-invite').removeAttribute('href');
     return;
   }
-  const publicStatus = listing?.id === review.policy ? 'listed' : directoryState === 'unknown' ? 'listingUnknown' : 'private';
+  const publicStatus = (listing?.id === review.policy || sharedListings.some(plan=>plan.policy===review.policy)) ? 'listed' : directoryState === 'unknown' ? 'listingUnknown' : 'private';
   const minimum = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6}).format(Number(review.minimum)/1e6);
   id('plan-facts').textContent = [t('published'),t(review.status),t(publicStatus),minimum+' tADA','#'+review.publicationBlock].join(' · ');
   id('view-publication').href = 'https://preprod.cardanoscan.io/transaction/'+review.publicationTxHash;
@@ -303,6 +321,7 @@ async function registerMerchant() {
     if (!await stillConnected(token) || request !== registrationRequest) return;
     if (response.ok && result.network === 'preprod' && result.merchantId === address.slice(2,58)) {
       merchantOwner = result.merchantId;
+      merchantAddress = address;
       registration = 'registerOk';
       renderSaved();
     } else {
@@ -392,6 +411,81 @@ id('save-plan').onclick = () => {
   } catch { reviewState = 'saveFailed'; }
   render();
 };
+
+
+async function loadSharedDirectory() {
+  try {
+    const data = await read('/api/v2/directory');
+    if (data.network !== 'preprod' || !Array.isArray(data.listings)) throw Error();
+    sharedListings = data.listings.filter(row => /^[a-f0-9]{56}$/.test(row.policy) &&
+      /^[a-f0-9]{64}$/.test(row.publicationTxHash) && /^[1-9][0-9]{0,12}$/.test(row.minimum));
+    sharedAvailable = true;
+  } catch {
+    sharedAvailable = false;
+    sharedListings = [];
+  }
+  render();
+}
+function renderPublicControls() {
+  const count = sharedListings.length;
+  const marker = language+':'+JSON.stringify(sharedListings);
+  id('shared-help').textContent = t(sharedAvailable ? (count?'publicHelp':'noneListed') : 'sharedUnavailable');
+  if (marker !== id('shared-list').dataset.marker) {
+    id('shared-list').dataset.marker = marker;
+    const fmt = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6});
+    id('shared-list').replaceChildren(...sharedListings.map(plan=>{
+      const card = document.createElement('details');
+      const title = document.createElement('summary');
+      title.textContent = t('publicPlan')+' '+plan.policy.slice(0,8);
+      const summary = document.createElement('p');
+      summary.textContent = fmt.format(Number(plan.minimum)/1e6)+' tADA · '+t('published')+' #'+plan.publicationBlock;
+      const link = document.createElement('a');
+      link.href = 'https://preprod.cardanoscan.io/transaction/'+plan.publicationTxHash;
+      link.rel = 'noreferrer';
+      link.target = '_blank';
+      link.textContent = t('publication');
+      card.append(title,summary,link);
+      return card;
+    }));
+  }
+  const owned = Boolean(review && merchantOwner === review.merchantId && merchantAddress);
+  const eligible = owned && sharedAvailable && listing?.id !== review.policy;
+  const listed = eligible && sharedListings.some(plan=>plan.policy===review.policy);
+  id('publish-plan').hidden = !eligible || listed;
+  id('unlist-plan').hidden = !eligible || !listed;
+  id('publish-plan').disabled = visibilityBusy;
+  id('unlist-plan').disabled = visibilityBusy;
+  id('visibility-result').textContent = visibilityStatus ? t(visibilityStatus) : '';
+}
+async function setDirectoryVisibility(action) {
+  if (visibilityBusy || !review || !merchantAddress || merchantOwner!==review.merchantId) return;
+  const token = generation, address = merchantAddress;
+  const plan = review;
+  const active = session.current;
+  if (!active) return;
+  visibilityBusy = true;
+  visibilityStatus = 'connecting';
+  render();
+  try {
+    const challenge = await read('/api/v2/directory/challenge',{action,address,policy:plan.policy});
+    if (!await stillConnected(token) || review!==plan || merchantAddress!==address) return;
+    const signature = await active.api.signData(address,challenge.message);
+    if (!await stillConnected(token) || review!==plan || merchantAddress!==address) return;
+    const invite = action==='publish' ? safeInvite(location.origin+plan.path) : undefined;
+    const result = await read('/api/v2/directory/update',{challenge:challenge.challenge,signature,invite});
+    if (token!==generation) return;
+    if (result.network!=='preprod' || result.policy!==plan.policy || result.published!==(action==='publish')) throw Error();
+    visibilityStatus = result.published ? 'visibilityPublic' : 'visibilityPrivate';
+    await loadSharedDirectory();
+  } catch {
+    if (token === generation) visibilityStatus = 'visibilityUnknown';
+  } finally {
+    if (token === generation) { visibilityBusy = false; render(); }
+  }
+}
+id('publish-plan').onclick = () => void setDirectoryVisibility('publish');
+id('unlist-plan').onclick = () => void setDirectoryVisibility('unlist');
+void loadSharedDirectory();
 
 render();
 void loadDirectory();

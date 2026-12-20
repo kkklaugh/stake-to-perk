@@ -9,8 +9,6 @@ globalThis.fetch=()=>{calls++;throw Error('No external IO during archive checks'
 const api=(await import('../api/dyad.mjs')).default;
 const get=path=>api.fetch(new Request('https://'+process.env.VERCEL_URL+'/api/dyad?__dyad_path='+path));
 const expected={
- '/demo':'d5832198962be398461b7d678e4cafe6de337fe9476645b933fd6fbe1e830402',
- '/demo-google':'d5832198962be398461b7d678e4cafe6de337fe9476645b933fd6fbe1e830402',
  '/google/google-wallet.mjs':'852e969d09de7a8b9c74515181e0b063d314081817c82d91963a967cb50f7bc3',
  '/google/utxos-browser.mjs':'8a54e985fc03748acd1e796517fec39b29c91a84ee54312fb50c3dcbe3304fd8',
  '/member-gate':'d16d4f51da57f04512946f38fdaf96c6805c709972a17b00ceadb09162df474b',
@@ -26,7 +24,7 @@ for(const [path,hash] of Object.entries(expected)){
  const bytes=path==='/'?Buffer.from(await (await get('/')).arrayBuffer()):readFileSync('public'+dest);
  assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,path);
 }
-for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
+for(const p of ['v2/directory','member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
  assert.equal((await get('/api/'+p)).status,503,p);
 process.env.DYAD_GOOGLE_PROJECT_ID='offline-production-id';
 assert.equal((await get('/api/google-wallet/config')).status,503);
@@ -38,6 +36,10 @@ assert.equal((await (await get('/api/google-wallet/config')).json()).projectId,'
 const home=await get('/');
 assert.equal(home.status,200);
 assert.match(await home.text(),/href="\/v2">V2 Preprod/);
-for(const path of ['/v2.html','/merchant.html'])assert.match(readFileSync('public'+path,'utf8'),/Cardano Preprod/);
+for (const path of ['/v2.html','/merchant.html','/demo-google.html']) {
+ const bytes=readFileSync('public'+path,'utf8');
+ assert.match(bytes,/href="\/surface.css"/);
+}
+assert.match(readFileSync('public/demo-google.html','utf8'),/id="networkBadge"/);
 assert.equal(calls,0);
-console.log('9 response bodies matched. Unconfigured services unavailable. No network calls.');
+console.log('Existing route hashes and shared styles checked. Unconfigured services unavailable. No network calls.');

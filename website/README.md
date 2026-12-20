@@ -76,3 +76,25 @@ instead of production credentials. Use only an isolated preview gate with
 the separate invite, secret, private OIDC store and preview nonce path above.
 Keep production variables scoped to Production. The statistics adapter is
 disabled outside Production. No credential values are part of this build.
+
+## V2 shared directory
+
+An isolated private Blob store for this Preview branch is required. Link it
+for Preview OIDC access only, separate from the public and preview gate stores.
+Initialize its `dyad-directory-preview/catalog-v1.json` object with
+`{"version":1,"entries":[],"consumed":[]}`. Configure Preview variables for the
+V2 branch only: `DYAD_DIRECTORY_PREVIEW_BRANCH` (the Git branch),
+`DYAD_DIRECTORY_PREVIEW_STORE_ID` (the dedicated store), and
+`DYAD_DIRECTORY_PREVIEW_SECRET` (32 random bytes, hex encoded). Do not set a
+general-purpose Blob read-write token. Existing gate variables are separate.
+
+A wallet signs a short-lived challenge for the chosen policy, origin, network
+and action. The publication verifier checks the chain and the publishing
+payment credential. The directory commits the challenge consumption and update
+in a single conditional write against the ETag. An unlisting uses the owner
+from the previously verified entry, so it can still proceed during a chain
+read outage. The catalog retains only the verified summary and its owner key.
+The anonymous response omits the owner, invitation, and any private plans.
+The preview returns unavailable when its isolated store is unconfigured.
+
+Run `node website/checks/directory.mjs` for the isolated disk-backed test.
