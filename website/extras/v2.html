@@ -52,20 +52,27 @@
 </dialog>
 <main>
 <div class="intro"><div><h1 data-text="title"></h1></div></div>
-<section class="directory">
-<div class="row"><h2 data-text="directory"></h2><span id="directory-status" role="status"></span></div>
+<section class="directory marketplace-directory" aria-labelledby="directory-heading">
+<div class="directory-heading">
+<div><h2 id="directory-heading" data-text="directory"></h2><p id="directory-status" role="status"></p></div>
+<button type="button" id="retry" class="directory-refresh" aria-disabled="false">
+<span class="directory-refresh-icons" aria-hidden="true">
+<svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
+<span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span>
+</span><span class="directory-sr-only" id="retry-label" data-text="retry"></span>
+</button>
+</div>
 <div class="directory-grid">
-<article id="store" hidden>
+<article id="store" class="directory-block" hidden>
 <h3>Dyad Studio</h3>
 <p id="plan-status"></p>
-<a class="action" href="/merchant" data-text="overview"></a>
 </article>
-<div class="directory-shared">
+<div class="directory-shared directory-block">
 <h3 data-text="sharedHeading"></h3>
 <p id="shared-help" role="status"></p>
 <div class="shared-list" id="shared-list"></div>
 </div>
 </div>
-<button type="button" id="retry"  hidden data-text="retry"></button>
+<div class="directory-actions" id="directory-actions" hidden><a class="action" href="/merchant" data-text="overview"></a></div>
 </section>
 </main></body></html>

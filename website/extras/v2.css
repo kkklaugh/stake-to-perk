@@ -83,3 +83,41 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
   .wallet-widget{position:static}
   .wallet-popover{inset-inline-end:0;width:min(340px,100%);padding-top:3px}
 }
+
+/* Marketplace directory: a single visual hierarchy and one action row. */
+.directory.marketplace-directory{padding:clamp(20px,3.1vw,36px);border:0;border-radius:26px}
+.directory-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.directory-heading h2{font-size:clamp(1.45rem,2.8vw,2.05rem);line-height:1.18;letter-spacing:-.028em;margin:0}
+.directory-heading p{margin:7px 0 0;font-size:.85rem}
+.directory-heading p:empty{display:none}
+.directory-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:20px}
+.marketplace-directory .directory-block{padding:clamp(14px,2vw,23px);border:0;border-radius:18px;background:var(--dyad-panel-raised);min-width:0}
+.marketplace-directory #store{display:block;margin:0}
+.marketplace-directory #store h3{font-size:1.28rem;line-height:1.24;margin:0;font-weight:700}
+.directory-shared h3{font-size:1rem;line-height:1.35;margin:0;font-weight:650}
+#plan-status,.marketplace-directory #shared-help{font-size:.9rem;line-height:1.55;margin:.45rem 0 0}
+.marketplace-directory .shared-list{margin:12px 0 0}
+.marketplace-directory .shared-list:empty{display:none}
+.marketplace-directory .shared-list details{background:#f9fcf7}
+.directory-actions,.directory-card-actions{display:flex;flex-wrap:wrap;gap:8px}
+.directory-actions{margin-top:19px}
+.marketplace-directory .action{margin:0;min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-align:center;line-height:1.2}
+.directory.marketplace-directory #retry{display:grid;flex:none;place-items:center;width:44px;height:44px;padding:0;margin:0;border:0;border-radius:14px;background:#d6e5d8;color:#173b30}
+.directory.marketplace-directory #retry:hover{background:#c7dccb}
+.directory.marketplace-directory #retry[aria-disabled=true]{cursor:wait}
+.directory-refresh-icons{display:grid;place-items:center;position:relative;width:22px;height:22px}
+.directory-refresh-arrow,.directory-refresh-mark{grid-area:1/1;display:block;width:100%;height:100%;transition:opacity .2s ease,transform .24s ease}
+.directory-refresh-mark{opacity:0;transform:scale(.72);display:grid}
+.directory-refresh-mark svg{width:100%;height:100%}
+.directory-refresh[aria-busy=true] .directory-refresh-arrow{opacity:0;transform:scale(.72)}
+.directory-refresh[aria-busy=true] .directory-refresh-mark{opacity:1;transform:scale(1)}
+.directory-refresh[aria-busy=true] .directory-refresh-mark svg{animation:directory-spin .95s linear infinite;transform-origin:center}
+.directory-sr-only{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@keyframes directory-spin{to{transform:rotate(360deg)}}
+@media(min-width:760px){
+  .directory-grid:has(#store:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:start}
+}
+@media(prefers-reduced-motion:reduce){
+  .directory-refresh-arrow,.directory-refresh-mark{transition:none}
+  .directory-refresh[aria-busy=true] .directory-refresh-mark svg{animation:none}
+}

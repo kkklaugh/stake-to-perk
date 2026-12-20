@@ -68,7 +68,7 @@ const copy = {
   google: ['Google 錢包入口', 'Google wallet entry'],
   member: ['會員狀態', 'Member status'],
   creator: ['創作者狀態', 'Creator status'],
-  retry: ['重新查詢', 'Retry'],
+  retry: ['重新查詢', 'Refresh directory'],
   noWallet: ['連接錢包後查詢。', 'Connect a wallet to check.'],
   checking: ['查詢中…', 'Checking…'],
   connecting: ['等候錢包授權…', 'Waiting for wallet approval…'],
@@ -103,6 +103,7 @@ let creatorState = 'noWallet';
 let settingsState;
 let directoryState = 'checking';
 let listing;
+let directoryRefreshing = false;
 let merchantOwner;
 let merchantAddress;
 let sharedListings = [];
@@ -129,12 +130,19 @@ function render() {
   id('language').textContent = language ? '中文' : 'EN';
   id('language').setAttribute('aria-label', language ? '繁體中文' : 'English');
   walletUi.render({walletState,memberState,creatorState,settingsState,merchantPage});
-  id('retry').hidden = directoryState !== 'unknown' && sharedAvailable;
+  const retry = id('retry');
+  retry.setAttribute('aria-disabled', String(directoryRefreshing));
+  retry.setAttribute('aria-busy', String(directoryRefreshing));
   if (merchantPage) {
+    retry.hidden = !directoryRefreshing && directoryState !== 'unknown' && sharedAvailable;
     renderSetup();
   } else {
-    id('directory-status').textContent = listing ? '' : t(directoryState);
+    const label = t(directoryRefreshing ? 'checking' : 'retry');
+    id('retry-label').textContent = label;
+    retry.title = label;
+    id('directory-status').textContent = directoryRefreshing ? t('checking') : listing ? '' : t(directoryState);
     id('store').hidden = !listing;
+    id('directory-actions').hidden = !listing;
     if (listing) id('plan-status').textContent = t({
       ended:'plansClosed', upcoming:'plansSoon', active:'plansOpen'
     }[listing.status]);
@@ -151,9 +159,6 @@ async function read(path, body) {
   return response.json();
 }
 async function loadDirectory() {
-  directoryState = 'checking';
-  listing = null;
-  render();
   try {
     const result = await read('/v1/plans');
     if (result.network !== 'preprod' || !Array.isArray(result.plans) || result.plans.length > 1) throw Error();
@@ -161,9 +166,12 @@ async function loadDirectory() {
       const [plan] = result.plans;
       if (plan.network !== 'preprod' || !['active','upcoming','ended'].includes(plan.status)) throw Error();
       listing = plan;
+    } else {
+      listing = null;
     }
     directoryState = 'noPlans';
   } catch {
+    listing = null;
     directoryState = 'unknown';
   }
   render();
@@ -253,7 +261,18 @@ const walletUi = walletControls({
   disconnect:()=>clearWallet('noWallet'),
   recheck:active=>session.current===active && stillConnected(generation)
 });
-id('retry').onclick = () => { void loadDirectory(); void loadSharedDirectory(); };
+async function refreshDirectory() {
+  if (directoryRefreshing) return;
+  directoryRefreshing = true;
+  render();
+  try {
+    await Promise.all([loadDirectory(), loadSharedDirectory()]);
+  } finally {
+    directoryRefreshing = false;
+    render();
+  }
+}
+id('retry').onclick = () => void refreshDirectory();
 id('language').onclick = () => {
   language = 1 - language;
   try { localStorage.setItem('dyad-language', language ? 'en' : 'zh'); } catch {}
@@ -445,7 +464,11 @@ function renderPublicControls() {
       link.rel = 'noreferrer';
       link.target = '_blank';
       link.textContent = t('publication');
-      card.append(title,summary,link);
+      const actions = document.createElement('div');
+      actions.className = 'directory-card-actions';
+      link.className = 'action';
+      actions.append(link);
+      card.append(title,summary,actions);
       return card;
     }));
   }
@@ -489,7 +512,4 @@ if (merchantPage) {
   id('publish-plan').onclick = () => void setDirectoryVisibility('publish');
   id('unlist-plan').onclick = () => void setDirectoryVisibility('unlist');
 }
-void loadSharedDirectory();
-
-render();
-void loadDirectory();
+void refreshDirectory();
