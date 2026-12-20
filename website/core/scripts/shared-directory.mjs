@@ -10,6 +10,7 @@ function privateStore(storeId,oidcToken) {
   return {
     async read() {
       const current = await sdk.get(path,{...connection,useCache:false,abortSignal:AbortSignal.timeout(4000)});
+      if (current===null) return {state:{version:1,entries:[],consumed:[]},version:null};
       if (current?.statusCode !== 200 || !current.stream || !current.blob?.etag) throw Error('directory-state-unavailable');
       const reader=current.stream.getReader();
       const chunks=[];
@@ -29,12 +30,20 @@ function privateStore(storeId,oidcToken) {
       }
     },
     async write(version,state) {
+      const conditional = version===null ? {allowOverwrite:false} : {allowOverwrite:true,ifMatch:version};
       try {
-        await sdk.put(path,JSON.stringify(state),{...connection,allowOverwrite:true,addRandomSuffix:false,
-          contentType:'application/json',ifMatch:version,abortSignal:AbortSignal.timeout(4000)});
+        await sdk.put(path,JSON.stringify(state),{...connection,...conditional,addRandomSuffix:false,
+          contentType:'application/json',abortSignal:AbortSignal.timeout(4000)});
         return true;
       } catch (error) {
         if (error instanceof sdk.BlobPreconditionFailedError) return false;
+        if (version===null) {
+          const latest = await sdk.get(path,{...connection,useCache:false,abortSignal:AbortSignal.timeout(4000)});
+          if (latest?.statusCode===200 && latest.stream && latest.blob?.etag) {
+            await latest.stream.cancel().catch(()=>{});
+            return false;
+          }
+        }
         throw error;
       }
     }

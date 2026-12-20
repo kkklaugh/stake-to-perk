@@ -35,8 +35,8 @@ function req(suffix='',input,host=origin) {
     method:'POST',headers:{origin:host,'content-type':'application/json'},body:JSON.stringify(input)
   } : {});
 }
-async function proof(action,address) {
-  const response = await app()(req('/challenge',{action,address,policy:sample.policy}));
+async function proof(action,address,merchantName) {
+  const response = await app()(req('/challenge',{action,address,policy:sample.policy,merchantName}));
   assert.equal(response.status,200);
   const {challenge,message} = await response.json();
   return {challenge,signature:{signature:sign(null,Buffer.from(message,'hex'),accounts.get(address).privateKey).toString('hex')},
@@ -48,13 +48,18 @@ try {
   assert.deepEqual((await (await app()(req())).json()).listings,[]);
   assert.equal((await app()(req('/update',await proof('publish',wallet('c'.repeat(56)))))).status,403);
   const owner = wallet(sample.merchantId);
-  const publish = await proof('publish',owner);
+  assert.equal((await app()(req('/challenge',{action:'publish',address:owner,policy:sample.policy,merchantName:'<script>'}))).status,400);
+  const publish = await proof('publish',owner,'  Dyad  Studio  ');
+  publish.merchantName='Not the signed name';
   assert.equal((await app()(req('/update',publish,'https://other.invalid'))).status,403);
   assert.deepEqual((await Promise.all([app()(req('/update',publish)),app()(req('/update',publish))])).map(r=>r.status).sort(),[200,409]);
   const anonymous = await (await app()(req())).json();
   assert.deepEqual(anonymous.listings,[{
-    policy:sample.policy,publicationTxHash:sample.publicationTxHash,publicationBlock:sample.publicationBlock,minimum:sample.minimum
+    policy:sample.policy,publicationTxHash:sample.publicationTxHash,publicationBlock:sample.publicationBlock,minimum:sample.minimum,
+    merchantId:anonymous.listings[0].merchantId,merchantName:'Dyad Studio'
   }]);
+  assert.match(anonymous.listings[0].merchantId,/^[a-f0-9]{32}$/);
+  assert.ok(!JSON.stringify(anonymous).includes(sample.merchantId));
   assert.ok(!readFileSync(path,'utf8').includes('fixture-must-not-leave-owner'));
   assert.equal((await app()(req('/update',await proof('unlist',wallet('c'.repeat(56)))))).status,404);
   const remove = await proof('unlist',owner);

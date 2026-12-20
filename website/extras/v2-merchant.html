@@ -56,10 +56,15 @@
 <section>
 <h2 data-text="registerMerchant"></h2>
 <p data-text="registerHelp"></p>
-<button type="button" id="register-merchant" data-text="registerAction"></button>
+<form id="merchant-profile">
+<label for="merchant-name" data-text="merchantName"></label>
+<input id="merchant-name" name="merchant-name" type="text" maxlength="80" required autocomplete="organization" aria-describedby="merchant-name-help">
+<p id="merchant-name-help" data-text="merchantNameHelp"></p>
+<button type="submit" id="register-merchant" data-text="registerAction"></button>
+</form>
 <p id="registration-result" role="status"></p>
-<a class="action" href="/demo" id="stake-setup" hidden data-text="stakeSetup"></a>
-<a class="action" href="/demo" id="manage-merchant" hidden data-text="manage"></a>
+<a class="action" href="/v2/merchant/create" id="stake-setup" hidden data-text="stakeSetup"></a>
+<a class="action" href="/v2/merchant/create" id="manage-merchant" hidden data-text="manage"></a>
 </section>
 <section>
 <h2 data-text="recover"></h2>
@@ -81,7 +86,8 @@
 <div id="imported-plan" hidden>
 <p id="plan-facts"></p>
 <a href="#" id="view-publication" target="_blank" rel="noreferrer" data-text="publication"></a>
-<a class="action" id="continue-invite" hidden data-text="join"></a>
+<button type="button" id="copy-invite" hidden data-text="copyInvite"></button>
+<p id="invite-copy-result" role="status"></p>
 <button type="button" id="save-plan" hidden data-text="savePlan"></button>
 <div id="directory-visibility">
 <button type="button" id="publish-plan" hidden data-text="publishPlan"></button>

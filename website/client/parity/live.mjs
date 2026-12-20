@@ -7,6 +7,12 @@ const hosted=document.documentElement.dataset.mode==='inspect';
 const edge=document.documentElement.dataset.mode==='wallet-beta';
 const session=new WalletSession();
 const guided=edge&&!!$('guidedSteps');
+const merchantCreation=guided&&/^\/v2\/merchant\/create\/?$/.test(location.pathname);
+if(merchantCreation){
+ document.body.classList.add('merchant-creation');
+ $('flowSwitch').hidden=true;$('flowJoin').hidden=true;
+ document.querySelector('a.brand').href='/v2/merchant';
+}
 let proposal=null;
 const stored=(name,address)=>{try{return JSON.parse(localStorage.getItem("dyad-demo:"+name+":"+address)??sessionStorage.getItem("dyad-demo:"+name+":"+address)??"null")}catch{return null}};
 const keep=(name,address,data)=>{try{localStorage.setItem("dyad-demo:"+name+":"+address,JSON.stringify(data))}catch{}};
@@ -17,8 +23,8 @@ function getProposal(){
  }catch{}
  return null;
 }
-proposal=getProposal();
-if(guided)try{
+proposal=merchantCreation?null:getProposal();
+if(guided&&!merchantCreation)try{
  const saved=localStorage.getItem('dyad-last-plan');
  if(saved&&saved.length<=3300&&JSON.parse(saved)?.network==='preprod'){
   $('savedInvite').href=planLink(saved);$('savedInvite').hidden=false;
@@ -34,14 +40,14 @@ function usePlan(newPlan){
  proposal=JSON.parse(raw);
  try{localStorage.setItem("dyad-last-plan",raw)}catch{}
  const url=planLink(raw);
- if(guided){$('savedInvite').href=url;$('savedInvite').hidden=false;}
+ if(guided&&!merchantCreation){$('savedInvite').href=url;$('savedInvite').hidden=false;}
  return url;
 }
 
 let managedRole=null, demoMemberAddress=null;
 let lang='en',view=guided&&!proposal?'creator':'member',state=null,member=null,locked=false,draft=null,receipt=null,status='loading',error=null,epoch=0;
 try{lang=language(localStorage.getItem('dyad-language')??(navigator.language.startsWith('zh')?'zh':'en'))}catch{}
-const t=k=>copy(k,lang), put=(id,key)=>{$(id).textContent=t(key)};
+const t=k=>copy(merchantCreation&&['introPublished','publishLead'].includes(k)?'merchantPublished':k,lang), put=(id,key)=>{$(id).textContent=t(key)};
 const dialog=document.querySelector('dialog'), tabs=guided?[]:[...document.querySelectorAll('.tab')];
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const demoActive=()=>state?.demoRoom===true&&managedRole===view;
@@ -308,7 +314,7 @@ const cleanName=x=>typeof x==='string'?x.trim().slice(0,60):'';
 const projectLabel=tx=>cleanName(stored('project-name',tx));
 function projectList(){
  const active=session.current,holder=$('projects');
- holder.hidden=!active||view!=='creator';
+ holder.hidden=merchantCreation||!active||view!=='creator';
  if(holder.hidden){catalog=null;holder.open=false;$('projectRows').replaceChildren();return}
  if(catalog?.active!==active)catalog={active,items:new Map(),status:'',running:false};
  const book=catalog,addr=active.address;
@@ -388,7 +394,7 @@ function renderReuse(){
  $('planReuse').hidden=!inPlan||!known&&!archived.length;
  $('anotherPlan').hidden=$('reuseNote').hidden=!known;
  $('anotherPlan').disabled=!!busy||!progress?.settingsConfirmed||!progress?.delegated;
- $('planArchive').hidden=!archived.length;
+ $('planArchive').hidden=merchantCreation||!archived.length;
  if(inPlan){
   const list=$('pastPlans'),key=lang+addr+archived.map(a=>a?.planPolicyId).join();
   if(list.dataset.key!==key){
@@ -545,6 +551,7 @@ function moveTo(target){
  (target==='published'?$('publishTitle'):$('phaseIntro')).focus();
 }
 function allowsAction(action){
+ if(merchantCreation&&['join','exit','redeem'].includes(action))return false;
  if(!guided)return true;
  if(locked||foreground||receipt?.status==='pending'||dialog.open||!session.current)return false;
  if(action==='join')return pane==='review'&&!priorMember()&&!$('member').querySelector('button.full').disabled;
@@ -569,7 +576,7 @@ function renderPane({step,active,m,c,ownerAddr}){
  $('manualNext').disabled=!ready;
  $('manualNext').textContent=t('nextStep');
  $('manualStatus').textContent=ready&&pane!=='amount'?t('alreadyDone'):'';
- $('resume').hidden=pane!=='connect'||active;
+ $('resume').hidden=merchantCreation||pane!=='connect'||active;
  $('creatorManagement').hidden=pane!=='published';
  $('creatorSuccess').hidden=pane!=='published'||!published;
  $('goMember').disabled=locked||!!foreground||waiting||!published;
@@ -935,6 +942,17 @@ function render(){
  for(const el of document.querySelectorAll('[data-t]'))el.textContent=t(el.dataset.t);
  $('language').textContent=lang==='zh'?'EN':'中文';
  $('language').ariaLabel=lang==='zh'?'Switch to English':'切換中文';
+ if(merchantCreation){
+  document.title=t('merchantCreateTitle')+' · Dyad';
+  document.querySelector('a.brand').setAttribute('aria-label',t('merchantReturn'));
+  if(!started){
+   put('prepTitle','merchantCreateTitle');put('prepLead','merchantCreateLead');
+   put('prepAccounts','merchantAccountHeading');put('accountGuide','merchantCreateWallet');put('prepBudget','merchantCreateFunds');
+   document.querySelector('[data-t=prepTech]').textContent=t('merchantStepsHeading');
+   document.querySelector('[data-t=prepFlow]').textContent=t('merchantCreateFlow');
+   document.querySelector('[data-t=prepConsent]').textContent=t('merchantCreateConsent');
+  }
+ }
  if(!started){if(proposal){put('accountGuide','invitePrep');put('prepAccounts','memberPrep');put('prepTitle','inviteTitle');put('prepLead','inviteLead');put('prepBudget','inviteAmount')}return;}
  const creator=view==='creator',terms=state?.plan?.terms,tip=state?.tip?.height;
  const historical=hosted,active=!!session.current||demoActive(),connected=member?.verified===true;
@@ -1050,6 +1068,7 @@ function render(){
  if(draft)review();
  renderWait();
  if(guided){focusStep();organizeStep();showFunding();renderReuse();
+ if(merchantCreation){put('goMember','merchantReturn');$('memberInvite').hidden=true;$('copyInvite').hidden=true;}
  const history=['history','manage'].includes(pane)&&priorMember()&&verifiedHash===receipt.hash;
  $('pastRights').hidden=!history;
  if(history)rightsView($('pastRights'),receipt.action);
@@ -1375,7 +1394,7 @@ $('openInvite').onclick=()=>{
   location.assign(location.origin+url.pathname+url.hash);
  }catch{error='invalidInvite';render();}
 };
-window.addEventListener('hashchange',()=>{proposal=getProposal();state=null;draft=null;memberGate=null;if(guided){view=proposal?'member':'creator';pane=proposal?'switch':'connect';memberManagement=false;progress=null;exported=null;verifiedHash=null;}void foregroundRead(refresh);});
+window.addEventListener('hashchange',()=>{if(merchantCreation)return;proposal=getProposal();state=null;draft=null;memberGate=null;if(guided){view=proposal?'member':'creator';pane=proposal?'switch':'connect';memberManagement=false;progress=null;exported=null;verifiedHash=null;}void foregroundRead(refresh);});
 function finishExperience(){
  if(!dialog.open||draft?.kind!=='success'||draft.action!=='exit')return;
  clearTimeout(returnTimer);
@@ -1427,6 +1446,11 @@ if(guided){
  $('manageExisting').onclick=()=>{if(!locked&&!foreground&&pane==='amount'&&memberMayJoin())moveTo('manage')};
  $('goMember').onclick=()=>{
   if(locked||foreground||pane!=='published'||exported?.closed||!exported||exported.owner!==session.current?.address)return;
+  if(merchantCreation){
+   const raw=JSON.stringify({network:'preprod',plan:exported.plan,planPolicyId:exported.policy});
+   try{sessionStorage.setItem('dyad-v2-returned-plan',raw)}catch{}
+   location.assign('/v2/merchant');return;
+  }
   roleChange=true;history.replaceState(null,'',exported.url);
   pane='switch';verifiedHash=null;historicalRead=false;
   session.disconnect();restoreTerms();memberGate=null;memberManagement=false;enteringCard=null;
