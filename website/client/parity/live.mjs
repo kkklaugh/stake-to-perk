@@ -1069,7 +1069,7 @@ function render(){
  if(draft)review();
  renderWait();
  if(guided){focusStep();organizeStep();showFunding();renderReuse();
- if(merchantCreation){put('goMember','merchantReturn');$('memberInvite').hidden=true;$('copyInvite').hidden=true;}
+ if(merchantCreation){put('goMember','merchantManageListing');$('memberInvite').hidden=true;$('copyInvite').hidden=true;}
  const history=['history','manage'].includes(pane)&&priorMember()&&verifiedHash===receipt.hash;
  $('pastRights').hidden=!history;
  if(history)rightsView($('pastRights'),receipt.action);
@@ -1449,7 +1449,13 @@ if(guided){
   if(locked||foreground||pane!=='published'||exported?.closed||!exported||exported.owner!==session.current?.address)return;
   if(merchantCreation){
    const raw=JSON.stringify({network:'preprod',plan:exported.plan,planPolicyId:exported.policy});
-   try{sessionStorage.setItem('dyad-v2-returned-plan',raw)}catch{}
+   try{
+    const active=session.current;
+    sessionStorage.setItem('dyad-v2-returned-plan',raw);
+    sessionStorage.setItem('dyad-v2-returned-wallet',JSON.stringify({
+     provider:active.id,address:active.address,expires:Date.now()+120_000
+    }));
+   }catch{}
    location.assign('/v2/merchant');return;
   }
   roleChange=true;history.replaceState(null,'',exported.url);

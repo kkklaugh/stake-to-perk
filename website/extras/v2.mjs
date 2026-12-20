@@ -3,13 +3,15 @@ import {paymentKeyFromHex,WalletSession} from '/wallet.mjs';
 
 const copy = {
   merchantName: ['商家名稱','Merchant name'],
+  saveMerchantName: ['儲存商家名稱','Save merchant name'],
+  viewPublicDirectory: ['前往公開目錄','View public directory'],
   merchantNameHelp: ['最多 40 字，公開上架方案時才會顯示在商家目錄。','Up to 40 characters. It appears in the directory when you list a plan publicly.'],
   merchantNameInvalid: ['請輸入最多 40 字的商家名稱，使用文字、數字或常用標點。','Use up to 40 characters with letters, numbers or common punctuation.'],
   unnamedMerchant: ['未命名商家','Unnamed merchant'],
   copyInvite: ['複製訂閱邀請','Copy subscription invitation'],
   inviteCopied: ['已複製私有邀請連結。','Private invitation copied.'],
   inviteCopyFailed: ['無法複製，可回建立頁取得原邀請連結。','Copy unavailable. Use the invitation from the creation page.'],
-  returnedPlan: ['新方案已核對並存到此裝置。要讓訪客看到，請選擇公開上架。','Your new plan was verified and saved on this device. List it publicly when you want visitors to see it.'],
+  returnedPlan: ['方案已核對。請按「公開上架」並簽署訊息，訪客才會在目錄看到。','Plan verified. Choose List publicly and sign a message to show it to visitors.'],
   returnedConnect: ['請重新連接建立方案的錢包，核對剛發布的方案。','Reconnect the wallet that created the plan to verify your new publication.'],
   visibilityReadOnly: ['這是唯讀預覽。請到公開版上架或下架。','This preview is read-only. Visit the public site to manage listings.'],
   visibilityOffline: ['共享目錄暫未連線。方案已上鏈仍可憑邀請使用，暫時不能公開上架。','Directory storage is offline. Invitations still work for published plans, but public listing is unavailable.'],
@@ -50,7 +52,7 @@ const copy = {
   publicHelp: ['商家已同意公開以下方案摘要。', 'Merchants have made these plan summaries public.'],
   noneListed: ['目前沒有商家公開上架。', 'No merchant listings yet.'],
   publicPlan: ['方案', 'Plan'],
-  publishPlan: ['公開方案摘要', 'Publish plan summary'],
+  publishPlan: ['公開上架', 'List publicly'],
   unlistPlan: ['下架方案摘要', 'Unlist plan summary'],
   visibilityPublic: ['此方案摘要已公開。', 'Your plan summary is public.'],
   visibilityPrivate: ['此方案摘要已從共享目錄下架。', 'Your plan summary has been removed.'],
@@ -121,6 +123,46 @@ let merchantName = '';
 let returnedInput;
 let returnedReady = false;
 const returnedKey = 'dyad-v2-returned-plan';
+const returnWalletKey = 'dyad-v2-returned-wallet';
+const baseAddress = /^00[a-f0-9]{112}$/;
+const profileKey = address => 'dyad-v2:merchant-profile:'+address.slice(58);
+function persistProfile(currentAddress) {
+  // A UI preference only: server-side publication always needs a fresh owner proof.
+  if (!baseAddress.test(currentAddress) || !baseAddress.test(merchantAddress) || !merchantName ||
+      currentAddress.slice(58)!==merchantAddress.slice(58)) return;
+  try {
+    localStorage.setItem(profileKey(currentAddress),JSON.stringify({address:merchantAddress,name:merchantName}));
+    localStorage.setItem(nameKey(merchantOwner),merchantName);
+  } catch {}
+}
+async function restoreProfile(address, token) {
+  if (!baseAddress.test(address)) return;
+  try {
+    const raw=localStorage.getItem(profileKey(address));
+    const stored=raw && raw.length<800 ? JSON.parse(raw) : null;
+    let ownerAddress=stored?.address;
+    let name=cleanMerchantName(stored?.name);
+    if (!name || !baseAddress.test(ownerAddress??'') || ownerAddress.slice(58)!==address.slice(58)) {
+      // Previous versions wrote this key only after successful registration.
+      ownerAddress=address;
+      name=cleanMerchantName(localStorage.getItem(nameKey(paymentKeyFromHex(address))));
+    }
+    if (!name) return;
+    if (ownerAddress!==address) {
+      const used=await session.current?.api.getUsedAddresses();
+      if (!Array.isArray(used) || !used.some(item=>typeof item==='string' && item.toLowerCase()===ownerAddress)) return;
+    }
+    if (token!==generation || !session.current) return;
+    merchantAddress=ownerAddress;
+    merchantOwner=paymentKeyFromHex(ownerAddress);
+    merchantName=name;
+    id('merchant-name').value=name;
+    registration='registerOk';
+    persistProfile(address);
+    renderSaved();
+    render();
+  } catch {}
+}
 const nameKey = (credential) => 'dyad-v2:merchant-name:'+credential;
 function cleanMerchantName(input) {
   if (typeof input !== 'string' || input.length>128 || !/^[\p{L}\p{M}\p{N} .,&'’()·・-]+$/u.test(input)) return '';
@@ -237,7 +279,7 @@ async function stillConnected(token) {
     return false;
   }
 }
-async function connect(providerId) {
+async function connect(providerId, expectedAddress) {
   clearWallet('connecting');
   const token = generation;
   const result = await session.connect(window.cardano, providerId);
@@ -245,6 +287,16 @@ async function connect(providerId) {
   if (!session.current) {
     clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing'}[result.state] ?? 'error');
     return;
+  }
+  if(expectedAddress && session.current.address!==expectedAddress) {
+    const actual=session.current.address;
+    let sameAccount=false;
+    try {
+      const used=baseAddress.test(actual) && actual.slice(58)===expectedAddress.slice(58) && await session.current.api.getUsedAddresses();
+      sameAccount=Array.isArray(used) && used.some(item=>typeof item==='string' && item.toLowerCase()===expectedAddress);
+    } catch {}
+    if (token!==generation) return;
+    if (!sameAccount) { clearWallet('changed'); return; }
   }
   walletState = 'connected';
   memberState = creatorState = 'checking';
@@ -260,8 +312,20 @@ async function connect(providerId) {
     if (raw?.length < 2500) settings = JSON.parse(raw);
   } catch {}
   if (merchantPage) {
-    try { id('merchant-name').value = cleanMerchantName(localStorage.getItem(nameKey(paymentKeyFromHex(wallet.changeAddress)))); } catch {}
+    await restoreProfile(wallet.changeAddress,token);
+    if (token!==generation) return;
     if (returnedInput) void inspectPlan(returnedInput,true);
+    else if (merchantOwner) {
+      try {
+        const raw=localStorage.getItem('dyad-last-plan');
+        const latest=raw && raw.length<=5000 ? JSON.parse(raw) : null;
+        if (latest?.network==='preprod' && latest.plan &&
+            latest.plan.terms?.creator===merchantOwner && /^[a-f0-9]{56}$/.test(latest.planPolicyId)) {
+          returnedInput=latest;
+          void inspectPlan(latest,true);
+        }
+      } catch {}
+    }
   } else void checkMember(wallet, token);
   void checkCreator(wallet, settings, token);
 }
@@ -321,9 +385,10 @@ document.addEventListener('visibilitychange', checkAccount);
 setInterval(checkAccount, 6000);
 function renderSetup() {
   id('register-merchant').disabled = !session.current || registration === 'checking';
+  id('register-merchant').textContent = t(merchantOwner ? 'saveMerchantName' : 'registerAction');
   id('merchant-name').disabled = !session.current || registration === 'checking';
   id('registration-result').textContent = merchantOwner
-    ? t('registerOk')+' · '+merchantName
+    ? registration==='merchantNameInvalid' ? t(registration) : t('registerOk')+' · '+merchantName
     : registration === 'noWallet' && session.current ? '' : t(registration);
   id('stake-setup').hidden = registration !== 'registerStakeFirst' && creatorState !== 'unregistered';
   id('manage-merchant').hidden = !merchantOwner;
@@ -344,6 +409,13 @@ function renderSetup() {
 async function registerMerchant() {
   const name = cleanMerchantName(id('merchant-name').value);
   if (!name) { registration = 'merchantNameInvalid'; render(); id('merchant-name').focus(); return; }
+  if (merchantOwner && session.current) {
+    merchantName=name;
+    registration='registerOk';
+    persistProfile(session.current.address);
+    render();
+    return;
+  }
   const token = generation;
   const request = ++registrationRequest;
   registration = 'checking';
@@ -381,7 +453,7 @@ async function registerMerchant() {
       merchantOwner = result.merchantId;
       merchantAddress = address;
       merchantName = name;
-      try { localStorage.setItem(nameKey(merchantOwner),name); } catch {}
+      persistProfile(wallet.changeAddress);
       registration = 'registerOk';
       renderSaved();
       if (returnedReady) saveReviewed(true);
@@ -497,6 +569,9 @@ function saveReviewed(fromCreation) {
     }
     reviewState = fromCreation ? 'returnedPlan' : 'savedPlan';
     renderSaved();
+    if (fromCreation) requestAnimationFrame(()=>{
+      if (reviewState==='returnedPlan') id('review-result').scrollIntoView({block:'center',behavior:'instant'});
+    });
   } catch { reviewState = 'saveFailed'; }
 }
 
@@ -556,6 +631,7 @@ function renderPublicControls() {
   const listed = eligible && sharedListings.some(plan=>plan.policy===review.policy);
   id('publish-plan').hidden = !owned || listing?.id === review?.policy || listed;
   id('unlist-plan').hidden = !eligible || !listed;
+  id('show-public-directory').hidden = !listed;
   id('publish-plan').disabled = visibilityBusy || !sharedWritable;
   id('unlist-plan').disabled = visibilityBusy || !sharedWritable;
   id('visibility-result').textContent = visibilityStatus ? t(visibilityStatus) : owned ? !sharedAvailable ? t('visibilityOffline') : !sharedWritable ? t('visibilityReadOnly') : '' : '';
@@ -591,3 +667,19 @@ if (merchantPage) {
   id('unlist-plan').onclick = () => void setDirectoryVisibility('unlist');
 }
 void refreshDirectory();
+if (merchantPage) void resumeReturnedWallet();
+async function resumeReturnedWallet() {
+  try {
+    const raw=sessionStorage.getItem(returnWalletKey);
+    sessionStorage.removeItem(returnWalletKey);
+    if (!raw || raw.length>500) return;
+    const hint=JSON.parse(raw),now=Date.now();
+    if (!/^[\w.-]{1,80}$/.test(hint?.provider??'') || !baseAddress.test(hint?.address??'') ||
+        !Number.isSafeInteger(hint.expires) || hint.expires<=now || hint.expires>now+120_000) return;
+    const extensions=window.cardano;
+    const provider=extensions?.[hint.provider];
+    if (!Object.hasOwn(extensions??{},hint.provider) || !provider?.isEnabled) return;
+    const token=generation;
+    if (await provider.isEnabled() && generation===token && !session.current) await connect(hint.provider,hint.address);
+  } catch {}
+}
