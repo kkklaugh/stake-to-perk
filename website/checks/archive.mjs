@@ -7,7 +7,7 @@ process.env.VERCEL_ENV='preview';
 let calls=0;
 globalThis.fetch=()=>{calls++;throw Error('No external IO during archive checks')};
 const api=(await import('../api/dyad.mjs')).default;
-const get=path=>api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path='+path));
+const get=path=>api.fetch(new Request('https://'+process.env.VERCEL_URL+'/api/dyad?__dyad_path='+path));
 const expected={
  '/':'9ca6b1ee7f4d2f930e57d92184ce95e3a30794b3fe68f75935e18c0a9696eb16',
  '/demo':'d5832198962be398461b7d678e4cafe6de337fe9476645b933fd6fbe1e830402',
@@ -29,7 +29,13 @@ for(const [path,hash] of Object.entries(expected)){
 }
 for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
  assert.equal((await get('/api/'+p)).status,503,p);
-process.env.DYAD_GOOGLE_PROJECT_ID='offline-test-id';
+process.env.DYAD_GOOGLE_PROJECT_ID='offline-production-id';
+assert.equal((await get('/api/google-wallet/config')).status,503);
+process.env.DYAD_GOOGLE_PREVIEW_PROJECT_ID='offline-test-id';
 assert.equal((await (await get('/api/google-wallet/config')).json()).network,'preprod');
+process.env.VERCEL_ENV='production';
+process.env.VERCEL_URL='stake-to-perk-preprod.vercel.app';
+assert.equal((await (await get('/api/google-wallet/config')).json()).projectId,'offline-production-id');
+assert.equal((await get('/')).status,200);
 assert.equal(calls,0);
 console.log('9 response bodies matched. Unconfigured services unavailable. No network calls.');

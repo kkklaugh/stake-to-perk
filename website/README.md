@@ -61,3 +61,18 @@ Configuration names only, for an authorized operator in a separate environment:
   writer. This repository does not contain the external statistics database.
 
 Do not use real funds. The site targets Cardano Preprod.
+
+## Shared Git build
+
+The repository root and website root both run git-build.sh with the sibling
+directories available. The script verifies the Linux x86-64 Aiken 1.1.24
+release checksum before extraction. The archive checks run offline. The
+ignored build command skips the specific no-release sync subject and fails
+closed when Git metadata is unavailable. Other commit subjects can deploy.
+
+The production handler is preserved in runtime/production.mjs. The Git Preview
+entry requires DYAD_GOOGLE_PREVIEW_PROJECT_ID and DYAD_ISOLATED_BETA_SECRET
+instead of production credentials. Use only an isolated preview gate with
+the separate invite, secret, private OIDC store and preview nonce path above.
+Keep production variables scoped to Production. The statistics adapter is
+disabled outside Production. No credential values are part of this build.
