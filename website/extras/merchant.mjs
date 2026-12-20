@@ -3,7 +3,11 @@ const copy={
  plan:['公開方案','Public plan'],min:['最低質押額','Minimum stake'],periods:['總期數','Periods'],
  duration:['每期區塊數','Blocks per period'],block:['查證區塊','Verified at block'],
  proof:['查看發布交易 ↗','Publication transaction ↗'],
- members:['會員人數','Members'],income:['實收質押獎勵','Rewards received'],unknown:['未驗證','Unverified'],
+ members:['有效會員人數','Active members'],
+ history:['已驗證的加入紀錄','Verified join'],
+ historyInfo:['這筆示範本金後續已退出。','This demo position was later exited.'],
+ joinProof:['加入交易','Join transaction'],exitProof:['退出交易','Exit transaction'],
+ atBlock:['區塊','Block'],income:['實收質押獎勵','Rewards received'],unknown:['未驗證','Unverified'],
  memberInfo:['目前只核對方案規則。仍需核對會員加入、退出及各期資格，才能統計有效會員。','Counting active members requires verified joins, exits and eligibility for each period.'],
  incomeInfo:['尚未核對各期質押快照、獎勵入帳及提領紀錄。會員本金不計入收益。','Stake snapshots, reward credits and withdrawals are unverified. Member principal is excluded.'],
  note:['僅顯示公開測試方案。此頁不連接錢包，也不變更會員權限。','Public test plan only. This page does not connect to wallets or change access.'],
@@ -16,6 +20,9 @@ const copy={
  endedInfo:['最後一期已結束，無法再加入此方案。','The final period has ended. This plan is closed to new members.'],
  upcomingInfo:['尚未到第一期的開放區塊。','The first opening block has not been reached.']
 };
+// Public competition sample in deployments/preprod-subscription.json.
+// Verified on Cardano Preprod on 2026-12-20 against the join output and its spend.
+const samplePosition={"lovelace":"8000000","join":{"hash":"8fdea10fb7792bf0c29cbf51064291ace5efe780cab38111be09c516b09653aa","block":5513980},"exit":{"hash":"bd456cbf570133af4ded0062575d50b8d794bd84722c1c234cce8fad9e88168d","block":5513992}};
 const byId=id=>document.getElementById(id);
 let locale=0, state='loading', plan;
 function sync(){
@@ -31,9 +38,16 @@ function render(){
  byId('status').textContent=t(state);
  byId('message').textContent=t(state+'Info');
  byId('refresh').setAttribute('aria-disabled',String(state==='loading'));
+ const fmt=new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6});
+ byId('joinedPrincipal').textContent=fmt.format(Number(samplePosition.lovelace)/1e6)+' tADA';
+ for(const [key,label] of [['join','joinProof'],['exit','exitProof']]){
+  const {hash,block}=samplePosition[key];
+  const link=byId(key+'Proof');
+  link.textContent=t(label)+' · '+t('atBlock')+' #'+fmt.format(block);
+  link.href='https://preprod.cardanoscan.io/transaction/'+hash;
+ }
  byId('facts').hidden=!plan;
  if(!plan){byId('tx').removeAttribute('href');return}
- const fmt=new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6});
  byId('min').textContent=fmt.format(Number(plan.minimumLovelace)/1e6)+' tADA';
  byId('periods').textContent=fmt.format(plan.periodCount);
  byId('duration').textContent=fmt.format(plan.blocksPerPeriod);
@@ -57,7 +71,7 @@ async function refresh(){
  state='loading';
  render();
  try{
-  const res=await fetch('/v1/plans',{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
+  const res=await fetch('/v1/plans',{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
   if(!res.ok)throw Error();
   plan=checked(await res.json());
   state=plan?.status??'empty';
