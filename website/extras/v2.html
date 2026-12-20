@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>V2 Preprod · Stake to Perk</title>
+<link rel="stylesheet" href="/merchant.css">
+<link rel="stylesheet" href="/v2.css">
+<script type="module" src="/v2.mjs"></script>
+</head>
+<body>
+<header><nav aria-label="Stake to Perk">
+<a href="/"><i aria-hidden="true"></i>Stake to Perk <small>by Dyad</small></a>
+<div class="tools">
+<a href="/demo" data-text="creatorEntry"></a>
+<button type="button" id="wallet-toggle" aria-expanded="false" aria-controls="wallet-controls" data-text="wallet"></button>
+<button type="button" id="language" aria-label="English">EN</button>
+</div>
+</nav></header>
+<main>
+<div id="wallet-controls" hidden>
+<label for="provider" data-text="walletChoice"></label>
+<select id="provider"></select>
+<button type="button" id="connect" data-text="connect"></button>
+<button type="button" id="disconnect" hidden data-text="disconnect"></button>
+<a href="/demo-google" data-text="google"></a>
+</div>
+<p id="wallet-status" role="status" hidden></p>
+<div class="intro"><div><small>Cardano Preprod</small><h1 data-text="title"></h1></div></div>
+<div class="pair" aria-label="Wallet">
+<section><h2 data-text="member"></h2><p id="member-status" role="status"></p></section>
+<section><h2 data-text="creator"></h2><p id="creator-status" role="status"></p><p id="settings-status"></p></section>
+</div>
+<section class="directory">
+<div class="row"><h2 data-text="directory"></h2><span id="directory-status" role="status"></span></div>
+<article id="store" hidden>
+<h3>Dyad Studio</h3>
+<p id="plan-status"></p>
+<a class="action" href="/merchant" data-text="overview"></a>
+</article>
+<button type="button" id="retry" hidden data-text="retry"></button>
+</section>
+</main></body></html>

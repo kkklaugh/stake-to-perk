@@ -27,6 +27,12 @@ export async function plans(req,path){
  if(!list&&key!==id)return fail(404,'plan_not_found','Plan not published here.');
  try{
   const plan=await verified();
-  return Response.json(list?{network:'preprod',plans:[plan]}:plan,{headers:{'cache-control':'public, max-age=15','x-content-type-options':'nosniff'}});
+  const v2 = new URL(req.url).searchParams.get('view') === 'v2';
+  const lastOpening = plan.endBlockExclusive - plan.blocksPerPeriod;
+  const canJoin = plan.status === 'active' && plan.observedAtBlock < lastOpening;
+  const entry = v2 && canJoin ? {...plan,
+   subscriptionPath:'/demo#plan='+Buffer.from(JSON.stringify({network:'preprod',plan:manifest,planPolicyId:id})).toString('base64url')
+  } : plan;
+  return Response.json(list?{network:'preprod',plans:[entry]}:entry,{headers:{'cache-control':'public, max-age=15','x-content-type-options':'nosniff'}});
  }catch{return fail(503,'preprod_unavailable','Unable to verify the plan. Retry later.')}
 }

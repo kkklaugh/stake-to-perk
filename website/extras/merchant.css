@@ -1,0 +1,45 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f7f8f2;color:#153b30;font:16px/1.55 system-ui,sans-serif}
+header{border-bottom:1px solid #d6dfd6}
+main,nav{width:min(100% - 36px,980px);margin:auto}
+nav,.intro,.row,nav a{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{min-height:72px}
+a{color:inherit;text-underline-offset:4px}
+nav a{text-decoration:none;font-weight:650;gap:8px}
+i{width:25px;height:25px;border-radius:50%;background:linear-gradient(90deg,#d4edb7 50%,#82bba4 50%)}
+small,footer,.proof,dt{font-size:14px;font-weight:400}
+small,footer,p{color:#51675f}
+button{border-radius:32px;color:inherit;font:inherit;font-size:14px;padding:8px 16px;min-height:44px;background:transparent;border:1px solid #7d998e;cursor:pointer}
+button:hover{background:#deeddf}
+button[aria-disabled=true]{cursor:progress;opacity:.68}
+:focus-visible{outline:3px solid #238a79;outline-offset:4px}
+.plan :focus-visible{outline-color:#d4edb7}
+.intro{margin:clamp(26px,5vw,58px) 0 22px;align-items:flex-end}
+h1,h2,p,dd{margin:0}
+h1{font-size:clamp(29px,4vw,44px);line-height:1.25;letter-spacing:-.025em;margin-top:6px;font-weight:570}
+h2{font-size:18px;font-weight:600}
+section{padding:clamp(20px,3vw,34px);border-radius:24px;border:1px solid #d6dfd6;background:white}
+.plan{background:#143c30;color:white;border:none}
+strong{background:#285342;color:#def2c9;font-size:14px;font-weight:500;padding:5px 12px;border-radius:24px}
+#message{color:#d6e6dd;margin-top:10px}
+dl{display:grid;gap:10px;margin:24px 0}
+dl div{display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+dt,.proof{color:#c4dccf}
+dd,.value{font-weight:500;font-size:23px;font-variant-numeric:tabular-nums}
+.proof{border-top:1px solid #48705f;padding-top:16px}
+.proof a{color:#d4edb7}
+.pair{display:grid;gap:16px;margin:16px 0 22px}
+.value{margin:14px 0 5px;color:#234f42}
+footer{padding-bottom:36px}
+@media(min-width:680px){
+.pair{grid-template-columns:1fr 1fr}
+dl{grid-template-columns:repeat(3,1fr)}
+dl div{display:block}
+dd{font-size:32px}
+}
+@media(max-width:370px){nav small{display:none}}
+.history{margin-top:20px;padding-top:16px;border-top:1px solid #d6dfd6}
+.history h3{font-size:15px;font-weight:650;margin:0}
+.history .value{margin:6px 0}
+.history ul{margin:10px 0 0;padding-left:20px;font-size:14px}
+.history li+li{margin-top:6px}

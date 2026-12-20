@@ -8,7 +8,7 @@ function change(html,before,after) {
 export function updateHomeAssets(assets) {
   const mark = `<span class="home-unlock-mark" aria-hidden="true"><i></i><i></i></span>`;
   const homepageLink=`<a class="primary home-google" href="/demo-google" lang="en">Google Wallet Preprod<svg class="home-preprod-arrow" aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>`;
-  const unlockLink=`<a class="primary home-unlock" href="/member-gate">Try Membership Unlock${mark}</a>`;
+  const v2Link=`<a class="primary home-unlock" href="/v2">V2 Preprod${mark}</a>`;
   const html = assets['/index.html'];
   let homepage=Buffer.from(html.base64,'base64').toString();
   homepage=change(homepage,'<body>','<body class="home-roll">');
@@ -16,7 +16,7 @@ export function updateHomeAssets(assets) {
   homepage=change(homepage,'</header>\n<main','</header></div>\n<main');
   homepage=change(homepage,'</head>','<link rel="stylesheet" href="/home-scroll.css"><script type="module" src="/home-scroll.mjs"></script></head>');
   homepage=change(homepage,'<div class="actions"><a class="primary dyad-action" href="/demo"',
-    '<div class="actions"><div class="home-cta-pair">'+homepageLink+unlockLink+'</div><a class="secondary dyad-action home-extension" href="/demo"');
+    '<div class="actions"><div class="home-cta-pair">'+homepageLink+v2Link+'</div><a class="secondary dyad-action home-extension" href="/demo"');
   homepage=change(homepage,
     '<a class="secondary" href="/practice">Try without a wallet</a><a class="secondary" href="#watch">Watch the demo</a>',
     '<div class="home-quicklinks"><a href="/practice">Try without a wallet</a><a href="#watch">Watch the demo</a></div>');
@@ -34,7 +34,7 @@ export function updateHomeAssets(assets) {
   }
   assets['/index.html']={...assets['/index.html'],base64:Buffer.from(homepage).toString('base64')};
   const siteScript=Buffer.from(assets['/site.mjs'].base64,'base64').toString();
-  const localized=change(siteScript,'const translations={','const translations={\n  "Try Membership Unlock": "訂閱解鎖體驗",');
+  const localized=change(siteScript,'const translations={','const translations={\n  "V2 Preprod": "V2 Preprod 體驗",');
   assets['/site.mjs']={...assets['/site.mjs'],base64:Buffer.from(localized).toString('base64')};
   for(const [name,mime] of [['home-scroll.css','text/css'],['home-scroll.mjs','text/javascript']]){
     const bytes=readFileSync(new URL(name,import.meta.url));

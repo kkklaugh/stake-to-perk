@@ -5,10 +5,12 @@ import showcase from '../dist/server/showcase.mjs';
 import member from './wallet-beta-runtime.mjs';
 import {creatorOnDemo} from './creator-wrapper.mjs';
 import {plans} from './plans.mjs';
+import {memberPosition} from './member-position.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  
+ if(url.pathname==='/api/v2/member-position')return memberPosition(req);
  if(url.pathname==='/api/creator-projects')return portfolio(req);
  if(url.pathname==='/v1/plans'||url.pathname.startsWith('/v1/plans/'))return plans(req,url.pathname);
  if(url.pathname==='/api/stake-exchange'&&req.method==='GET')return volume(env.DB);

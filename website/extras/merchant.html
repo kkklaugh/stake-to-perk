@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>商家總覽 · Stake to Perk</title>
+<link rel="stylesheet" href="/merchant.css">
+<link rel="stylesheet" href="/v2.css">
+<script type="module" src="/merchant.mjs"></script>
+</head>
+<body>
+<header><nav><a href="/" aria-label="Stake to Perk"><i></i>Stake to Perk <small>by Dyad</small></a><div class="tools"><a href="/v2" data-k="directory"></a><button id="lang">EN</button></div></nav></header>
+<main>
+<div class="intro"><div><small>Dyad Studio · Cardano Preprod <span aria-hidden="true">/</span> <span data-k="mode"></span></small>
+<h1 data-k="title"></h1></div>
+<button id="refresh"><span aria-hidden="true">↻</span> <span data-k="refresh"></span></button></div>
+<section class="plan" aria-labelledby="plan">
+<div class="row"><h2 id="plan" data-k="plan"></h2><strong id="status" role="status"></strong></div>
+<p id="message"></p>
+<div id="facts" hidden>
+<dl>
+<div><dt data-k="min"></dt><dd id="min"></dd></div>
+<div><dt data-k="periods"></dt><dd id="periods"></dd></div>
+<div><dt data-k="duration"></dt><dd id="duration"></dd></div>
+</dl>
+<a id="subscribe" class="action" hidden data-k="subscribe"></a>
+<div class="row proof"><span id="height"></span><a id="tx" rel="noreferrer" target="_blank" data-k="proof"></a></div>
+</div>
+</section>
+<div class="pair">
+<section aria-labelledby="members"><h2 id="members" data-k="members"></h2><p class="value" data-k="unknown"></p><p data-k="memberInfo"></p>
+<div class="history">
+<h3 data-k="history"></h3>
+<p id="joinedPrincipal" class="value"></p>
+<p data-k="historyInfo"></p>
+<ul><li><a id="joinProof" target="_blank" rel="noreferrer"></a></li><li><a id="exitProof" target="_blank" rel="noreferrer"></a></li></ul>
+</div></section>
+<section aria-labelledby="income"><h2 id="income" data-k="income"></h2><p class="value" data-k="unknown"></p><p data-k="incomeInfo"></p></section>
+</div>
+<footer data-k="note"></footer>
+</main></body></html>
