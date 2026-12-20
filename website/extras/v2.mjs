@@ -1,6 +1,38 @@
 import {discoverWallets, WalletSession} from '/wallet.mjs';
 
 const copy = {
+  registerMerchant: ['註冊商家錢包', 'Register merchant wallet'],
+  registerHelp: ['同一支付憑證發布的方案歸在同一個商家。註冊需在錢包簽署一則訊息，僅供本機管理。','Plans published with the same payment credential belong to one merchant. Sign a wallet message to register for this device.'],
+  registerAction: ['驗證並註冊', 'Verify and register'],
+  registerOk: ['商家錢包已驗證', 'Merchant wallet verified'],
+  registerFailed: ['未能驗證簽名或 Preprod 質押狀態。','Could not verify the signature or Preprod stake status.'],
+  registerStakeFirst: ['此錢包尚未完成 Preprod 質押憑證註冊。','This wallet needs Preprod stake registration first.'],
+  stakeSetup: ['前往質押註冊', 'Set up stake registration'],
+  manage: ['建立或管理方案', 'Create or manage plans'],
+  recover: ['找回已建立的方案', 'Recover a published plan'],
+  recoverHelp: ['公開目錄目前只列出 Dyad 示範方案。已發布的方案可以用邀請連結查證。保存限這台裝置，所有訪客共用的上架功能尚未開放。','The public directory lists the Dyad demo. Verify a published plan with its invitation. Saved plans stay on this device. Shared listings are unavailable.'],
+  inviteLabel: ['方案邀請連結', 'Plan invitation'],
+  inspect: ['核對鏈上方案', 'Verify on Preprod'],
+  lastPlan: ['使用此裝置的上次方案', 'Use last plan on this device'],
+  lastMissing: ['此裝置沒有可核對的方案，請貼上邀請連結。','No saved plan to verify on this device. Paste its invitation link.'],
+  invalidInvite: ['請提供含完整方案的 Preprod 邀請連結。','Provide a complete Preprod plan invitation.'],
+  planUnknown: ['暫時無法核對發布或鏈上狀態。請確認已收到發布交易，再試一次。','Publication or chain status could not be verified. Check the publication receipt and retry.'],
+  published: ['發布已確認', 'Publication confirmed'],
+  listed: ['已列在公開目錄', 'Listed publicly'],
+  private: ['未上架，持邀請可查看', 'Unlisted · invitation access'],
+  listingUnknown: ['公開清單暫無法查證', 'Public listing unavailable'],
+  upcoming: ['尚未生效', 'Upcoming'],
+  active: ['開放訂閱', 'Open for subscription'],
+  ended: ['已結束', 'Ended'],
+  closed: ['已停止接受新訂閱', 'Closed to new subscriptions'],
+  paused: ['已暫停', 'Paused'],
+  publication: ['查看發布交易', 'View publication transaction'],
+  join: ['前往訂閱', 'Continue to subscription'],
+  savePlan: ['歸戶並保存到此裝置', 'Save to this merchant on this device'],
+  savedPlan: ['已保存到此裝置', 'Saved on this device'],
+  saveFailed: ['此裝置無法保存方案。','This device could not save the plan.'],
+  devicePlans: ['此裝置保存的商家方案', 'Merchant plans saved on this device'],
+  ownerMismatch: ['此方案以另一支付憑證發布，請用原創作者錢包註冊。','A different payment credential published this plan. Register the original creator wallet.'],
   title: ['V2 商家目錄', 'V2 creator directory'],
   directory: ['商家與創作者', 'Merchants and creators'],
   overview: ['查看商家總覽', 'View merchant overview'],
@@ -46,6 +78,12 @@ let creatorState = 'noWallet';
 let settingsState;
 let directoryState = 'checking';
 let listing;
+let merchantOwner;
+let registration = 'noWallet';
+let review;
+let reviewState;
+let registrationRequest = 0;
+let reviewRequest = 0;
 try {
   const saved = localStorage.getItem('dyad-language');
   if (saved === 'zh' || saved === 'en') language = Number(saved === 'en');
@@ -69,6 +107,7 @@ function render() {
   id('directory-status').textContent = listing ? '' : t(directoryState);
   id('store').hidden = !listing;
   id('retry').hidden = directoryState !== 'unknown';
+  renderSetup();
   if (listing) id('plan-status').textContent = t({
     ended:'plansClosed', upcoming:'plansSoon', active:'plansOpen'
   }[listing.status]);
@@ -103,6 +142,13 @@ async function loadDirectory() {
 function clearWallet(state) {
   ++generation;
   session.disconnect();
+  merchantOwner = null;
+  registration = 'noWallet';
+  review = null;
+  reviewState = null;
+  registrationRequest++;
+  reviewRequest++;
+  renderSaved();
   walletState = state;
   memberState = creatorState = 'noWallet';
   settingsState = null;
@@ -197,5 +243,155 @@ const checkAccount = () => { if (!document.hidden && session.current) void still
 window.addEventListener('focus', checkAccount);
 document.addEventListener('visibilitychange', checkAccount);
 setInterval(checkAccount, 6000);
+function renderSetup() {
+  id('register-merchant').disabled = !session.current || registration === 'checking';
+  id('registration-result').textContent = merchantOwner
+    ? t('registerOk')+' · '+merchantOwner.slice(0,12)+'…'
+    : registration === 'noWallet' && session.current ? '' : t(registration);
+  id('stake-setup').hidden = registration !== 'registerStakeFirst' && creatorState !== 'unregistered';
+  id('manage-merchant').hidden = !merchantOwner;
+  id('inspect').disabled = reviewState === 'checking';
+  id('review-result').textContent = reviewState ? t(reviewState) : '';
+  id('imported-plan').hidden = !review;
+  if (!review) {
+    id('continue-invite').removeAttribute('href');
+    return;
+  }
+  const publicStatus = listing?.id === review.policy ? 'listed' : directoryState === 'unknown' ? 'listingUnknown' : 'private';
+  const minimum = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6}).format(Number(review.minimum)/1e6);
+  id('plan-facts').textContent = [t('published'),t(review.status),t(publicStatus),minimum+' tADA','#'+review.publicationBlock].join(' · ');
+  id('view-publication').href = 'https://preprod.cardanoscan.io/transaction/'+review.publicationTxHash;
+  const link = id('continue-invite');
+  link.hidden = review.status !== 'active';
+  if (link.hidden) link.removeAttribute('href');
+  else link.href = review.path;
+  id('save-plan').hidden = !merchantOwner || merchantOwner !== review.merchantId;
+}
+async function registerMerchant() {
+  const token = generation;
+  const request = ++registrationRequest;
+  registration = 'checking';
+  render();
+  try {
+    const wallet = await session.snapshot({identityOnly:true});
+    const active = session.current;
+    let address = wallet.changeAddress;
+    const wanted = review?.merchantId;
+    if (wanted && wanted !== address.slice(2,58)) {
+      const used = await active.api.getUsedAddresses();
+      address = used.find(candidate => /^00[a-f0-9]{112}$/.test(candidate) && candidate.slice(2,58) === wanted);
+      if (!address) {
+        if (token === generation && request === registrationRequest) {
+          registration = 'ownerMismatch';
+          render();
+        }
+        return;
+      }
+    }
+    if (!await stillConnected(token) || request !== registrationRequest) return;
+    const issuedAt = Date.now();
+    const nonce = [...crypto.getRandomValues(new Uint8Array(32))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+    const message = ['Dyad Preprod merchant setup (local, no transaction)',location.origin,address,issuedAt,nonce].join('\n');
+    const bytes = [...new TextEncoder().encode(message)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+    const signature = await active.api.signData(address,bytes);
+    if (!await stillConnected(token) || request !== registrationRequest) return;
+    const response = await fetch('/api/v2/merchant/register',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address,nonce,issuedAt,signature}),
+      cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(12000)
+    });
+    const result = await response.json();
+    if (!await stillConnected(token) || request !== registrationRequest) return;
+    if (response.ok && result.network === 'preprod' && result.merchantId === address.slice(2,58)) {
+      merchantOwner = result.merchantId;
+      registration = 'registerOk';
+      renderSaved();
+    } else {
+      registration = result.code === 'stake-registration' ? 'registerStakeFirst' : 'registerFailed';
+    }
+  } catch {
+    if (token === generation && request === registrationRequest) registration = 'registerFailed';
+  }
+  render();
+}
+function safeInvite(input) {
+  const url = new URL(input);
+  const match = /^#plan=([A-Za-z0-9_-]{1,5000})$/.exec(url.hash);
+  if (url.protocol !== 'https:' || url.username || url.password ||
+      !['/demo','/demo.html','/demo-google'].includes(url.pathname) || !match) throw Error();
+  const document = JSON.parse(atob(match[1].replaceAll('-','+').replaceAll('_','/')));
+  if (document.network !== 'preprod' || !document.plan) throw Error();
+  return document;
+}
+async function inspectPlan(input) {
+  const request = ++reviewRequest;
+  review = null;
+  reviewState = 'checking';
+  render();
+  try {
+    const result = await read('/api/v2/merchant/plan',input);
+    if (request !== reviewRequest) return;
+    if (result.network !== 'preprod' || !/^[a-f0-9]{56}$/.test(result.merchantId) ||
+        !/^[a-f0-9]{56}$/.test(result.policy) || !/^[a-f0-9]{64}$/.test(result.publicationTxHash) ||
+        !['active','upcoming','paused','closed','ended'].includes(result.status)) throw Error();
+    const document = {network:'preprod',plan:input.plan,planPolicyId:result.policy};
+    const encoded = btoa(JSON.stringify(document)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    if (encoded.length > 5000) throw Error();
+    review = {...result, path:'/demo#plan='+encoded};
+    reviewState = merchantOwner && merchantOwner !== result.merchantId ? 'ownerMismatch' : null;
+  } catch {
+    if (request === reviewRequest) reviewState = 'planUnknown';
+  }
+  render();
+}
+const bookKey = () => 'dyad-v2:merchant-plans:'+merchantOwner;
+function savedPlans() {
+  if (!merchantOwner) return [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(bookKey()) ?? '[]');
+    return Array.isArray(saved) ? saved.filter(item => typeof item.path === 'string' && /^[a-f0-9]{56}$/.test(item.policy)).slice(0,12) : [];
+  } catch { return []; }
+}
+function renderSaved() {
+  const saved = savedPlans();
+  id('device-plan-control').hidden = !saved.length;
+  id('device-plans').replaceChildren(...saved.map(item=>new Option(item.policy.slice(0,12)+'…',item.path)));
+}
+function loadInvitation(value) {
+  try { void inspectPlan(safeInvite(value)); }
+  catch { ++reviewRequest; review = null; reviewState = 'invalidInvite'; render(); }
+}
+id('creator-entry').onclick = () => { id('creator-settings').open = true; };
+if (location.hash === '#creator-settings') id('creator-settings').open = true;
+id('register-merchant').onclick = registerMerchant;
+id('invite-check').onsubmit = event => {
+  event.preventDefault();
+  loadInvitation(id('invite').value.trim());
+};
+id('last-plan').onclick = () => {
+  let input;
+  try {
+    const address = session.current?.address;
+    const plan = address && JSON.parse(localStorage.getItem('dyad-demo:plan:'+address) ?? 'null');
+    input = plan ? {network:'preprod',plan} : JSON.parse(localStorage.getItem('dyad-last-plan') ?? 'null');
+  } catch {}
+  if (input?.network === 'preprod' && input.plan) return void inspectPlan(input);
+  ++reviewRequest;
+  review = null;
+  reviewState = 'lastMissing';
+  render();
+};
+id('recheck').onclick = () => loadInvitation(location.origin+id('device-plans').value);
+id('save-plan').onclick = () => {
+  if (!review || merchantOwner !== review.merchantId) return;
+  try {
+    localStorage.setItem(bookKey(),JSON.stringify([
+      {policy:review.policy,path:review.path},...savedPlans().filter(p=>p.policy!==review.policy)
+    ].slice(0,12)));
+    reviewState = 'savedPlan';
+    renderSaved();
+  } catch { reviewState = 'saveFailed'; }
+  render();
+};
+
 render();
 void loadDirectory();

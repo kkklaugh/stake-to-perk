@@ -6,10 +6,13 @@ import member from './wallet-beta-runtime.mjs';
 import {creatorOnDemo} from './creator-wrapper.mjs';
 import {plans} from './plans.mjs';
 import {memberPosition} from './member-position.mjs';
+import {merchantSetup} from './merchant-setup.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  
+ const setup=/^\/api\/v2\/merchant\/(register|plan)$/.exec(url.pathname);
+ if (setup && process.env.VERCEL_ENV === 'preview') return merchantSetup(req,setup[1]);
  if(url.pathname==='/api/v2/member-position')return memberPosition(req);
  if(url.pathname==='/api/creator-projects')return portfolio(req);
  if(url.pathname==='/v1/plans'||url.pathname.startsWith('/v1/plans/'))return plans(req,url.pathname);

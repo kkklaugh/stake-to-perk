@@ -34,7 +34,7 @@ node --input-type=commonjs -e 'const {plan,planPolicyId}=require("../deployments
  NODE_PATH="$root/google-src/node_modules" "$es" scripts/merge-witness.mjs --bundle --platform=browser --target=es2022 --format=esm --inject:./scripts/browser-globals.mjs --minify --outfile=dist/client/parity/merge-witness.mjs
  sha256sum -c "$root/recovery/modules.sha256"
  node scripts/build.mjs
- "$es" scripts/live-entry.mjs --bundle --platform=node --format=esm --target=es2022 --banner:js='import {createRequire as dyadBootstrapRequire} from "node:module";const require=dyadBootstrapRequire(import.meta.url);' --outfile="$root/dist/index.js"
+ NODE_PATH="$root/google-src/node_modules:$root/../off-chain/node_modules" "$es" scripts/live-entry.mjs --bundle --platform=node --format=esm --target=es2022 --banner:js='import {createRequire as dyadBootstrapRequire} from "node:module";const require=dyadBootstrapRequire(import.meta.url);' --outfile="$root/dist/index.js"
 )
 cp extras/v2.* extras/merchant.* extras/access-demo.* member-gate-package/member-gate.* public/
 node google-src/src/build.mjs .

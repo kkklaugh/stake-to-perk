@@ -13,7 +13,7 @@
 <header><nav aria-label="Stake to Perk">
 <a href="/"><i aria-hidden="true"></i>Stake to Perk <small>by Dyad</small></a>
 <div class="tools">
-<a href="/demo" data-text="creatorEntry"></a>
+<a href="#creator-settings" id="creator-entry" data-text="creatorEntry"></a>
 <button type="button" id="wallet-toggle" aria-expanded="false" aria-controls="wallet-controls" data-text="wallet"></button>
 <button type="button" id="language" aria-label="English">EN</button>
 </div>
@@ -41,4 +41,39 @@
 </article>
 <button type="button" id="retry" hidden data-text="retry"></button>
 </section>
+<details id="creator-settings" class="setup">
+<summary data-text="creatorEntry"></summary>
+<section>
+<h2 data-text="registerMerchant"></h2>
+<p data-text="registerHelp"></p>
+<button type="button" id="register-merchant" data-text="registerAction"></button>
+<p id="registration-result" role="status"></p>
+<a class="action" href="/demo" id="stake-setup" hidden data-text="stakeSetup"></a>
+<a class="action" href="/demo" id="manage-merchant" hidden data-text="manage"></a>
+</section>
+<section>
+<h2 data-text="recover"></h2>
+<p data-text="recoverHelp"></p>
+<form id="invite-check">
+<label for="invite" data-text="inviteLabel"></label>
+<input id="invite" type="url" autocomplete="off" maxlength="5300">
+<div class="tools">
+<button type="submit" id="inspect" data-text="inspect"></button>
+<button type="button" id="last-plan" data-text="lastPlan"></button>
+</div>
+</form>
+<div id="device-plan-control" hidden>
+<label for="device-plans" data-text="devicePlans"></label>
+<select id="device-plans"></select>
+<button type="button" id="recheck" data-text="inspect"></button>
+</div>
+<p id="review-result" role="status"></p>
+<div id="imported-plan" hidden>
+<p id="plan-facts"></p>
+<a href="#" id="view-publication" target="_blank" rel="noreferrer" data-text="publication"></a>
+<a class="action" id="continue-invite" hidden data-text="join"></a>
+<button type="button" id="save-plan" hidden data-text="savePlan"></button>
+</div>
+</section>
+</details>
 </main></body></html>
