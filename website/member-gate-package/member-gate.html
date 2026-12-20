@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Preprod 會員門禁 · Dyad</title>
+  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/member-gate.css">
+  <script type="module" src="/member-gate.mjs"></script>
+</head>
+<body>
+  <header class="nav wrap gate-nav">
+    <a class="brand" href="/">Stake to Perk<span>by Dyad</span></a>
+    <div class="gate-nav-actions"><a class="navlink" href="/#creator-api" data-t="home">返回首頁</a><button id="language" type="button" aria-label="Switch to English">EN</button></div>
+  </header>
+  <main class="gate-wrap wrap">
+    <header class="gate-intro">
+      <span class="gate-network">Cardano Preprod</span>
+      <h1 data-t="title">訂閱並解鎖會員內容</h1>
+    </header>
+    <ol class="gate-steps" id="progress" aria-label="體驗進度">
+      <li id="step-plan" aria-current="step"><b>1</b><span data-t="plan">方案</span></li>
+      <li id="step-wallet"><b>2</b><span data-t="wallet">錢包</span></li>
+      <li id="step-subscribe"><b>3</b><span data-t="subscribe">訂閱</span></li>
+      <li id="step-wait"><b>4</b><span data-t="chain">收錄</span></li>
+      <li id="step-access"><b>5</b><span data-t="access">解鎖</span></li>
+    </ol>
+    <div class="gate-work">
+      <section class="gate-card" data-pane="plan" aria-labelledby="plan-heading">
+        <h2 id="plan-heading" tabindex="-1" data-t="checkPlan">核對方案</h2>
+        <p data-t="planHelp">用創作者的邀請連結核對方案與最低訂閱額。</p>
+        <form id="invite-form">
+          <label for="invite" data-t="invite">創作者邀請連結</label>
+          <input type="url" id="invite" maxlength="5200" placeholder="https://…/demo#plan=…" required>
+          <button class="primary" type="submit" id="inspect" data-t="checkPlan">核對方案</button>
+        </form>
+        <p id="plan-status" class="gate-status" role="status"></p>
+        <p id="gate-unavailable" hidden data-t="unavailableGate">目前可核對方案，會員門禁暫時無法使用。</p>
+        <a class="secondary" id="native-plan" hidden data-t="nativePlan">開啟原版 Preprod 訂閱</a>
+      </section>
+      <section class="gate-card" id="wallet-area" data-pane="wallet" hidden aria-labelledby="wallet-heading">
+        <h2 id="wallet-heading" tabindex="-1" data-t="connect">連接會員錢包</h2>
+        <p id="wallet-plan" class="gate-plan"></p>
+        <p data-t="walletHelp">用自己的 Cardano Preprod 錢包。已有本機訂閱回執的錢包可接著驗證。</p>
+        <div class="gate-actions"><select id="wallet" aria-label="選擇錢包"></select><button type="button" class="primary" id="connect" data-t="connect">連接會員錢包</button></div>
+        <p id="wallet-status" class="gate-status" role="status"></p>
+      </section>
+      <section class="gate-card" data-pane="amount" hidden aria-labelledby="amount-heading">
+        <h2 id="amount-heading" tabindex="-1" data-t="amountTitle">設定訂閱金額</h2>
+        <p id="amount-plan" class="gate-plan"></p>
+        <p data-t="amountHelp">訂閱將金額移到雙憑證地址，你的錢包保留本金的付款權。</p>
+        <form id="amount-form">
+          <label for="amount" data-t="amountLabel">訂閱金額（tADA）</label>
+          <input type="text" inputmode="decimal" id="amount" maxlength="14" required>
+          <button type="submit" class="primary" id="prepare" data-t="preview">預覽交易</button>
+        </form>
+        <p id="member-status" class="gate-status" role="status"></p>
+      </section>
+      <section class="gate-card" id="review" data-pane="review" hidden aria-labelledby="review-heading">
+        <h2 id="review-heading" tabindex="-1" data-t="reviewTitle">核對並簽署交易</h2>
+        <p id="fee" class="gate-inset"></p>
+        <p data-t="reviewHelp">這筆會送上 Preprod。請在錢包內核對金額與手續費。</p>
+        <button type="button" class="primary" id="sign-join" data-t="send">簽署並送出訂閱</button>
+        <p id="sign-status" class="gate-status" role="status"></p>
+      </section>
+      <section class="gate-card" data-pane="wait" hidden aria-labelledby="wait-heading">
+        <h2 id="wait-heading" tabindex="-1" data-t="waitTitle">等待 Preprod 收錄</h2>
+        <p data-t="waitHelp">收錄後才會進到訊息簽署。請保留這筆回執。</p>
+        <p id="submit-status" class="gate-status" role="status"></p>
+        <p id="wait-status" class="gate-status" role="status"></p>
+        <div class="gate-actions">
+          <button type="button" class="primary" id="check" data-t="checkChain">查詢鏈上狀態</button>
+          <a class="gate-receipt" id="wait-receipt" target="_blank" rel="noopener noreferrer" data-t="receipt">查看交易回執</a>
+        </div>
+        <button type="button" class="secondary" id="check-qualification" hidden data-t="checkQualification">改用訊息檢查資格或到期狀態</button>
+      </section>
+      <section class="gate-card" id="result" data-pane="access" hidden data-state="locked" aria-labelledby="content-title">
+        <p id="gate-state" class="gate-state">尚未解鎖</p>
+        <h2 id="content-title" tabindex="-1" data-t="lockedTitle">會員內容已鎖定</h2>
+        <p id="qualification" class="gate-status" role="status"></p>
+        <button class="primary" type="button" id="verify" data-t="verify">簽署訊息，驗證資格</button>
+        <button class="secondary" type="button" id="restart" hidden data-t="restart">開始新的訂閱</button>
+        <article id="unlocked" hidden><h3 id="note-title"></h3><p id="note-body"></p></article>
+        <div id="exit-panel" class="gate-exit">
+          <a class="secondary" id="manage" data-t="manage">管理或退出訂閱</a>
+          <p data-t="exitHelp">退出需在錢包確認交易。鏈上收錄後，回來核對資格，會員內容會鎖回。</p>
+        </div>
+      </section>
+      <div class="gate-footer"><button type="button" id="back" class="gate-back" hidden data-t="back">上一步</button></div>
+    </div>
+    <p class="gate-note" data-t="note">僅使用 Preprod 測試幣。訂閱或退出有測試網手續費，會員資格的訊息驗證免費。</p>
+    <a class="gate-practice" href="/access-demo" data-t="practice">開啟免錢包模擬</a>
+  </main>
+</body>
+</html>

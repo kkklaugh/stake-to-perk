@@ -1,0 +1,6 @@
+.google-mode { margin-block:1rem; padding:1rem clamp(1rem,3vw,1.5rem); border:1px solid #cedbd4; border-radius:18px; background:#eaf2ed; color:#143a2f; }
+.google-mode h2 { margin:0 0 .3rem; font-size:1.1rem; }
+.google-mode p { margin:.3rem 0 .65rem; line-height:1.5; }
+.google-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem 1rem; }
+.google-actions a { color:inherit; text-underline-offset:.22em; }
+.google-mode [hidden] { display:none; }

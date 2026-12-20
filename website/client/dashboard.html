@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On-chain overview · Stake to Perk</title>
+<meta name="description" content="Read-only Cardano Preprod dashboard for the Stake to Perk demo.">
+<link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/dashboard.css">
+<script type="module" src="/site.mjs"></script><script type="module" src="/touch.mjs"></script>
+</head>
+<body class="dashboard">
+<header class="dash-nav"><div class="wrap dash-nav-inner">
+<a class="brand" href="/">Stake to Perk<span>by Dyad</span></a>
+<nav aria-label="Main navigation"><a href="/">Home</a><a href="/dashboard" aria-current="page">Overview</a><a href="/demo.html">Demo</a><a href="/preprod-layout">Preprod workspace</a></nav>
+</div></header>
+<main class="wrap dash-main">
+<section aria-labelledby="dash-title">
+<div class="dash-heading"><div><span class="tag"><i aria-hidden="true"></i> Cardano Preprod</span>
+<h1 id="dash-title">On-chain overview</h1><p>Watch the ADA tied to staking-rights exchange in the Dyad test run.</p></div>
+<a class="primary dyad-action" href="/demo.html">Try the demo <span class="dyad-glyph" aria-hidden="true"></span></a></div>
+<div class="dash-grid">
+<section class="metric dash-metric" aria-labelledby="dash-balance">
+<div class="metric-top"><span class="tag tag-dark"><i aria-hidden="true"></i> Tracked demo balances</span><button id="refresh" class="refresh" type="button">Refresh</button></div>
+<h2 id="dash-balance">ADA currently in exchange</h2>
+<p class="number"><span id="balance">—</span> <small>tADA</small></p>
+<p id="state" class="as-of" aria-live="polite">Checking Cardano Preprod…</p>
+<p class="scope">Balance across two tracked dual-credential demo addresses. Test ADA only; not protocol-wide usage or staking rewards.</p>
+</section>
+<aside class="dash-card rights-summary" aria-labelledby="dash-rights">
+<h2 id="dash-rights">One address. Two rights.</h2>
+<div class="rights-pair">
+<div><span>Member</span><strong>Controls spending</strong><p>Keeps control of the ADA principal.</p></div>
+<div><span>Creator</span><strong>Controls the stake</strong><p>Controls delegation and any associated rewards.</p></div>
+</div></aside>
+</div>
+</section>
+<section class="dash-card dash-receipts" aria-labelledby="dash-activity">
+<div class="sectiontitle"><div><h2 id="dash-activity">Recorded transactions</h2><p>One completed Preprod test run.</p></div><span class="tag">Testnet receipts</span></div>
+<ul class="transactions">
+<li><a href="https://preprod.cardanoscan.io/transaction/a46c67a15f44e70ec1b0cc6a4de6125c48333d87459bbe45c7032f29600eb08f" aria-label="Join transaction on Cardanoscan"><span>Join</span><code>a46c67a1…0eb08f</code></a></li>
+<li><a href="https://preprod.cardanoscan.io/transaction/09f408912f936287c3659edede083430e9688f9e64d9791b83e6f043601e769f" aria-label="Grant transaction on Cardanoscan"><span>Grant</span><code>09f40891…1e769f</code></a></li>
+<li><a href="https://preprod.cardanoscan.io/transaction/270d026f191db26bd06f8b2288cb277f17007df59d0c72f1da0e6883d1c08525" aria-label="Redeem transaction on Cardanoscan"><span>Redeem</span><code>270d026f…c08525</code></a></li>
+<li><a href="https://preprod.cardanoscan.io/transaction/44de0a3d038066e3886e3fc95010bfecfb046cb67042b8b73dd656b7e43704b8" aria-label="Exit transaction on Cardanoscan"><span>Exit</span><code>44de0a3d…3704b8</code></a></li>
+</ul>
+</section>
+</main><footer class="wrap footer"><span>Stake to Perk · uniSerVity</span><a href="https://github.com/kkklaugh/stake-to-perk">View source on GitHub</a></footer>
+</body></html>

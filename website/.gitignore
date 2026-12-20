@@ -1,0 +1,7 @@
+.work/
+dist/
+public/
+server/
+node_modules/
+.env*
+__pycache__/
