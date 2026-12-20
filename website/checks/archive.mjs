@@ -29,7 +29,7 @@ for(const [path,hash] of Object.entries(expected)){
 }
 for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
  assert.equal((await get('/api/'+p)).status,503,p);
-process.env.DYAD_GOOGLE_PROJECT_ID='offline-test-id';
+process.env.DYAD_GOOGLE_PREVIEW_PROJECT_ID='offline-test-id';
 assert.equal((await (await get('/api/google-wallet/config')).json()).network,'preprod');
 assert.equal(calls,0);
 console.log('9 response bodies matched. Unconfigured services unavailable. No network calls.');

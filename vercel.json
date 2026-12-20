@@ -1,8 +1,50 @@
 {
-  "git": {
-    "deploymentEnabled": {
-      "archive/public-site-20261217": false
+  "framework": null,
+  "buildCommand": "bash website/preview-build.sh",
+  "outputDirectory": "website/public",
+  "routes": [
+    {
+      "src": "/member-gate/?",
+      "dest": "/member-gate.html",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      }
+    },
+    {
+      "src": "/demo(?:-google)?(?:\\.html)?/?",
+      "headers": {
+        "cross-origin-opener-policy": "same-origin-allow-popups",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://preprod.koios.rest; style-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      },
+      "dest": "/demo-google.html"
+    },
+    {
+      "src": "/access-demo/?",
+      "dest": "/access-demo.html"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/api/dyad?__dyad_path=/$1"
+    }
+  ],
+  "functions": {
+    "api/dyad.mjs": {
+      "maxDuration": 60
     }
   },
-  "ignoreCommand": "case \"$(git log -1 --format=%s 2>/dev/null)\" in 'Sync public STP source without release [skip ci] [skip vercel]'|'') exit 0 ;; *) exit 1 ;; esac"
+  "git": {
+    "deploymentEnabled": {
+      "archive/public-site-20261217": false,
+      "preview/stp-git-8fce272-4d91": true
+    }
+  },
+  "ignoreCommand": "if [ \"$VERCEL_ENV\" = preview ] && [ \"$VERCEL_GIT_COMMIT_REF\" = \"preview/stp-git-8fce272-4d91\" ]; then exit 1; else exit 0; fi",
+  "installCommand": "echo Locked dependencies installed by preview-build.sh"
 }

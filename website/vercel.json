@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "bash bootstrap.sh",
+  "buildCommand": "bash preview-build.sh",
   "outputDirectory": "public",
   "routes": [
     {
@@ -9,7 +9,7 @@
       "headers": {
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       }
     },
     {
@@ -41,8 +41,10 @@
   },
   "git": {
     "deploymentEnabled": {
-      "archive/public-site-20261217": false
+      "archive/public-site-20261217": false,
+      "preview/stp-git-8fce272-4d91": true
     }
   },
-  "ignoreCommand": "case \"$(git log -1 --format=%s 2>/dev/null)\" in 'Sync public STP source without release [skip ci] [skip vercel]'|'') exit 0 ;; *) exit 1 ;; esac"
+  "ignoreCommand": "if [ \"$VERCEL_ENV\" = preview ] && [ \"$VERCEL_GIT_COMMIT_REF\" = \"preview/stp-git-8fce272-4d91\" ]; then exit 1; else exit 0; fi",
+  "installCommand": "echo Locked dependencies installed by preview-build.sh"
 }
