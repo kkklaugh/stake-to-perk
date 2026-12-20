@@ -1,0 +1,1 @@
+{"name":"dyad-gate","private":true,"type":"module","dependencies":{"@vercel/blob":"2.9.0","@vercel/oidc":"6.0.1"}}

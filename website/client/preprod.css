@@ -1,0 +1,24 @@
+.proof-panels{grid-template-columns:repeat(2,minmax(0,1fr))}
+.proof-panels h2{margin:12px 0 7px}
+.proof-panels button{border:0;margin-top:17px;cursor:pointer}
+.proof-panels button:disabled{opacity:.7;cursor:wait}
+.proof-panels [role=status]{margin-top:10px;font-size:.875rem;min-height:1.3em}
+.release-note{color:var(--muted);font-size:.9rem;margin:15px 0 0}
+.confirm-actions button{border:0;cursor:pointer}
+@media(max-width:640px){.proof-panels{grid-template-columns:minmax(0,1fr)}}
+.confirm-modal{border:1px solid var(--line);border-radius:30px;background:#fcfdf9;color:var(--ink);inline-size:min(420px,calc(100vw - 32px));padding:28px;text-align:center;box-shadow:0 20px 76px #112a2240}
+.confirm-modal[open]{animation:confirm-in 230ms cubic-bezier(.15,.75,.28,1) both}
+.confirm-modal::backdrop{background:#14282085}
+.confirm-modal h2{font-size:1.55rem;margin-top:14px}
+.confirm-modal p{margin:9px auto 16px;max-width:31ch}
+.confirm-actions{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap}
+.confirm-actions a{color:var(--action);text-underline-offset:3px;font-weight:650}
+.success-mark{position:relative;width:70px;height:70px;margin-inline:auto;display:grid;place-items:center}
+.success-mark span{width:35px;height:70px;position:absolute;top:0;background:#d4edb7;left:0;border-radius:99px 0 0 99px;animation:merge-left 420ms cubic-bezier(.19,.73,.27,1) both}
+.success-mark span+span{left:auto;right:0;background:#b5d9c6;border-radius:0 99px 99px 0;animation:merge-right 420ms cubic-bezier(.19,.73,.27,1) both}
+.success-mark svg{width:39px;z-index:1;fill:none;stroke:#153d2f;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;animation:draw-check 350ms 180ms ease-out both}
+@keyframes merge-left{from{opacity:.3;transform:translateX(-13px)}to{opacity:1;transform:none}}
+@keyframes merge-right{from{opacity:.3;transform:translateX(13px)}to{opacity:1;transform:none}}
+@keyframes draw-check{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}
+@keyframes confirm-in{from{opacity:0;transform:translateY(7px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.confirm-modal[open],.success-mark span,.success-mark svg{animation:none}}

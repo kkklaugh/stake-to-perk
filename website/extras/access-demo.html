@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Membership access demo · Dyad</title><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/access-demo.css"><script type="module" src="/access-demo.mjs"></script></head>
+<body><header class="nav wrap"><a class="brand" href="/#creator-api">Stake to Perk<span>by Dyad</span></a><button id="locale" class="secondary" type="button" lang="zh-Hant">中文</button></header>
+<main class="gate-wrap wrap">
+<header class="gate-intro"><span class="tag" data-zh="互動示範・不上鏈">Interactive demo · No on-chain activity</span>
+<h1 data-zh="訂閱後，網站怎麼開門？">How does a membership unlock?</h1>
+<p data-zh="創作者的內容留在自己的網站。Dyad 只負責核對會員資格，由創作者網站決定是否放行。">Content stays on the creator’s site. Dyad checks membership; the creator’s site decides whether to open the door.</p></header>
+<section class="gate-card" aria-labelledby="sample">
+<div class="gate-card-heading"><div><span class="tag" data-zh="虛構創作者網站">Example creator site</span><h2 id="sample" data-zh="工作室手記">Studio Notes</h2><p data-zh="會員限定的作品幕後手記。">A members-only look at how a project was made.</p></div><div class="gate-symbol" aria-hidden="true"><i></i><i></i></div></div>
+<div class="gate-result" role="status" aria-live="polite" aria-atomic="true">
+<div data-gate-state="locked"><h3 data-zh="未訂閱・內容鎖定">Not subscribed · Locked</h3><p data-zh="創作者網站沒有收到有效的會員資格，暫不開放內容。">The creator’s site has no valid membership confirmation, so the content stays closed.</p></div>
+<div data-gate-state="open" hidden><h3 data-zh="資格通過・內容已解鎖">Membership verified · Unlocked</h3><p data-zh="示範內容：我先做紙上草圖，再用小型原型驗證構想。">Sample member note: I started with pencil sketches, then tested the idea with a small prototype.</p></div>
+<div data-gate-state="revoked" hidden><h3 data-zh="已退訂・內容重新鎖定">Subscription ended · Locked again</h3><p data-zh="重新查核後已無有效資格，創作者網站停止提供存取。">On recheck, the membership is no longer active, so the creator’s site ends access.</p></div>
+</div>
+<div class="gate-actions"><button id="change-status" class="primary" type="button"><span id="join-label" data-zh="模擬訂閱並驗證">Simulate subscription and verify</span><span id="exit-label" data-zh="模擬退訂" hidden>Simulate unsubscribing</span></button></div>
+</section>
+<p class="gate-note" data-zh="本頁只模擬資格變化，不連接錢包、不送出交易，也不提供真實的會員授權。">This demo simulates membership changes. It doesn’t connect a wallet, submit a transaction, or grant real access.</p>
+<a class="secondary" href="/#creator-api" data-zh="返回創作者指南">Back to the creator guide</a>
+</main></body></html>

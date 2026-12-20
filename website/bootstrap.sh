@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+root="$PWD"
+if [[ "${1:-}" != --assemble ]]; then
+ aiken="$(command -v "${AIKEN:-aiken}")"
+ "$aiken" --version | grep -F 'v1.1.24'
+ mkdir -p .work/off-chain/{scripts,src} .work/blueprint
+ cp -R ../on-chain .work/
+ for d in ../off-chain google-src gate; do
+  npm ci --prefix "$d" --ignore-scripts --no-audit --no-fund --prefer-offline
+ done
+ (cd .work/on-chain && "$aiken" build && cp plutus.json ../blueprint/)
+fi
+cp ../off-chain/package*.json .work/off-chain/
+ln -sfn "$root/../off-chain/node_modules" .work/off-chain/node_modules
+cp ../off-chain/scripts/bundle-blueprint.mjs .work/off-chain/scripts/
+cp ../off-chain/src/{subscription,contract,settings}.ts .work/off-chain/src/
+cp -R recovery/{creator-https,src,worker-beta} .work/off-chain/
+es="$root/google-src/node_modules/.bin/esbuild"
+mkdir -p public/google server dist .work/off-chain/dist/client
+cp -R client/. .work/off-chain/dist/client/
+cp core/scripts/* .work/off-chain/scripts/
+node --input-type=commonjs -e 'const {plan,planPolicyId}=require("../deployments/preprod-subscription.json"); console.log("export const plan="+JSON.stringify(plan)+",planPolicyId="+JSON.stringify(planPolicyId)+";")' > .work/off-chain/scripts/example.mjs
+(
+ cd .work/off-chain
+ node scripts/bundle-blueprint.mjs
+ [[ "$("$es" --version)" == 0.28.2 ]]
+ "$es" creator-https/handler.ts --bundle --platform=node --target=es2022 --format=esm --minify --banner:js='import{createRequire}from"node:module";const require=createRequire(import.meta.url);' --outfile=scripts/creator-runtime.mjs
+ "$es" worker-beta/handler.ts --bundle --platform=node --target=es2022 --format=esm --minify --banner:js='import{createRequire as dyadWalletRequire}from"node:module";const require=dyadWalletRequire(import.meta.url);' --outfile=scripts/wallet-beta-runtime.mjs
+ sed -i 's/\["registered","deregistered"\].includes(h\[0\]?.status)/["registered","deregistered","not registered"].includes(h[0]?.status)/' scripts/creator-runtime.mjs
+ python3 "$root/recovery/transforms.py"
+ cat "$root/recovery/bridge.txt" >> scripts/creator-runtime.mjs
+ NODE_PATH="$root/google-src/node_modules" "$es" scripts/merge-witness.mjs --bundle --platform=browser --target=es2022 --format=esm --inject:./scripts/browser-globals.mjs --minify --outfile=dist/client/parity/merge-witness.mjs
+ sha256sum -c "$root/recovery/modules.sha256"
+ node scripts/build.mjs
+ "$es" scripts/live-entry.mjs --bundle --platform=node --format=esm --target=es2022 --banner:js='import {createRequire as dyadBootstrapRequire} from "node:module";const require=dyadBootstrapRequire(import.meta.url);' --outfile="$root/dist/index.js"
+)
+cp extras/access-demo.* member-gate-package/member-gate.* public/
+node google-src/src/build.mjs .
+node wallet-merge.mjs .
+NODE_PATH="$root/gate/node_modules:$root/../off-chain/node_modules:$root/google-src/node_modules" "$es" gate/dyad-gate-release/runtime/handler.mjs --bundle --platform=node --format=esm --target=node24 --banner:js='import {createRequire} from "node:module";const require=createRequire(import.meta.url);' --outfile=server/member-gate.mjs

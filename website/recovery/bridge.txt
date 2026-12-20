@@ -1,0 +1,9 @@
+
+// Read-only bridge to the same registry verifier used for plan confirmation.
+export async function readExampleRegistry(manifest){
+ const provider=new sVn("preprod",void 0);
+ provider._axiosInstance.defaults.adapter="fetch";
+ provider._axiosInstance.defaults.timeout=14000;
+ const [registry,tip]=await Promise.all([l_t(provider,"preprod",manifest),new Gwe().tip()]);
+ return {id:registry.scripts.policyId,terms:registry.state.terms,height:tip.height};
+}

@@ -1,0 +1,1 @@
+{"name":"dyad-google-preview","private":true,"type":"module","dependencies":{"@cardano-sdk/core":"0.45.10","@noble/hashes":"1.8.2","@utxos/sdk":"0.2.9","buffer":"6.0.3","cbor":"10.0.12","crypto-browserify":"3.12.1","esbuild":"0.28.2","events":"3.3.0","libsodium-wrappers-sumo":"0.7.15","process":"0.11.10","stream-browserify":"3.0.0"}}

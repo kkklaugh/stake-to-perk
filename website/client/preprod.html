@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preprod 鏈上驗收 · Dyad</title><meta name="description" content="在手機驗證 Dyad 真實的 Cardano Preprod 交易。">
+<link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/preprod.css">
+<script type="module" src="/preprod.mjs"></script><script type="module" src="/touch.mjs"></script></head>
+<body class="dashboard">
+<header class="dash-nav"><div class="wrap dash-nav-inner"><a class="brand" href="/">Stake to Perk<span>by Dyad</span></a>
+<nav aria-label="主選單"><a href="/preprod-layout">雙語操作頁</a><a href="/dashboard">鏈上監控</a><a href="/preprod" aria-current="page">Preprod 驗收</a></nav></div></header>
+<main class="wrap dash-main">
+<div class="dash-heading"><div><span class="tag"><i aria-hidden="true"></i> Cardano Preprod</span>
+<h1>鏈上操作驗收</h1><p>重查已上鏈的真實交易。這個頁面不會建立新交易，也不需要連接你的錢包。</p></div></div>
+<div class="dash-grid proof-panels">
+<section class="dash-card"><span class="tag">創作者</span><h2>發布會員方案</h2><p>查驗創作者設定方案後，交易是否確實寫入測試網。</p>
+<button class="primary dyad-action" data-proof="publish">查驗方案建立 <span class="dyad-glyph" aria-hidden="true"></span></button><p role="status" data-status="publish"></p></section>
+<section class="dash-card"><span class="tag">會員</span><h2>加入質押訂閱</h2><p>查驗會員用 8 tADA 加入。會員保留本金支配權，創作者控制質押權。</p>
+<button class="primary dyad-action" data-proof="join">查驗訂閱加入 <span class="dyad-glyph" aria-hidden="true"></span></button><p role="status" data-status="join"></p></section></div>
+<p class="release-note">可公開簽名的新交易版尚未開放。這裡只查驗先前的 Preprod 記錄。</p>
+</main>
+<dialog class="confirm-modal" id="confirmModal" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <div class="success-mark" aria-hidden="true"><span></span><span></span><svg viewBox="0 0 36 36"><path d="m9 18 6 6 12-13"></path></svg></div>
+  <h2 id="confirmTitle"></h2><p id="confirmBody"></p>
+  <div class="confirm-actions"><a id="confirmReceipt" target="_blank" rel="noopener noreferrer">看鏈上紀錄</a><button class="primary" id="confirmClose" type="button" autofocus>完成</button></div>
+</dialog>
+</body></html>

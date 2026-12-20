@@ -1,0 +1,12 @@
+import {practiceAssets} from './practice.mjs';
+import { readFileSync,writeFileSync,mkdirSync } from 'node:fs';
+import {createHash} from 'node:crypto';
+const files={'/parity/live.mjs':'text/javascript; charset=utf-8','/parity/live-i18n.mjs':'text/javascript; charset=utf-8','/parity/merge-witness.mjs':'text/javascript; charset=utf-8','/parity/app.mjs':'text/javascript; charset=utf-8','/parity/demo.css':'text/css; charset=utf-8','/parity/extra.css':'text/css; charset=utf-8','/parity/i18n.mjs':'text/javascript; charset=utf-8','/parity/index.html':'text/html; charset=utf-8','/parity/touch.mjs':'text/javascript; charset=utf-8','/wallet.mjs':'text/javascript; charset=utf-8','/preprod.html':'text/html; charset=utf-8','/preprod.css':'text/css; charset=utf-8','/preprod.mjs':'text/javascript; charset=utf-8','/dashboard.html':'text/html; charset=utf-8','/dashboard.css':'text/css; charset=utf-8','/index.html':'text/html; charset=utf-8','/demo.html':'text/html; charset=utf-8','/site.css':'text/css; charset=utf-8','/site.mjs':'text/javascript; charset=utf-8','/touch.mjs':'text/javascript; charset=utf-8'};
+const assets=Object.fromEntries(Object.entries(files).map(([path,mime])=>[path,{mime,base64:readFileSync('dist/client'+path).toString('base64')}]));
+practiceAssets(assets);
+const demo=readFileSync('dist/client/demo.html','utf8');
+const hashes=[...demo.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/giu)].map(([,s])=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'");
+const scope="default-src 'none'; script-src 'self' "+hashes.join(' ')+"; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const output='const ASSETS='+JSON.stringify(assets)+';\nconst CSP='+JSON.stringify(scope)+';\n'+readFileSync('scripts/worker-handler.mjs','utf8');
+mkdirSync('dist/server',{recursive:true});
+writeFileSync('dist/server/showcase.mjs',output);

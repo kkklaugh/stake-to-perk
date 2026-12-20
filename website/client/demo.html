@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en" data-mode="wallet-beta">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f5f7f6">
+  <title>Stake to Perk · Dyad subscription</title>
+  <link rel="stylesheet" href="/parity/demo.css">
+  <link rel="stylesheet" href="/parity/extra.css">
+  <script type="module" src="/parity/touch.mjs"></script></head>
+<body>
+  <header class="topbar">
+    <div class="shell header-inner">
+      <a class="brand" href="/" aria-label="Stake to Perk home"><span>Stake to Perk<small>Powered by Dyad</small></span></a>
+      <div class="header-tools">
+        <button type="button" id="walletReadout" hidden>
+          <span id="walletIdentity"></span>
+          <span class="wallet-line"><span id="balanceLabel"></span> <strong id="walletCoin" aria-live="polite"></strong><span aria-hidden="true">↻</span></span>
+        </button><span id="backgroundCheck" role="status" aria-atomic="true" hidden><span class="progress-mark" aria-hidden="true"></span><span id="backgroundLabel"></span></span><span class="badge" id="networkBadge">Preprod · Test ADA</span><button id="language" type="button" class="secondary" aria-label="Switch language">中文</button></div>
+    </div>
+  </header>
+  <section id="prep" class="shell" aria-labelledby="prepTitle">
+  <span class="prepBadge">CARDANO · PREPROD</span>
+  <h1 id="prepTitle" data-t="prepTitle">Before you start</h1>
+  <p id="prepLead" data-t="prepLead"></p>
+  <ol class="prepList">
+    <li><div><h2 id="prepAccounts" data-t="prepAccounts"></h2><p id="accountGuide" data-t="prepRoles"></p></div></li>
+    <li><div><h2 data-t="prepFunds"></h2><p id="prepBudget" data-t="prepAmount"></p><a href="https://docs.cardano.org/cardano-testnets/tools/faucet" rel="noopener noreferrer" target="_blank" data-t="faucet"></a></div></li>
+    <li><div><h2 data-t="prepTech"></h2><p data-t="prepFlow"></p></div></li>
+  </ol>
+  <p data-t="prepConsent"></p>
+  <button type="button" id="beginDemo" data-t="agree"></button>
+</section>
+<main class="shell" hidden>
+    <ol class="flow-steps" id="guidedSteps" aria-label="Dyad">
+      <li id="flowCreate"><b>1</b><span data-t="flowCreate">Create a plan</span></li>
+      <li id="flowSwitch"><b>2</b><span data-t="flowSwitch">Switch wallets</span></li>
+      <li id="flowJoin"><b>3</b><span data-t="flowJoin">Subscribe</span></li>
+    </ol>
+    <section id="memberSwitch" class="card flow-switch" hidden aria-labelledby="switchHeading">
+      <h2 id="switchHeading" tabindex="-1" data-t="flowSwitch">Switch wallets</h2>
+      <p data-t="switchGuidance">Select a different Preprod account in your wallet extension, then connect it below.</p>
+      <p id="switchFeedback" role="status"></p>
+    </section>
+
+<details id="projects" hidden><summary><span data-t="projects"></span> <span id="projectCount"></span></summary>
+<p data-t="projectNote"></p><div id="projectRows"></div><p id="projectStatus" role="status"></p><button id="scanProjects" class="secondary" type="button" data-t="scan"></button></details>
+<section id="walletStart" hidden><h1 data-t="startCreator"></h1></section>
+<section class="wallet-bar"><div class="wallet-info"><h2 data-t="wallet">Wallet</h2><p id="walletStatus" tabindex="-1" role="status"></p></div><div class="wallet-controls" id="walletControls" hidden><select id="walletPicker" aria-label="Available test wallets"></select><button id="connect" data-t="connect" type="button">Connect</button><button id="disconnect" type="button" data-t="disconnect" class="secondary" hidden>Disconnect</button></div></section>
+<aside id="queryWait" class="tx-wait" aria-labelledby="queryTitle" hidden>
+<span class="progress-mark" aria-hidden="true"></span><strong id="queryTitle" role="status"></strong>
+<div><button type="button" class="secondary" id="foldQuery" data-t="closeWait"></button></div></aside>
+<p id="queryResult" role="status" tabindex="-1"></p>
+<button id="retryQuery" class="secondary" type="button" data-t="retryQuery" hidden></button>
+<p id="phaseIntro" tabindex="-1"  class="phase-intro" aria-live="polite" hidden><span id="phaseText"></span></p>
+<div id="stepHome"></div><section id="work" hidden>
+<div class="plan-banner"><div class="plan-heading"><h1>Studio Access</h1><p id="lead"></p></div><dl class="plan-price"><dt><span data-t="minimum">Minimum stake</span></dt><dd id="planMinimum"></dd></dl></div>
+<div class="member-grid" id="draft"><div class="card support-card">
+<form id="member">
+<h2 id="memberTitle"></h2><div id="memberInputs"><label class="field-label" for="amountAda"><span data-t="amount">Your stake amount</span></label>
+          <div class="amount-field"><input type="number" inputmode="numeric" min="2" id="amountAda" value="8"><span>tADA</span></div>
+          
+</div><div id="pastRights" hidden></div><p id="historyInfo" hidden></p>
+<section id="repeatMember" hidden><p id="repeatHint"></p><button type="button" id="rejoin" data-t="rejoin"></button>
+<button type="button" class="secondary" id="startOver" data-t="restart"></button>
+<button type="button" class="secondary" id="checkCleanup" data-t="cleanup"></button>
+<p id="cleanupReport" role="status"></p><button type="button" id="endSession" hidden data-t="endSession"></button>
+</section><button id="backAmount" type="button" class="secondary" data-t="backAmount" hidden></button>
+<button type="button" id="reviewFunds" class="secondary" hidden data-t="reviewFunds"></button><p id="hint" class="hint"></p>
+<div id="memberActions" class="controls tx-tools" hidden><select id="memberPeriod" data-period></select><button type="button" class="secondary" data-action="redeem" data-t="redeem">Redeem perk</button><button type="button" class="secondary" data-action="exit" data-t="exit">End stake</button></div>
+<button class="full dyad-action"><span data-t="previewStake">Preview stake</span> <span class="dyad-glyph" aria-hidden="true"></span></button>
+</form>
+<form id="creator" hidden><p class="stepCaption" id="stepCaption" hidden></p><h2 id="creatorStep" data-t="terms">Choose plan terms</h2><section id="fundAid" hidden aria-live="polite"><strong id="fundTitle"></strong><p id="fundHint"></p><details><summary id="fundLabel"></summary><code id="ownAddress"></code></details><button type="button" id="combine" data-t="combine"></button></section><p class="hint" id="creatorStepNote" aria-live="polite"></p>
+<div class="field-grid" id="dateTerms">
+<label class="project-field"><span data-t="projectName"></span><input id="projectName" autocomplete="off" maxlength="60" placeholder="Studio Access"></label>
+          <label><span data-t="minimum">Minimum test ADA</span><input type="number" min="2" id="minAda" value="5"></label>
+          <label><span data-t="dateStart">Estimated start (local time)</span><input type="datetime-local" id="startIn" required></label>
+          <label><span data-t="dateLength">Period length (minutes)</span><input type="number" min="1" max="3333" id="periodBlocks" value="240"></label>
+          <label><span data-t="periods">Number of periods (1–12)</span><input type="number" min="1" max="12" id="periods" value="12"></label>
+        </div>
+<section id="creatorReview" hidden><dl id="creatorReviewTerms" class="rows"></dl></section>
+<p id="creatorDraftHint" class="hint" role="status"></p>
+<div class="controls tx-tools" id="creatorDraftActions" hidden>
+<button class="secondary" type="button" id="editDraft" data-t="editDraft">Return to editing</button>
+<button class="secondary" type="button" id="saveDraft" data-t="saveDraft">Save and review</button>
+<button class="secondary" type="button" id="renewStart" data-t="renewStart">Update start time</button>
+</div>
+<div class="creator-more" id="creatorActions" hidden><div class="controls tx-tools">
+<button type="button" class="secondary" id="newSession" data-t="newSession">Use new plan</button><button type="button" class="secondary" data-action="register" data-t="register">Register stake</button><button type="button" class="secondary" data-action="delegate" data-t="delegate">Delegate stake</button><button type="button" class="secondary" data-action="settings" data-t="settings">Initialize rules</button></div>
+<label class="field-label" for="memberAddress" data-t="memberAddress">Member payment address</label><input id="memberAddress" autocomplete="off" spellcheck="false" placeholder="addr_test1…"><div class="controls tx-tools"><select id="creatorPeriod" data-period></select><button type="button" class="secondary" data-action="grant" data-t="grant">Grant perk</button><button type="button" class="secondary" data-action="rewards" data-t="rewards">Withdraw rewards</button></div><a id="manifestExport" href="#" data-t="creatorConfirm" hidden>Confirm published plan</a></div>
+<button class="full dyad-action"><span data-t="previewPlan">Preview plan</span> <span class="dyad-glyph" aria-hidden="true"></span></button>
+<section id="creatorSuccess" class="publish-result" aria-labelledby="publishTitle" hidden>
+<div class="publish-result__head"><div id="publishBadge" aria-hidden="true"></div><div><h2 id="publishTitle" tabindex="-1" data-t="successPlan">Plan created</h2><p data-t="publishLead">Your plan is ready to share.</p></div></div>
+<dl id="creatorSuccessTerms" class="publish-result__details"></dl>
+<div class="publish-result__actions"><button class="full dyad-action" type="button" id="goMember" data-t="continueMember">Next · Switch wallets</button><button type="button" class="secondary" id="copyInvite" data-t="copyInvite">Copy link</button></div>
+<a id="memberInvite" data-t="openInvite">Open membership plan</a>
+</section>
+<section id="planReuse" hidden>
+ <p id="reuseNote"></p>
+ <button class="secondary" type="button" id="anotherPlan" data-t="anotherPlan"></button>
+ <details id="planArchive" hidden><summary data-t="archiveTitle"></summary><div id="pastPlans"></div></details>
+</section>
+<details id="creatorManagement"><summary data-t="creatorManagement">Creator management</summary><p data-t="deregisterHold"></p><button type="button" class="secondary" id="auditCreator" data-t="auditCreator"></button><p role="status" id="auditReport"></p></details></form>
+</div>
+<aside class="preview" aria-live="polite"><h2 id="sub"></h2><div class="preview-summary"><span id="label"></span><strong id="total"></strong></div><dl class="rows" id="facts"></dl><p id="note"></p><section id="memberUnlocked" class="member-unlocked" hidden aria-live="polite"><h3 data-t="cardUnlocked">Membership card unlocked</h3><p id="cardBlock"></p></section></aside>
+</div></section><section data-panel="proof" aria-label="How it works and testnet proof" hidden>
+      <div class="view-intro"><h1><span data-t="proof">How it works</span></h1><p data-t="two">One Cardano address uses two credentials. They do not share spending rights.</p></div>
+      <dl class="credential-list">
+        <div><dt data-t="payment">Member payment credential</dt><dd data-t="paymentNote">Only the member can spend or withdraw, minus the network fee.</dd></div>
+        <div><dt data-t="stakeKey">Creator stake credential</dt><dd data-t="stakeNote">The creator controls delegation and any staking rewards, but cannot spend the member’s ADA.</dd></div>
+      </dl>
+      
+</section>
+<div id="controlHome"></div><section id="manualControls">
+<p id="manualStatus" role="status"></p>
+<button type="button" class="dyad-action" id="manualNext" disabled data-t="nextStep"></button>
+<button type="button" class="secondary" id="manageExisting" hidden data-t="manageMembership"></button>
+</section>
+<details id="resume" hidden><summary data-t="manageMembership"></summary>
+<a id="savedInvite" hidden data-t="savedInvite"></a><div id="planInvite"><label for="inviteInput" data-t="invite">Membership link</label><input id="inviteInput" type="url"><button class="secondary" type="button" id="openInvite" data-t="openInvite">Open verified plan</button></div></details>
+<dialog class="preview" aria-labelledby="review"><div id="thanksBrand" hidden>Powered by Dyad</div><h2 id="review"></h2><p id="dialogPlan">Studio Access · Preprod</p><dl class="rows" id="summary"></dl><div id="intent" hidden></div><div id="rights" hidden></div><p id="reviewNote" role="status"></p><span id="reviewProgress" class="progress-mark" aria-hidden="true" hidden></span><details id="txDetails" hidden><summary data-t="txDetails">Technical transaction details</summary><p class="technical" id="txSummary"></p></details><button id="sign" hidden data-t="sign">Sign and submit on Preprod</button><button type="button" id="again" hidden data-t="restart"></button><button type="button" id="cleanup" class="secondary" hidden data-t="cleanup"></button><button id="homeNow" type="button" hidden data-t="homeNow"></button><button id="close" class="secondary" autofocus data-t="close">Close</button></dialog>
+<aside id="txWait" class="tx-wait" aria-labelledby="txWaitTitle" hidden>
+<span class="progress-mark" aria-hidden="true"></span>
+<strong id="txWaitTitle"></strong><p id="txWaitDetail" role="status"></p>
+<button type="button" id="collapseWait" class="secondary" data-t="closeWait">Back to steps</button></aside>
+<p class="result" id="notice" role="status" hidden></p>
+<div id="receipt" hidden><a id="receiptLink" target="_blank" rel="noopener noreferrer" data-t="verify">View transaction</a><button id="checkReceipt" type="button" class="secondary" data-t="check">Check chain</button></div>
+</main>
+<script type="module" src="/parity/live.mjs"></script></body></html>

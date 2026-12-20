@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stake to Perk by Dyad</title><meta name="description" content="A Cardano Preprod demo of creator memberships powered by staking rights, not a payment of principal."><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/dashboard.css"><script type="module" src="/site.mjs"></script><script type="module" src="/touch.mjs"></script></head>
+<body>
+<header class="nav wrap"><a class="brand" href="#top">Stake to Perk<span>by Dyad</span></a><div class="dyad-home-nav"><a class="navlink" href="#dashboard">On-chain dashboard</a><a class="navlink" href="#creator-api">Creator API</a><a class="navlink" href="#roadmap">Roadmap</a><button id="language" type="button">中文</button></div></header>
+<main id="top" class="wrap">
+<section class="hero" aria-labelledby="headline">
+ <div class="intro"><span class="tag"><i></i> Cardano Preprod</span><h1 id="headline">Support creators.<br>Keep your ADA.</h1><p>A membership backed by staking rights. You keep control of your principal; the creator gets control of delegation and any rewards from the plan’s staking credential.</p><div class="actions"><a class="primary dyad-action" href="/demo" title="Cardano Testnet · test ADA only">Start Preprod experience <span class="dyad-glyph" aria-hidden="true"></span></a><a class="secondary" href="/practice">Try without a wallet</a><a class="secondary" href="#watch">Watch the demo</a></div></div>
+ <aside class="metric" id="dashboard" aria-labelledby="balance-title"><div class="metric-top"><span class="tag tag-dark"><i></i> Preprod dashboard</span><button id="refresh" class="refresh" title="Refresh subscription total">Refresh</button></div><h2 id="balance-title">Cumulative subscription volume</h2><p class="number"><span id="balance">—</span> <small>tADA</small></p><p id="state" class="as-of" aria-live="polite">Checking Cardano Preprod…</p><a class="metric-details" href="#proof">View recorded transactions</a></aside>
+</section>
+<section class="watch" id="watch" aria-labelledby="watch-heading"><div class="sectiontitle"><div><h2 id="watch-heading">See the full interaction</h2><p>Set up a plan, preview it live, then switch to the member’s side.</p></div><span class="tag">31-second demo</span></div><video controls playsinline preload="metadata" poster="/preview.jpg" aria-label="Dyad product demonstration"><source src="/operation.mp4" type="video/mp4"><a href="/operation.mp4">Download MP4</a></video><p class="fine">The video shows a recorded walkthrough. Open the Preprod app to connect a testnet wallet and submit transactions.</p></section>
+<section class="rights" aria-labelledby="rights-heading"><h2 id="rights-heading">One address, two rights</h2><div class="cards"><article><span class="tag">Member</span><h3>You control the ADA.</h3><p>Your payment credential controls spending. You can exit without the creator’s approval.</p></article><article><span class="tag">Creator</span><h3>You control the stake.</h3><p>Set the membership threshold and offer a perk. Your staking credential controls delegation and any associated rewards.</p></article></div></section>
+<section id="creator-api" aria-labelledby="creator-heading">
+ <div class="sectiontitle"><div><h2 id="creator-heading">Bring membership to your site</h2><p>Publish a plan, share an invitation and display public terms with the read-only API.</p></div><span class="tag">Creator guide</span></div>
+ <div class="guide-grid">
+  <div class="guide-steps" aria-label="Creator walkthrough">
+   <button type="button" aria-current="step"><b>1</b><span>Set up your wallet</span></button>
+   <button type="button"><b>2</b><span>Set the terms</span></button>
+   <button type="button"><b>3</b><span>Publish and share</span></button>
+   <button type="button"><b>4</b><span>Read the API</span></button>
+   <button type="button"><b>5</b><span>Display a plan card</span></button>
+   <a href="/demo">Create a Preprod plan →</a>
+  </div>
+  <div class="guide-player">
+   <div class="guide-top"><span>Walkthrough only · No transactions</span><span id="guide-number">01 / 05</span></div>
+   <div id="guide-scene" aria-hidden="true"></div>
+   <p id="guide-text" aria-live="polite" aria-atomic="true"></p>
+   <div class="guide-controls"><button id="guide-play" type="button">Play walkthrough</button><button id="guide-back" type="button" aria-label="Previous step">←</button><button id="guide-next" type="button" aria-label="Next step">→</button></div>
+  </div>
+ </div>
+ <div class="api-sample access-entry"><div><h3>How does a membership unlock?</h3><p>See how a creator can check membership with Dyad while keeping content on their own site.</p></div><a class="secondary" href="/access-demo">Try the access demo</a></div>
+ <div class="api-sample">
+  <h3>Try the read-only API</h3>
+  <p>Only this site’s public Preprod example is listed. It has ended. Plans you create stay accessible by invitation and are not added here.</p>
+  <div class="api-query"><a href="/v1/plans" target="_blank" rel="noopener"><code>GET /v1/plans ↗</code></a><button id="api-run" type="button">Read example</button></div>
+  <div id="api-result" role="status" hidden></div>
+  <details id="api-details"><summary>Integration guide &amp; code</summary>
+   <p>From your server, fetch the list and use the 56-character policy ID to read one plan. Browser requests are same-origin. No wallet or API key is needed for these reads.</p>
+   <a class="api-detail-link" href="/v1/plans/e7f38453b4b8282a9a2799b59ac240f4896e58e3b2c0ce20793e881b" target="_blank" rel="noopener"><code>GET /v1/plans/{id} ↗</code></a>
+   <p>The service checks the plan NFT and registry terms against Preprod. The schedule uses blocks. Status alone cannot establish whether someone can join, access content or claim a perk.</p>
+   <div class="code-top"><span>JavaScript · Node.js</span><button type="button" id="api-copy">Copy code</button></div>
+   <pre tabindex="0"><code id="api-code">const base = 'https://stake-to-perk-preprod.vercel.app';
+async function read(path) {
+  const res = await fetch(base + path);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+const { plans } = await read('/v1/plans');
+if (plans.length) {
+  const plan = await read('/v1/plans/' + plans[0].id);
+  const minimum = Number(plan.minimumLovelace) / 1_000_000;
+  console.log(minimum, 'tADA', plan.status, plan.nextOpeningBlock);
+}</code></pre>
+   <p>400 · Invalid ID. 404 · Plan not listed. 405 · Use GET. 503 · Verification unavailable, retry later.</p>
+   <p>For your own plan, copy the full invitation after publication and paste it into your site’s membership button. Keep the #plan= part intact.</p>
+  </details>
+ </div>
+</section>
+<section id="proof" class="proof" aria-labelledby="proof-heading"><div class="sectiontitle"><div><h2 id="proof-heading">Recorded Preprod transactions</h2><p>Review the completed test run on Cardanoscan.</p></div><span class="tag">Testnet receipts</span></div><ul class="transactions">
+<li><a href="https://preprod.cardanoscan.io/transaction/a46c67a15f44e70ec1b0cc6a4de6125c48333d87459bbe45c7032f29600eb08f" aria-label="Join transaction on Cardanoscan"><span>Join</span><code>a46c67a1…0eb08f</code></a></li>
+<li><a href="https://preprod.cardanoscan.io/transaction/09f408912f936287c3659edede083430e9688f9e64d9791b83e6f043601e769f" aria-label="Grant transaction on Cardanoscan"><span>Grant</span><code>09f40891…1e769f</code></a></li>
+<li><a href="https://preprod.cardanoscan.io/transaction/270d026f191db26bd06f8b2288cb277f17007df59d0c72f1da0e6883d1c08525" aria-label="Redeem transaction on Cardanoscan"><span>Redeem</span><code>270d026f…c08525</code></a></li>
+<li><a href="https://preprod.cardanoscan.io/transaction/44de0a3d038066e3886e3fc95010bfecfb046cb67042b8b73dd656b7e43704b8" aria-label="Exit transaction on Cardanoscan"><span>Exit</span><code>44de0a3d…3704b8</code></a></li>
+</ul></section>
+<section class="dyad-roadmap" id="roadmap" aria-labelledby="roadmap-heading">
+  <header class="dyad-roadmap-intro"><h2 id="roadmap-heading">Roadmap</h2><p>From ADA staking to subscriptions anyone can use.</p></header>
+  <ol class="dyad-roadmap-stages">
+    <li class="dyad-stage dyad-stage-active">
+      <p class="dyad-stage-label">Phase 1 <span>Current Focus</span></p>
+      <h3>Stake to Perk</h3>
+      <ul><li>Use Cardano’s native dual credentials to separate spending from staking.</li><li>Keep control of your ADA and use staking rewards for memberships and subscriptions.</li><li>Finish end-to-end Preprod testing before moving toward Mainnet.</li></ul>
+    </li>
+    <li class="dyad-stage">
+      <p class="dyad-stage-label">Phase 2 <span>Planned</span></p>
+      <h3>Yield to Perk</h3>
+      <ul><li>Expand to Cardano native tokens, starting with stablecoins.</li><li>Research established DeFi protocols such as Liqwid for their existing infrastructure and security controls.</li><li>Explore separating rights to principal and yield without Dyad taking custody.</li><li>Study automated yield settlement and merchant payments.</li></ul>
+    </li>
+    <li class="dyad-stage">
+      <p class="dyad-stage-label">Phase 3 <span>Future</span></p>
+      <h3>Beyond Crypto</h3>
+      <ul><li>Sign up or sign in with Google and get a non-custodial wallet of your own.</li><li>Enable card top-ups and fiat deposits and withdrawals for stablecoins only. No ADA top-ups.</li><li>Make Dyad usable without prior crypto experience.</li></ul>
+    </li>
+  </ol>
+  <div class="dyad-vision"><p>Own your assets. Spend your yield.</p><p>Hide the complexity, not the ownership.</p></div>
+</section>
+</main><footer class="wrap footer"><span>Stake to Perk · uniSerVity</span><a href="https://github.com/kkklaugh/stake-to-perk">View source on GitHub ↗</a></footer>
+</body></html>

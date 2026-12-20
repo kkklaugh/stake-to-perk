@@ -1,0 +1,35 @@
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+for (const key of Object.keys(process.env)) if (/^(DYAD_|VERCEL_|BLOB_)/.test(key)) delete process.env[key];
+process.env.VERCEL_URL='archive.invalid';
+process.env.VERCEL_ENV='preview';
+let calls=0;
+globalThis.fetch=()=>{calls++;throw Error('No external IO during archive checks')};
+const api=(await import('../api/dyad.mjs')).default;
+const get=path=>api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path='+path));
+const expected={
+ '/':'9ca6b1ee7f4d2f930e57d92184ce95e3a30794b3fe68f75935e18c0a9696eb16',
+ '/demo':'d5832198962be398461b7d678e4cafe6de337fe9476645b933fd6fbe1e830402',
+ '/demo-google':'d5832198962be398461b7d678e4cafe6de337fe9476645b933fd6fbe1e830402',
+ '/google/google-wallet.mjs':'852e969d09de7a8b9c74515181e0b063d314081817c82d91963a967cb50f7bc3',
+ '/google/utxos-browser.mjs':'8a54e985fc03748acd1e796517fec39b29c91a84ee54312fb50c3dcbe3304fd8',
+ '/member-gate':'d16d4f51da57f04512946f38fdaf96c6805c709972a17b00ceadb09162df474b',
+ '/member-gate.css':'103b739ea6527b3511156cf36e191523c3829ca57a0c1c1cadf5ab64b2757c87',
+ '/member-gate.mjs':'761fd859a2ed002fa1daf142b7681f79515e8d0d95d2997ecdb438a617176504',
+ '/access-demo':'b6487d865ba2fd8c0b11b162cd2bd576fc8d3991a6734369fd53906236aefac7'
+};
+const config=JSON.parse(readFileSync('vercel.json'));
+for(const file of ['../vercel.json','vercel.json'])
+ assert.equal(JSON.parse(readFileSync(file)).git.deploymentEnabled['archive/public-site-20261217'],false);
+for(const [path,hash] of Object.entries(expected)){
+ const dest=config.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test(path)&&!r.dest.startsWith('/api/'))?.dest??path;
+ const bytes=path==='/'?Buffer.from(await (await get('/')).arrayBuffer()):readFileSync('public'+dest);
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,path);
+}
+for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
+ assert.equal((await get('/api/'+p)).status,503,p);
+process.env.DYAD_GOOGLE_PROJECT_ID='offline-test-id';
+assert.equal((await (await get('/api/google-wallet/config')).json()).network,'preprod');
+assert.equal(calls,0);
+console.log('9 response bodies matched. Unconfigured services unavailable. No network calls.');

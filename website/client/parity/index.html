@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-mode="inspect">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f5f7f6">
+  <title>Stake to Perk · Dyad subscription</title>
+  <link rel="stylesheet" href="/parity/demo.css">
+  <link rel="stylesheet" href="/parity/extra.css">
+  <script type="module" src="/parity/touch.mjs"></script></head>
+<body>
+  <header class="topbar">
+    <div class="shell header-inner">
+      <a class="brand" href="/" aria-label="Stake to Perk home"><span>Stake to Perk<small>Powered by Dyad</small></span></a>
+      <div class="header-tools"><span class="badge" id="networkBadge">Preprod · Test ADA</span><button id="language" type="button" class="secondary" aria-label="Switch language">中文</button></div>
+    </div>
+  </header>
+  <main class="shell">
+    <nav class="nav" aria-label="Choose workspace">
+      <button class="tab active" type="button" data-view="member" aria-pressed="true"><span data-t="member">Membership</span></button>
+      <button class="tab" type="button" data-view="creator" aria-pressed="false"><span data-t="creator">Creator tools</span></button>
+      <button class="tab" type="button" data-view="proof" aria-pressed="false"><span data-t="proof">How it works</span></button>
+      <button class="tab" type="button" data-view="monitor" aria-pressed="false"><span data-t="monitor">On-chain monitor</span></button>
+    </nav>
+
+<section class="wallet-bar"><div class="wallet-info"><h2 data-t="wallet">Wallet</h2><p id="walletStatus" role="status"></p></div><div class="wallet-controls" id="walletControls" hidden><select id="walletPicker" aria-label="Available test wallets"></select><button id="connect" data-t="connect" type="button">Connect</button><button id="disconnect" type="button" data-t="disconnect" class="secondary" hidden>Disconnect</button></div></section>
+<section id="work">
+<div class="plan-banner"><div class="plan-heading"><h1>Studio Access</h1><p id="lead"></p></div><dl class="plan-price"><dt><span data-t="minimum">Minimum stake</span></dt><dd id="planMinimum"></dd></dl></div>
+<div class="member-grid" id="draft"><div class="card support-card">
+<form id="member">
+<h2><span data-t="stake">Stake test ADA</span></h2><label class="field-label" for="amountAda"><span data-t="amount">Your stake amount</span></label>
+          <div class="amount-field"><input type="number" inputmode="numeric" min="2" id="amountAda" value="8"><span>tADA</span></div>
+          
+<p id="hint" class="hint"></p><div id="memberActions" class="controls tx-tools" hidden><select id="memberPeriod" data-period></select><button type="button" class="secondary" data-action="redeem" data-t="redeem">Redeem perk</button><button type="button" class="secondary" data-action="exit" data-t="exit">End stake</button></div>
+<button class="full dyad-action"><span data-t="previewStake">Preview stake</span> <span class="dyad-glyph" aria-hidden="true"></span></button>
+</form>
+<form id="creator" hidden><h2><span data-t="terms">Choose plan terms</span></h2><div class="field-grid">
+          <label><span data-t="minimum">Minimum test ADA</span><input type="number" min="2" id="minAda" value="5"></label>
+          <label><span data-t="start">Start in (blocks)</span><input type="number" min="6" id="startIn" value="30"></label>
+          <label><span data-t="length">Blocks per period</span><input type="number" min="1" id="periodBlocks" value="30"></label>
+          <label><span data-t="periods">Number of periods (1–12)</span><input type="number" min="1" max="12" id="periods" value="2"></label>
+        </div>
+<details class="creator-more" id="creatorActions" hidden><summary data-t="more">Creator setup and member perks</summary><div class="controls tx-tools">
+<button type="button" class="secondary" id="newSession" data-t="newSession">Use new plan</button><button type="button" class="secondary" data-action="register" data-t="register">Register stake</button><button type="button" class="secondary" data-action="delegate" data-t="delegate">Delegate stake</button><button type="button" class="secondary" data-action="settings" data-t="settings">Initialize rules</button></div>
+<label class="field-label" for="memberAddress" data-t="memberAddress">Member payment address</label><input id="memberAddress" autocomplete="off" spellcheck="false" placeholder="addr_test1…"><div class="controls tx-tools"><select id="creatorPeriod" data-period></select><button type="button" class="secondary" data-action="grant" data-t="grant">Grant perk</button><button type="button" class="secondary" data-action="rewards" data-t="rewards">Withdraw rewards</button></div></details>
+<button class="full dyad-action"><span data-t="previewPlan">Preview plan</span> <span class="dyad-glyph" aria-hidden="true"></span></button></form>
+</div>
+<aside class="preview" aria-live="polite"><h2 id="sub"></h2><div class="preview-summary"><span id="label"></span><strong id="total"></strong></div><dl class="rows" id="facts"></dl><p id="note"></p></aside>
+</div></section><section data-panel="proof" aria-label="How it works and testnet proof" hidden>
+      <div class="view-intro"><h1><span data-t="proof">How it works</span></h1><p data-t="two">One Cardano address uses two credentials. They do not share spending rights.</p></div>
+      <dl class="credential-list">
+        <div><dt data-t="payment">Member payment credential</dt><dd data-t="paymentNote">Only the member can spend or withdraw, minus the network fee.</dd></div>
+        <div><dt data-t="stakeKey">Creator stake credential</dt><dd data-t="stakeNote">The creator controls delegation and any staking rewards, but cannot spend the member’s ADA.</dd></div>
+      </dl>
+      
+</section>
+<dialog class="preview" aria-labelledby="review"><h2 id="review"></h2><p>Studio Access · Preprod</p><dl class="rows" id="summary"></dl><p id="reviewNote"></p><details id="txDetails" hidden><summary data-t="txDetails">Technical transaction details</summary><p class="technical" id="txSummary"></p></details><button id="sign" hidden data-t="sign">Sign and submit on Preprod</button><button id="close" class="secondary" autofocus data-t="close">Close</button></dialog>
+<section id="monitor" class="monitor-board" aria-labelledby="monitorTitle" hidden>
+  <div class="monitor-main">
+    <div class="monitor-title"><div><span class="badge" data-t="badge">Preprod · Test ADA</span><h2 id="monitorTitle" data-t="monitor">On-chain monitor</h2></div><button class="secondary" id="monitorRefresh" data-t="monitorRefresh" type="button">Refresh</button></div>
+    <p data-t="monitorBalance">Current tracked balance</p><strong id="monitorBalance">—</strong>
+    <p id="monitorStatus" role="status"></p>
+    <p data-t="monitorScope">Two tracked test addresses only. Not total usage or earnings.</p>
+  </div>
+  <aside class="monitor-aside"><h2 data-t="monitorEvidence">Preprod transaction evidence</h2>
+    <p data-t="monitorEvidenceCopy">Open the full dashboard to see the confirmed join, grant, redemption and exit records.</p>
+    <a href="/dashboard" data-t="monitorOpen">Open full dashboard</a>
+  </aside>
+</section>
+<p class="result" id="notice" role="status" hidden></p>
+<div id="receipt" hidden><a id="receiptLink" target="_blank" rel="noopener noreferrer" data-t="verify">View transaction</a><button id="checkReceipt" type="button" class="secondary" data-t="check">Check chain</button></div>
+</main>
+<script type="module" src="/parity/app.mjs"></script></body></html>

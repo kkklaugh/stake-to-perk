@@ -1,0 +1,51 @@
+[hidden] { display: none !important; }
+body { background: #f5f8f6; }
+.gate-nav-actions { display: flex; gap: .9rem; align-items: center; }
+.gate-nav-actions #language { min-height: 44px; }
+.gate-wrap { max-width: 1000px; padding-block: clamp(24px,5vw,48px) 48px; }
+.gate-network { color: #385f4e; font-size: .88rem; font-weight: 700; letter-spacing: .035em; }
+.gate-intro h1 { font-size: clamp(1.78rem,4.5vw,2.85rem); line-height: 1.18; margin: .45rem 0 1.15rem; }
+.gate-steps { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); list-style: none; margin: 0 0 1.35rem; padding: 0; }
+.gate-steps li { display: flex; gap: .4rem; align-items: center; min-width: 0; padding: .4rem .25rem .68rem; border-block-end: 1px solid #cbd9d0; color: #4d6258; font-size: .88rem; }
+.gate-steps b { display: grid; place-items: center; inline-size: 23px; block-size: 23px; flex: none; border: 1px solid #839e8f; border-radius: 50%; font-size: .8rem; }
+.gate-steps [aria-current=step] { border-block-end: 2px solid #154538; color: #154538; font-weight: 700; }
+.gate-steps [aria-current=step] b { background: #154538; border-color: #154538; color: white; }
+.gate-steps [data-complete] b { background: #e2eee5; color: #154538; font-size: 0; }
+.gate-steps [data-complete] b::after { content: "✓"; font-size: .8rem; }
+.gate-work { max-width: 790px; }
+.gate-card { border: 1px solid #cddbd2; background: #fff; border-radius: 21px; padding: clamp(17px,4vw,34px); }
+.gate-card h2 { font-size: clamp(1.36rem,3vw,1.8rem); color: #143c2f; }
+.gate-card h2[tabindex]:focus:not(:focus-visible) { outline: none; }
+.gate-card > p,.gate-exit p { margin: .68rem 0 0; color: #425d51; }
+.gate-card .gate-plan { color: #23513f; font-weight: 625; }
+.gate-card form,.gate-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-block-start: 1.12rem; }
+.gate-card label { flex-basis: 100%; font-size: .9rem; font-weight: 650; }
+.gate-card input,.gate-card select { flex: 1 1 220px; min-width: 0; min-height: 46px; font: inherit; color: var(--ink); padding: .55rem .75rem; border: 1px solid #aebfb3; border-radius: 12px; background: #fafcfb; }
+.gate-card button,.gate-card a,.gate-back { min-height: 44px; }
+.gate-card button { cursor: pointer; }
+.gate-card button:disabled { opacity: .56; cursor: not-allowed; }
+.gate-card > button,.gate-card > a { margin-block-start: .9rem; }
+.gate-status:empty { display: none; }
+.gate-card .gate-inset { padding: .8rem .95rem; border-radius: 12px; background: #edf4ee; color: #204637; }
+.gate-receipt,.gate-practice { display: inline-flex; align-items: center; color: #275e49; text-decoration: underline; text-underline-offset: 4px; }
+.gate-card .gate-state { margin: 0 0 .55rem; color: #3e6755; font-size: .88rem; font-weight: 700; }
+#result[data-state=error] .gate-state,#result[data-state=revoked] .gate-state { color: #784b32; }
+.gate-card article { margin-block-start: .85rem; background: #edf6ee; padding: .9rem; border-radius: 12px; overflow-wrap: anywhere; }
+.gate-card article h3 { margin: 0 0 .35rem; }
+.gate-exit { margin-block-start: 1.05rem; padding-block-start: .8rem; border-block-start: 1px solid var(--line,#dbe4dd); }
+.gate-exit p,.gate-note { font-size: .87rem; color: #4f675a; }
+.gate-back { margin-top: .65rem; border: 0; background: transparent; color: #275e49; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.gate-note { margin-top: 1.45rem; }
+.gate-practice { min-height: 44px; font-size: .88rem; }
+.gate-card :focus-visible,.gate-back:focus-visible { outline: 2px solid #216448; outline-offset: 3px; }
+@media (max-width: 560px) {
+  .gate-nav { min-height: 64px; gap: .4rem; }
+  .gate-nav .brand span { margin-left: 5px; }
+  .gate-nav-actions { gap: .4rem; }
+  .gate-steps li { flex-direction: column; gap: .26rem; align-items: center; text-align: center; padding-inline: .08rem; font-size: .72rem; }
+  .gate-actions > button,.gate-card form > button,.gate-card form input,.gate-card select { width: 100%; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .gate-card:not([hidden]),#unlocked:not([hidden]) { animation: gate-enter .24s ease-out both; }
+  @keyframes gate-enter { from { opacity: .35; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+}
