@@ -1,7 +1,18 @@
 import {walletControls} from '/wallet-controls.mjs';
+import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {paymentKeyFromHex,WalletSession} from '/wallet.mjs';
 
 const copy = {
+  merchantSettings: ['商家設定', 'Merchant settings'],
+  managePlans: ['方案管理', 'Manage plans'],
+  noSavedPlan: ['目前沒有已儲存的方案。可新增方案，或在下方找回既有方案。','No saved plans. Create a plan or recover an existing one below.'],
+  viewPlan: ['查看', 'View'],
+  planSummary: ['方案摘要', 'Plan summary'],
+  planStatusLabel: ['訂閱狀態','Subscription status'],
+  visibilityLabel: ['目錄狀態','Visibility'],
+  minimumLabel: ['最低質押額','Minimum stake'],
+  chainDetails: ['鏈上紀錄與其他操作','On-chain details and other actions'],
+  publicationBlock: ['發布區塊','Publication block'],
   merchantName: ['商家名稱','Merchant name'],
   saveMerchantName: ['儲存商家名稱','Save merchant name'],
   viewPublicDirectory: ['前往公開目錄','View public directory'],
@@ -24,7 +35,7 @@ const copy = {
   stakeSetup: ['前往質押註冊', 'Set up stake registration'],
   manage: ['新增方案內容', 'Add plan details'],
   recover: ['找回已建立的方案', 'Recover a published plan'],
-  recoverHelp: ['建立方案與公開上架是兩件事。可貼邀請連結找回已發布的方案，核對後再決定是否公開。','Creating a plan does not list it publicly. Recover a published plan with its invitation, then choose whether to list it.'],
+  recoverHelp: ['可貼上邀請連結，或找回這台裝置上次建立的方案。','Paste an invitation or recover the last plan created on this device.'],
   inviteLabel: ['方案邀請連結', 'Plan invitation'],
   inspect: ['核對鏈上方案', 'Verify on Preprod'],
   lastPlan: ['使用此裝置的上次方案', 'Use last plan on this device'],
@@ -45,7 +56,7 @@ const copy = {
   savePlan: ['歸戶並保存到此裝置', 'Save to this merchant on this device'],
   savedPlan: ['已保存到此裝置', 'Saved on this device'],
   saveFailed: ['此裝置無法保存方案。','This device could not save the plan.'],
-  devicePlans: ['此裝置保存的商家方案', 'Merchant plans saved on this device'],
+  devicePlans: ['選擇方案', 'Select a plan'],
   ownerMismatch: ['此方案以另一支付憑證發布，請用原創作者錢包註冊。','A different payment credential published this plan. Register the original creator wallet.'],
   sharedHeading: ['公開上架方案', 'Public listings'],
   sharedUnavailable: ['共享目錄暫未連線。既有邀請仍可核對。', 'The shared directory is unavailable. You can still verify an invitation.'],
@@ -78,7 +89,11 @@ const copy = {
   walletChoice: ['選擇 CIP-30 錢包', 'Select a CIP-30 wallet'],
   connect: ['連接錢包', 'Connect wallet'],
   disconnect: ['中斷連線', 'Disconnect'],
-  google: ['Google 錢包入口', 'Google wallet entry'],
+  google: ['UTXOS · 使用 Google 登入', 'UTXOS · Continue with Google'],
+  googleName: ['UTXOS 錢包','UTXOS wallet'],
+  googleComing: ['正在準備 Google 登入…','Preparing Google sign-in…'],
+  googleUnavailable: ['Google 登入暫時不可用。可重開錢包選單再試。','Google sign-in is unavailable. Reopen the wallet menu to try again.'],
+  googleFailed: ['未能連接 UTXOS。請允許彈出視窗，並用 Preprod 帳戶重試。','Could not connect to UTXOS. Allow pop-ups and retry with a Preprod account.'],
   member: ['會員狀態', 'Member status'],
   creator: ['創作者狀態', 'Creator status'],
   retry: ['重新查詢', 'Refresh directory'],
@@ -114,8 +129,6 @@ let walletState = 'noWallet';
 let memberState = 'noWallet';
 let creatorState = 'noWallet';
 let settingsState;
-let directoryState = 'checking';
-let listing;
 let directoryRefreshing = false;
 let merchantOwner;
 let merchantAddress;
@@ -207,18 +220,13 @@ function render() {
   retry.setAttribute('aria-disabled', String(directoryRefreshing));
   retry.setAttribute('aria-busy', String(directoryRefreshing));
   if (merchantPage) {
-    retry.hidden = !directoryRefreshing && directoryState !== 'unknown' && sharedAvailable;
+    retry.hidden = !directoryRefreshing && sharedAvailable;
     renderSetup();
   } else {
     const label = t(directoryRefreshing ? 'checking' : 'retry');
     id('retry-label').textContent = label;
     retry.title = label;
-    id('directory-status').textContent = directoryRefreshing ? t('checking') : listing ? '' : t(directoryState);
-    id('store').hidden = !listing;
-    id('directory-actions').hidden = !listing;
-    if (listing) id('plan-status').textContent = t({
-      ended:'plansClosed', upcoming:'plansSoon', active:'plansOpen'
-    }[listing.status]);
+    id('directory-status').textContent = directoryRefreshing ? t('checking') : '';
   }
   renderPublicControls();
 }
@@ -231,27 +239,10 @@ async function read(path, body) {
   if (!response.ok) throw new Error('Preprod read unavailable');
   return response.json();
 }
-async function loadDirectory() {
-  try {
-    const result = await read('/v1/plans');
-    if (result.network !== 'preprod' || !Array.isArray(result.plans) || result.plans.length > 1) throw Error();
-    if (result.plans.length) {
-      const [plan] = result.plans;
-      if (plan.network !== 'preprod' || !['active','upcoming','ended'].includes(plan.status)) throw Error();
-      listing = plan;
-    } else {
-      listing = null;
-    }
-    directoryState = 'noPlans';
-  } catch {
-    listing = null;
-    directoryState = 'unknown';
-  }
-  render();
-}
 function clearWallet(state) {
   ++generation;
   session.disconnect();
+  clearHostedConnection();
   merchantOwner = merchantAddress = null;
   merchantName = '';
   returnedReady = false;
@@ -282,10 +273,12 @@ async function stillConnected(token) {
 async function connect(providerId, expectedAddress) {
   clearWallet('connecting');
   const token = generation;
-  const result = await session.connect(window.cardano, providerId);
+  const isHosted=providerId===walletProviderID;
+  const available=isHosted ? {[walletProviderID]:getHostedWalletProvider()} : window.cardano;
+  const result = await session.connect(available,providerId);
   if (token !== generation) return;
   if (!session.current) {
-    clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing'}[result.state] ?? 'error');
+    clearWallet({denied:'denied','wrong-network':'wrong'}[result.state] ?? (isHosted ? 'googleFailed' : result.state==='missing' ? 'missing' : 'error'));
     return;
   }
   if(expectedAddress && session.current.address!==expectedAddress) {
@@ -359,6 +352,7 @@ async function checkCreator(wallet, settings, token) {
 
 const walletUi = walletControls({
   session,connect,t,
+  hosted:{id:walletProviderID,prepare:prepareHostedWallet},
   disconnect:()=>clearWallet('noWallet'),
   recheck:active=>session.current===active && stillConnected(generation)
 });
@@ -367,7 +361,7 @@ async function refreshDirectory() {
   directoryRefreshing = true;
   render();
   try {
-    await Promise.all([loadDirectory(), loadSharedDirectory()]);
+    await loadSharedDirectory();
   } finally {
     directoryRefreshing = false;
     render();
@@ -390,21 +384,27 @@ function renderSetup() {
   id('registration-result').textContent = merchantOwner
     ? registration==='merchantNameInvalid' ? t(registration) : t('registerOk')+' · '+merchantName
     : registration === 'noWallet' && session.current ? '' : t(registration);
-  id('stake-setup').hidden = registration !== 'registerStakeFirst' && creatorState !== 'unregistered';
+  id('registration-help').hidden = Boolean(merchantOwner);
+  id('stake-setup').hidden = Boolean(merchantOwner) || (registration !== 'registerStakeFirst' && creatorState !== 'unregistered');
   id('manage-merchant').hidden = !merchantOwner;
   id('inspect').disabled = reviewState === 'checking';
-  id('review-result').textContent = reviewState ? t(reviewState) : returnedInput && !session.current ? t('returnedConnect') : '';
+  id('review-result').textContent = reviewState && !['returnedPlan','savedPlan'].includes(reviewState) ? t(reviewState) : returnedInput && !session.current ? t('returnedConnect') : '';
   id('imported-plan').hidden = !review;
   if (!review) {
     id('copy-invite').hidden = true;
+    id('no-saved-plan').hidden = savedPlans().length>0;
     return;
   }
-  const publicStatus = (listing?.id === review.policy || sharedListings.some(plan=>plan.policy===review.policy)) ? 'listed' : !sharedAvailable ? 'listingUnknown' : 'private';
+  id('no-saved-plan').hidden = true;
+  const publicStatus = sharedListings.some(plan=>plan.policy===review.policy) ? 'listed' : !sharedAvailable ? 'listingUnknown' : 'private';
   const minimum = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6}).format(Number(review.minimum)/1e6);
-  id('plan-facts').textContent = [t('published'),t(review.status),t(publicStatus),minimum+' tADA','#'+review.publicationBlock].join(' · ');
+  id('plan-state').textContent = t(review.status);
+  id('plan-visibility').textContent = t(publicStatus);
+  id('plan-minimum').textContent = minimum+' tADA';
+  id('plan-block').textContent = t('publicationBlock')+' #'+review.publicationBlock;
   id('view-publication').href = 'https://preprod.cardanoscan.io/transaction/'+review.publicationTxHash;
   id('copy-invite').hidden = merchantOwner !== review.merchantId;
-  id('save-plan').hidden = !merchantOwner || merchantOwner !== review.merchantId;
+  id('save-plan').hidden = !merchantOwner || merchantOwner !== review.merchantId || savedPlans().some(plan=>plan.policy===review.policy);
 }
 async function registerMerchant() {
   const name = cleanMerchantName(id('merchant-name').value);
@@ -510,6 +510,7 @@ function savedPlans() {
 function renderSaved() {
   const saved = savedPlans();
   id('device-plan-control').hidden = !saved.length;
+  id('no-saved-plan').hidden = Boolean(saved.length || review);
   id('device-plans').replaceChildren(...saved.map(item=>new Option(item.policy.slice(0,12)+'…',item.path)));
 }
 function loadInvitation(value) {
@@ -570,7 +571,7 @@ function saveReviewed(fromCreation) {
     reviewState = fromCreation ? 'returnedPlan' : 'savedPlan';
     renderSaved();
     if (fromCreation) requestAnimationFrame(()=>{
-      if (reviewState==='returnedPlan') id('review-result').scrollIntoView({block:'center',behavior:'instant'});
+      if (reviewState==='returnedPlan'&&!matchMedia('(min-width:1000px) and (min-height:650px)').matches) id('imported-plan').scrollIntoView({block:'nearest',behavior:'instant'});
     });
   } catch { reviewState = 'saveFailed'; }
 }
@@ -591,9 +592,10 @@ async function loadSharedDirectory() {
   render();
 }
 function renderPublicControls() {
+  if(merchantPage) id('portal-directory-status').hidden = sharedAvailable || directoryRefreshing;
   const count = sharedListings.length;
   const marker = language+':'+JSON.stringify(sharedListings);
-  id('shared-help').textContent = t(sharedAvailable ? (count?'publicHelp':'noneListed') : 'sharedUnavailable');
+  id('shared-help').textContent = directoryRefreshing || (sharedAvailable&&count) ? '' : t(sharedAvailable ? 'noneListed' : 'sharedUnavailable');
   if (!merchantPage && marker !== id('shared-list').dataset.marker) {
     id('shared-list').dataset.marker = marker;
     const fmt = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6});
@@ -627,9 +629,9 @@ function renderPublicControls() {
   }
   if (!merchantPage) return;
   const owned = Boolean(review && merchantOwner === review.merchantId && merchantAddress && merchantName);
-  const eligible = owned && sharedAvailable && listing?.id !== review.policy;
+  const eligible = owned && sharedAvailable;
   const listed = eligible && sharedListings.some(plan=>plan.policy===review.policy);
-  id('publish-plan').hidden = !owned || listing?.id === review?.policy || listed;
+  id('publish-plan').hidden = !owned || listed;
   id('unlist-plan').hidden = !eligible || !listed;
   id('show-public-directory').hidden = !listed;
   id('publish-plan').disabled = visibilityBusy || !sharedWritable;

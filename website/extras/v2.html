@@ -10,7 +10,7 @@
 <script type="module" src="/v2.mjs"></script>
 <link rel="stylesheet" href="/surface.css">
 </head>
-<body>
+<body class="v2-marketplace-page">
 <header><nav aria-label="Dyad">
 <a href="/"><i aria-hidden="true"></i>Dyad</a>
 <div class="tools">
@@ -47,7 +47,8 @@
 </div>
 <div id="wallet-choices" class="wallet-choices"></div>
 <p id="wallet-message" role="status" hidden></p>
-<a class="wallet-choice google-wallet" href="/demo-google"><span class="wallet-icon" aria-hidden="true">G</span><span data-text="google"></span><span class="wallet-choice-meta" aria-hidden="true">↗</span></a>
+<button id="wallet-google" class="wallet-choice google-wallet" type="button" disabled><span class="wallet-icon" aria-hidden="true">G</span><span data-text="google"></span><span class="wallet-choice-meta" id="wallet-google-state" aria-hidden="true"></span></button>
+<p class="wallet-help" id="wallet-google-feedback" role="status" hidden></p>
 <p class="wallet-help" data-text="walletNetworkHelp"></p>
 </dialog>
 <main>
@@ -63,16 +64,10 @@
 </button>
 </div>
 <div class="directory-grid">
-<article id="store" class="directory-block" hidden>
-<h3>Dyad Studio</h3>
-<p id="plan-status"></p>
-</article>
-<div class="directory-shared directory-block">
-<h3 data-text="sharedHeading"></h3>
+<div class="directory-shared" tabindex="0" role="region" aria-labelledby="directory-heading">
 <p id="shared-help" role="status"></p>
 <div class="shared-list" id="shared-list"></div>
 </div>
 </div>
-<div class="directory-actions" id="directory-actions" hidden><a class="action" href="/merchant" data-text="overview"></a></div>
 </section>
 </main></body></html>

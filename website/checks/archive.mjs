@@ -9,7 +9,7 @@ globalThis.fetch=()=>{calls++;throw Error('No external IO during archive checks'
 const api=(await import('../api/dyad.mjs')).default;
 const get=path=>api.fetch(new Request('https://'+process.env.VERCEL_URL+'/api/dyad?__dyad_path='+path));
 const expected={
- '/google/google-wallet.mjs':'852e969d09de7a8b9c74515181e0b063d314081817c82d91963a967cb50f7bc3',
+ '/google/google-wallet.mjs':'53aaf6112e07c6001071bd9039e670e6bc77075066e3fec7a7c5e7703dbfa263',
  '/google/utxos-browser.mjs':'8a54e985fc03748acd1e796517fec39b29c91a84ee54312fb50c3dcbe3304fd8',
  '/member-gate':'d16d4f51da57f04512946f38fdaf96c6805c709972a17b00ceadb09162df474b',
  '/member-gate.css':'103b739ea6527b3511156cf36e191523c3829ca57a0c1c1cadf5ab64b2757c87',

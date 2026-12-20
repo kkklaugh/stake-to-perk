@@ -1,7 +1,7 @@
 import {discoverWallets,walletCoinValue} from '/wallet.mjs';
 import {displayWalletAddress} from '/wallet-address.mjs';
 
-export function walletControls({session,connect,disconnect,recheck,t}) {
+export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
   const get = id=>document.getElementById(id);
   const widget = get('wallet-widget');
   const trigger = get('wallet-toggle');
@@ -9,6 +9,8 @@ export function walletControls({session,connect,disconnect,recheck,t}) {
   const chooser = get('wallet-chooser');
   const choices = get('wallet-choices');
   const copyStatus = get('wallet-copy-status');
+  const hostedButton=get('wallet-google');
+  let hostedState='idle';
   let open = false;
   let pinned = false;
   let current;
@@ -20,6 +22,7 @@ export function walletControls({session,connect,disconnect,recheck,t}) {
   let language;
 
   function name(id) {
+    if(id===hosted?.id) return t('googleName');
     return discoverWallets(window.cardano).find(wallet=>wallet.id===id)?.name || id;
   }
   function number(value) {
@@ -98,6 +101,28 @@ export function walletControls({session,connect,disconnect,recheck,t}) {
       choices.append(empty);
     }
   }
+  function paintHosted() {
+    if (!hostedButton || !hosted) return;
+    hostedButton.disabled=hostedState!=='ready'||state==='connecting';
+    hostedButton.setAttribute('aria-busy',String(hostedState==='loading'));
+    get('wallet-google-state').textContent=hostedState==='ready'?'↗':'';
+    const feedback=get('wallet-google-feedback');
+    feedback.hidden=hostedState!=='loading'&&hostedState!=='unavailable';
+    feedback.textContent=feedback.hidden?'':t(hostedState==='loading'?'googleComing':'googleUnavailable');
+  }
+  async function prepareHostedChoice() {
+    if (!hosted || !hostedButton || hostedState==='loading' || hostedState==='ready') return;
+    hostedState='loading';
+    paintHosted();
+    try { hostedState=await hosted.prepare()?'ready':'unavailable'; }
+    catch { hostedState='unavailable'; }
+    paintHosted();
+  }
+  if(hostedButton) hostedButton.onclick=()=>{
+    if (hostedState!=='ready'||state==='connecting') return;
+    selected=t('googleName');
+    void connect(hosted.id);
+  };
   function showChooser() {
     show(false);
     selected='';
@@ -105,13 +130,15 @@ export function walletControls({session,connect,disconnect,recheck,t}) {
     if (!chooser.open) chooser.showModal();
     paintStatus();
     trigger.setAttribute('aria-expanded','true');
-    (choices.querySelector('button') || get('wallet-close')).focus();
+    (choices.querySelector('button') || (!hostedButton?.disabled&&hostedButton) || get('wallet-close')).focus();
+    void prepareHostedChoice();
   }
   function paintStatus() {
     const message=get('wallet-message');
     message.hidden=state==='noWallet'||state==='connected';
     message.textContent=message.hidden?'':t(state)+(state==='connecting' && selected ? ' · '+selected : '');
     for (const button of choices.querySelectorAll('button')) button.disabled=state==='connecting';
+    paintHosted();
   }
   trigger.onclick = ()=>{
     if (!current) showChooser();
@@ -198,7 +225,7 @@ export function walletControls({session,connect,disconnect,recheck,t}) {
     },
     connected() {
       if (chooser.open) chooser.close();
-      show(true,true);
+      show(false);
     }
   };
 }

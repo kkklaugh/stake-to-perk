@@ -121,3 +121,63 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
   .directory-refresh-arrow,.directory-refresh-mark{transition:none}
   .directory-refresh[aria-busy=true] .directory-refresh-mark svg{animation:none}
 }
+
+/* Straightforward dashboard hierarchy, shared with the compact directory. */
+.portal-sections>.portal-panel{
+  display:flex;flex-direction:column;gap:13px;
+  min-width:0;border:0;border-radius:24px;padding:clamp(17px,3vw,32px);
+}
+.portal-sections{align-items:stretch}
+.portal-panel h2{font-size:clamp(1.23rem,2vw,1.55rem);margin:0;letter-spacing:-.02em}
+.portal-panel h3{font-size:1.03rem;margin:0}
+.portal-panel p,.portal-panel h2+p{margin:0}
+.portal-panel p:empty{display:none}
+.portal-panel #merchant-profile,.portal-panel #device-plan-control{margin:0}
+.portal-panel label{display:block;font-size:.88rem;font-weight:650;margin-bottom:6px}
+.portal-panel #merchant-name{margin:0 0 7px}
+.portal-panel #merchant-name-help,.portal-panel #registration-help,.portal-panel #no-saved-plan{font-size:.88rem;line-height:1.5}
+.portal-panel #register-merchant{margin-top:10px}
+.portal-panel-actions{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px}
+.portal-panel-actions a{margin-top:3px}
+.portal-control-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.portal-control-row select{width:100%}
+.portal-plan-result{display:grid;gap:13px;padding:clamp(13px,2vw,20px);border-radius:17px;background:var(--dyad-panel-raised);overflow-wrap:anywhere}
+.portal-plan-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;margin:0}
+.portal-plan-facts dt{font-size:.78rem;color:var(--dyad-muted);margin:0 0 4px}
+.portal-plan-facts dd{margin:0;font-size:.91rem;font-weight:650;color:var(--dyad-ink)}
+.portal-plan-facts #plan-minimum{font-variant-numeric:tabular-nums}
+.portal-primary-actions#directory-visibility{margin:0;gap:8px}
+.portal-plan-panel .portal-primary-actions>*{margin:0;min-height:44px;display:inline-flex;align-items:center}
+.portal-plan-panel .portal-primary-actions button.portal-primary:not(:disabled){background:var(--dyad-primary);color:var(--dyad-inverse)}
+.portal-plan-panel .portal-primary-actions button.portal-primary:hover:not(:disabled){background:var(--dyad-primary-hover);color:var(--dyad-inverse)}
+.portal-disclosure summary{font-size:.89rem;color:var(--dyad-ink);font-weight:650}
+.portal-disclosure>p,.portal-disclosure .tools{margin-top:7px}
+.portal-disclosure form{margin-bottom:0}
+.portal-recovery{margin-top:auto}
+.portal-panel .portal-directory-status{margin:0}
+.portal-inline-status{font-size:.84rem;line-height:1.48}
+.marketplace-directory .directory-grid{margin-top:13px}
+.marketplace-directory .shared-list:not(:empty){margin-top:0}
+.marketplace-directory .shared-list details{padding:16px 18px}
+.marketplace-directory .shared-list summary{font-size:1.03rem}
+@media(max-width:450px){.portal-plan-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Desktop workspace: header and primary controls do not move with long lists. */
+@media(min-width:1000px) and (min-height:650px){
+  body:is(.v2-marketplace-page,.v2-merchant-page){display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
+  body:is(.v2-marketplace-page,.v2-merchant-page)>header{flex:none;position:relative;z-index:10}
+  body:is(.v2-marketplace-page,.v2-merchant-page)>main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;padding-bottom:18px}
+  body:is(.v2-marketplace-page,.v2-merchant-page) .intro{flex:none;padding:clamp(14px,2.7vh,26px) 0}
+  .v2-marketplace-page .marketplace-directory{
+    display:flex;flex-direction:column;flex:0 1 auto;min-height:0;margin:0;
+    max-height:100%;
+  }
+  .v2-marketplace-page .directory-heading{flex:none}
+  .v2-marketplace-page .directory-grid{min-height:0;display:flex}
+  .v2-marketplace-page .directory-shared{overflow:auto;overscroll-behavior:contain;width:100%;padding:4px}
+  .v2-merchant-page .portal-sections{flex:1;min-height:0;margin:0;grid-template-rows:minmax(0,1fr)}
+  .v2-merchant-page .portal-panel{overflow:auto;overscroll-behavior:contain;scroll-padding:18px}
+  .v2-merchant-page .portal-panel>*{flex:none}
+  .v2-merchant-page .portal-panel-actions{position:sticky;bottom:0;background:var(--dyad-panel);padding-block:5px}
+  .v2-merchant-page .portal-primary-actions{position:sticky;bottom:0;z-index:2;background:var(--dyad-panel-raised)}
+}

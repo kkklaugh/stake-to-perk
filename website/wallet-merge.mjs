@@ -119,6 +119,24 @@ let a=change(adapter,'export let googleConfigured=false;','export let googleConf
 a=change(a,"      ({Web3Wallet,Serialization,Cardano}=await import('./utxos-browser.mjs'));\n","");
 a=change(a,"if(!googleConfigured)throw Error('google-unconfigured');","if(!googleReady)throw Error('google-unconfigured');");
 a=change(a,"    await hosted.disable();\n    hosted=active=null;\n    el('disconnect').click();","    const connectedToHosted=!!active;\n    await hosted.disable();\n    hosted=active=null;\n    if(connectedToHosted)el('disconnect').click();");
+// Make the existing hosted provider reusable from V2, which doesn't have
+// the legacy Google-panel DOM. Loading never opens a wallet window.
+a=change(a,"  el('google-status').textContent=messages[mode][isZh()?1:0];",
+  "  const status=el('google-status');if(status)status.textContent=messages[mode][isZh()?1:0];");
+a=change(a,"  new MutationObserver(updateCopy).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});",
+  "  if(el('google-status'))new MutationObserver(updateCopy).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});");
+a=change(a,"      el('google-logout').hidden=false;el('google-sign-check').hidden=false;",
+  "      for(const id of ['google-logout','google-sign-check']){const control=el(id);if(control)control.hidden=false;}");
+a=change(a,"export function clearHostedConnection(){active=null;if(globalThis.document)el('google-sign-check').hidden=true;}",
+  "export function clearHostedConnection(){active=null;const check=globalThis.document?.getElementById('google-sign-check');if(check)check.hidden=true;}");
+a=change(a,"void loadProvider();",
+  "const configLoad=loadProvider();\nexport async function prepareHostedWallet(){await configLoad;if(googleConfigured)await ensureHostedWallet();return googleReady;}\nexport const getHostedWalletProvider=()=>googleReady?provider:null;");
+a=change(a,"el('disconnect').addEventListener('click',clearHostedConnection);",
+  "el('disconnect')?.addEventListener('click',clearHostedConnection);");
+a=change(a,"el('google-logout').addEventListener('click',async()=>{",
+  "el('google-logout')?.addEventListener('click',async()=>{");
+a=change(a,"el('google-sign-check').addEventListener('click',async()=>{",
+  "el('google-sign-check')?.addEventListener('click',async()=>{");
 put('public/google/google-wallet.mjs',a);
 let b=change(files.get('public/google/live.mjs'),'walletProviderID,googleConfigured,googleConnectionIssue','walletProviderID,googleConfigured,googleReady,ensureHostedWallet,googleConnectionIssue');
 b=change(b,"if(/^\\/demo-google(?:\\.html)?\\/?$/.test(location.pathname))history.replaceState","const preferHosted=/^\\/demo-google(?:\\.html)?\\/?$/.test(location.pathname);\nlet preferHostedPending=preferHosted;\nif(preferHosted)history.replaceState");

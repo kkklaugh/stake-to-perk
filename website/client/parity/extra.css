@@ -315,3 +315,42 @@ main.shell[tabindex="-1"]:focus,
 main.shell :is(h1,h2,p)[tabindex="-1"]:focus,
 main.shell :is(#phaseIntro,#publishTitle,#switchHeading,#queryResult,#walletStatus,#notice,#cleanupReport):focus,
 dialog.preview:focus {outline:none}
+
+/* Larger testnet workspaces use a stable frame instead of a scrolling document.
+   Exceptional detail still remains reachable inside the step and at zoom. */
+@media(min-width:1000px) and (min-height:650px){
+ html[data-mode="wallet-beta"] body{
+  height:100dvh;min-height:0;overflow:hidden;display:flex;flex-direction:column
+ }
+ html[data-mode="wallet-beta"] .topbar{flex:none}
+ html[data-mode="wallet-beta"] .header-inner{min-height:60px;padding-block:7px}
+ html[data-mode="wallet-beta"] body>.google-mode{flex:none;margin-block:6px;padding-block:7px}
+ html[data-mode="wallet-beta"] body>.google-mode p{margin-block:4px}
+ html[data-mode="wallet-beta"] body>main.shell,
+ html[data-mode="wallet-beta"] body>#prep{
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:14px;padding:10px 8px 16px
+ }
+ html[data-mode="wallet-beta"] #prep{max-width:64rem;margin-block:0}
+ html[data-mode="wallet-beta"] #prep .prepList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-block:14px}
+ html[data-mode="wallet-beta"] #prep .prepList li{display:block;padding:12px;min-width:0}
+ html[data-mode="wallet-beta"] #prep p{margin-block:8px;line-height:1.48}
+ html[data-mode="wallet-beta"] main :is(.flow-steps,.wallet-bar){margin-block:3px 9px}
+ html[data-mode="wallet-beta"] .flow-steps li{padding-block:7px}
+ html[data-mode="wallet-beta"] .flow-steps b{border:0;border-radius:0;background:none;color:inherit}
+ html[data-mode="wallet-beta"] main :is(.support-card,#walletStart,#memberSwitch){padding:clamp(14px,2.1vh,22px)}
+ html[data-mode="wallet-beta"] main .member-grid{gap:13px}
+ html[data-mode="wallet-beta"] main.terms-flow{max-width:56rem}
+ html[data-mode="wallet-beta"] #dateTerms{
+  grid-template-columns:repeat(3,minmax(0,1fr));max-width:none;gap:8px 12px;margin-block:9px
+ }
+ html[data-mode="wallet-beta"] #dateTerms .project-field{grid-column:auto}
+ html[data-mode="wallet-beta"] #dateTerms input{min-height:40px}
+ html[data-mode="wallet-beta"] main :is(#manualControls,#creatorDraftActions,#creatorSuccess .publish-result__actions){
+  position:sticky;bottom:0;z-index:3;margin-block:6px 0;padding:5px 0;background:var(--dyad-panel,#f6f8f7)
+ }
+ html[data-mode="wallet-beta"] main :is(#creator,#member)>button.full:not([hidden]){
+  position:sticky;bottom:5px;z-index:2
+ }
+ html[data-mode="wallet-beta"] dialog.preview[open]{max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain}
+ html[data-mode="wallet-beta"] dialog.preview[open] #sign:not([hidden]){position:sticky;bottom:0;z-index:2}
+}
