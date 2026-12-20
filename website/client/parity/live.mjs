@@ -12,6 +12,7 @@ if(merchantCreation){
  document.body.classList.add('merchant-creation');
  $('flowSwitch').hidden=true;$('flowJoin').hidden=true;
  document.querySelector('a.brand').href='/v2/merchant';
+ document.querySelector('a.brand span').textContent='Dyad';
 }
 let proposal=null;
 const stored=(name,address)=>{try{return JSON.parse(localStorage.getItem("dyad-demo:"+name+":"+address)??sessionStorage.getItem("dyad-demo:"+name+":"+address)??"null")}catch{return null}};

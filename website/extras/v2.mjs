@@ -152,7 +152,7 @@ if (merchantPage) {
 const t = key => copy[key][language];
 function render() {
   document.documentElement.lang = language ? 'en' : 'zh-Hant';
-  document.title = t(merchantPage ? 'creatorEntry' : 'title')+' · Stake to Perk';
+  document.title = t(merchantPage ? 'creatorEntry' : 'title')+' · Dyad';
   document.querySelectorAll('[data-text]').forEach(element => {
     element.textContent = t(element.dataset.text);
   });
