@@ -527,9 +527,5 @@ body:is(.v2-marketplace-page,.v2-merchant-page) #evergreen-review button.slide-g
 #positions :is(.position-yield-note,.position-yield-rate,.position-yield-daily){font-size:.69rem;line-height:1.35;color:#3c5e50}
 #positions .position-yield-rate{opacity:.9}
 #positions .position-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-#positions .position-details{font-size:.72rem;color:#34584a;min-width:0;max-width:100%}
-#positions .position-details summary{cursor:pointer;font-weight:600}
-#positions .position-details a{display:block;overflow-wrap:anywhere;color:#34584a;margin-top:5px}
-#positions .position-details[open]{flex-basis:100%}
 #positions .position-actions{margin:0;margin-left:auto}
 @media(min-width:1450px){#positions .evergreen-offer{grid-template-columns:minmax(0,.82fr) minmax(0,1fr);align-items:start}#positions .position-footer{grid-column:1/-1}}

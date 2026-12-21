@@ -67,7 +67,6 @@ const copy = {
   rewardRate:['試算年化 2.5%・每期重計・非實際入帳','Illustrative 2.5% annual rate · resets each epoch · not actual rewards'],
   rewardWaiting:['質押尚未核對生效，暫不累計','Accrual starts after the stake snapshot is verified'],
   rewardDaily:['生效後每日試算','Estimated daily yield once active'],
-  rewardTechnical:['鏈上交易詳情','On-chain transaction'],
   rewardUnavailable:['暫時無法取得本期起點','Current epoch start unavailable'],
   rewardStale:['等待更新鏈上狀態，暫停計數','Waiting for chain refresh · counter paused'],
   rewardActive:['依本期經核對的質押部位估算','Estimated from verified active stake for this epoch'],
@@ -401,11 +400,7 @@ function renderPosition() {
     const rate=make('p',t('rewardRate'));rate.className='position-yield-rate';
     yieldPanel.append(yieldLabel,numberLine,note,daily,rate);
     rewardCounters.push({value,note,position:p});
-    const detail=make('details');detail.className='position-details';
-    const detailHeading=make('summary',t('rewardTechnical'));
-    const tx=make('a',p.txHash+'#'+p.outputIndex);tx.href='https://preprod.cardanoscan.io/transaction/'+p.txHash;
-    tx.target='_blank';tx.rel='noopener noreferrer';detail.append(detailHeading,tx);
-    const footer=make('div');footer.className='position-footer';footer.append(detail,actions);
+    const footer=make('div');footer.className='position-footer';footer.append(actions);
     row.append(summary,yieldPanel,footer);
     return row;
   })));
