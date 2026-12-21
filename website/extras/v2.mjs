@@ -244,6 +244,8 @@ let shop = merchantId.test(link.searchParams.get('merchant')) ? link.searchParam
 let walletState='noWallet', memberState='noWallet', creatorState='noWallet', directoryState='checking';
 let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
+let marketMode='stake';
+const marketModeTabs=['pay','stake','yield'];
 let directoryRenderKey='',pendingChoice=null,selectedTier=getTier(link.searchParams.get('tier'))?.id??null;
 let freshJoin=null,freshReceipt=null,successNotice=null,waitDismissed=false,foregroundJobs=new Set();
 let islandPhase='',islandKind='',islandKey='',islandTimer=null,islandNoticeOwner=null,manualWaitOpen=false;
@@ -498,6 +500,7 @@ function render() {
     $('directory-status').textContent=directoryState==='ready'?'':t(directoryState);
     $('shared-help').textContent=directoryState==='ready'&&!listings.length?t('emptyDirectory'):'';
     refreshState('retry',directoryState==='checking');
+    renderMarketMode();
     renderCatalogue();
     renderPosition();
     refreshState('check-position',memberState==='checking',!session.current||busy);
@@ -610,6 +613,20 @@ async function syncPublicProfile(active){
   finally{if(token===generation){profileLoading=false;render();}}
 }
 const openShops=new Set();
+function renderMarketMode(){
+  const stake=marketMode==='stake';
+  const control=$('market-mode-switch');
+  control.dataset.active=String(marketModeTabs.indexOf(marketMode));
+  control.setAttribute('aria-label',language?'Subscription mode':'訂閱方式');
+  for(const button of control.querySelectorAll('[data-market-mode]')){
+    button.setAttribute('aria-pressed',String(button.dataset.marketMode===marketMode));
+  }
+  // Pay and Yield are intentionally empty until their own products are implemented.
+  $('stake-directory').hidden=!stake;
+  $('tier-mainnet').hidden=!stake;
+  $('directory-status').hidden=!stake;
+  $('retry').hidden=!stake;
+}
 function renderCatalogue() {
   const key=JSON.stringify([listings,language,shop,selectedTier,busy,receiptState,membershipGroups.map(g=>[g.shop,g.positions.map(p=>p.tier)])]);
   if(key===directoryRenderKey)return;
@@ -1091,6 +1108,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   };
 }
 {
+  for(const button of $('market-mode-switch').querySelectorAll('[data-market-mode]')){
+    button.onclick=()=>{
+      if(!marketModeTabs.includes(button.dataset.marketMode))return;
+      marketMode=button.dataset.marketMode;
+      renderMarketMode();
+    };
+  }
   $('retry').onclick=()=>{if(directoryState!=='checking') void readDirectory(true);};
   $('check-position').onclick=()=>readPosition(true);
   $('recover-position').onsubmit=event=>{
