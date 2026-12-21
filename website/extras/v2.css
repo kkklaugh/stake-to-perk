@@ -414,3 +414,44 @@ body:is(.v2-marketplace-page,.v2-merchant-page) main button:not(.dyad-cta):not(.
 @keyframes v2-open-right{from{transform:translateX(-6px)}to{transform:none}}
 @keyframes v2-draw-check{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}
 @media(prefers-reduced-motion:reduce){body.v2-marketplace-page .directory button.directory-plan-tile{transition:none;transform:none}.tier-card-arrow{transition:none}}
+
+/* Compact title navigation, fixed merchant identity and native accessible tier toggles. */
+.v2-title-row{display:flex;align-items:center;gap:14px;min-width:0}
+.v2-title-row h1,.v2-title-row h2{margin:0}
+body:is(.v2-marketplace-page,.v2-merchant-page) .v2-back,
+body:is(.v2-marketplace-page,.v2-merchant-page) main button.v2-back:not(.dyad-cta){
+  display:inline-grid;place-items:center;flex:0 0 42px;width:42px;height:42px;min-height:42px;
+  padding:0;border:0;border-radius:14px;background:#e1ebe1;color:#173b30;text-decoration:none;transition:background .18s,transform .18s;
+}
+body:is(.v2-marketplace-page,.v2-merchant-page) .v2-back:hover,
+body:is(.v2-marketplace-page,.v2-merchant-page) main button.v2-back:not(.dyad-cta):hover{background:#cbddce;color:#153d2f;transform:translateX(-2px)}
+.v2-back svg{display:block;width:23px;height:23px}
+.merchant-identity{display:grid;gap:8px;margin:7px 0 12px}
+.merchant-identity label{font-weight:650;font-size:.84rem;color:#365847}
+body.v2-merchant-page .merchant-identity input{width:100%;margin:0;font-weight:600}
+#merchant-name-value{font-size:1.65rem;letter-spacing:-.035em;font-weight:750;color:#153d2f;overflow-wrap:anywhere}
+.merchant-name-hint{font-size:.78rem;line-height:1.4;color:#53695d!important}
+#merchant-registration-state{font-size:.88rem;font-weight:650;color:#315e4b}
+body.v2-merchant-page .merchant-portal .evergreen-tier input[type=checkbox]{
+  appearance:none;-webkit-appearance:none;display:grid;place-content:center;width:22px;height:22px;min-height:22px;
+  border:0;border-radius:7px;background:#dce9dc;cursor:pointer;padding:0;margin:0;transition:background .18s ease,transform .18s ease;
+}
+body.v2-merchant-page .merchant-portal .evergreen-tier input[type=checkbox]::before{
+  content:"";width:9px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;
+  transform:rotate(-45deg) scale(0);transition:transform .16s ease;
+}
+body.v2-merchant-page .merchant-portal .evergreen-tier input[type=checkbox]:checked{background:#153d2f}
+body.v2-merchant-page .merchant-portal .evergreen-tier input[type=checkbox]:checked::before{transform:rotate(-45deg) scale(1)}
+body.v2-merchant-page .merchant-portal .evergreen-tier input[type=checkbox]:hover:not(:disabled){transform:scale(1.08)}
+body.v2-merchant-page .merchant-portal .evergreen-tier input[type=checkbox]:disabled{cursor:not-allowed;opacity:.65}
+.evergreen-tier label:first-child{grid-template-columns:22px 1fr;cursor:pointer}
+.v2-status-dialog:is([data-pose=merge],[data-pose=split]) #v2-status-close{background:#153d2f}
+@media(prefers-reduced-motion:no-preference){
+  .v2-status-dialog[data-pose=merge] .left{animation:v2-merge-left .38s ease-out both}
+  .v2-status-dialog[data-pose=merge] .right{animation:v2-merge-right .38s ease-out both}
+  .v2-status-dialog[data-pose=merge] .tick{stroke-dasharray:40;animation:v2-draw-check .32s .12s ease-out both}
+}
+@keyframes v2-merge-left{from{opacity:.3;transform:translateX(-11px)}to{opacity:1;transform:none}}
+@keyframes v2-merge-right{from{opacity:.3;transform:translateX(11px)}to{opacity:1;transform:none}}
+@media(max-width:520px){.v2-title-row{gap:10px}.v2-title-row h1{font-size:clamp(1.4rem,5.5vw,2rem)}}
+body:is(.v2-marketplace-page,.v2-merchant-page) .wallet-dialog-heading.v2-title-row{justify-content:flex-start;gap:12px}

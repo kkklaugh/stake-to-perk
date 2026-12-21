@@ -14,6 +14,22 @@ const copy = {
   managePlans:['三檔會員設定','Membership tiers'],
   planHelp:['固定測試門檻，無開始日、期數或到期日。公開後會顯示在 V2 目錄。','Fixed test amounts, with no start date, term count or expiry. Publishing adds the offer to the V2 directory.'],
   merchantName:['商家名稱','Merchant name'],
+  backHome:['返回首頁','Back to home'],
+  registerMerchant:['簽名完成商家註冊','Sign to register merchant'],
+  merchantRegistered:['商家已註冊','Merchant registered'],
+  merchantUnregistered:['尚未註冊商家','Merchant not registered'],
+  merchantNameInput:['註冊後名稱將綁定此錢包。','Your name will be bound to this wallet.'],
+  merchantNameLocked:['名稱已鎖定。未來改名須支付 100 ADA。','Name locked. Future changes require a 100 ADA fee.'],
+  nameRequired:['請先輸入商家名稱。','Enter a merchant name first.'],
+  'merchant-unregistered':['請先在左側完成商家註冊。','Register your merchant on the left first.'],
+  'already-registered':['此錢包已註冊。請載入既有商家設定。','This wallet is already registered. Load its merchant settings.'],
+  'merchant-name-locked':['商家名稱已鎖定，不能免費更改。','The merchant name is locked; free renaming is not allowed.'],
+  publishSuccess:['方案已公開上架','Plans published'],
+  publishSuccessHelp:['會員現在可在商家目錄找到你的方案。','Members can now find your plans in the marketplace.'],
+  registerSuccess:['商家註冊成功','Merchant registered'],
+  registerSuccessHelp:['名稱已綁定錢包，接下來可選擇你要公開的會員檔位。','Your name is bound to your wallet. Choose which membership tiers to publish next.'],
+  unlistSuccess:['方案已下架','Plans unlisted'],
+  unlistSuccessHelp:['商家名稱仍保留，既有會員可繼續查詢或退出。','Your name remains registered. Existing members can still check or exit.'],
   stakeHelp:['上架前須在 Preprod 註冊並委託。若過去的委託使用其他付款憑證，可從目前錢包重新委託以核對歸屬。','Register and delegate on Preprod before listing. If your old delegation used another payment credential, delegate again from this account to verify ownership.'],
   stakeSetup:['註冊並委託','Register and delegate'],
   delegate:['委託或重新驗證','Delegate or verify again'],
@@ -141,11 +157,12 @@ function halves(pose='waiting'){
 }
 function renderWait(){
   const modal=$('v2-status-dialog'), waiting=!waitDismissed&&(foregroundJobs.size>0||receiptState==='awaiting'&&freshReceipt===receipt?.txHash);
-  const pose=successNotice?'split':waiting&&!quote?'waiting':'';
+  const pose=successNotice==='publish'||successNotice==='register'?'merge':successNotice==='unlist'?'merge':successNotice?'split':waiting&&!quote?'waiting':'';
   if(!pose||$('wallet-chooser').open){if(modal.open)modal.close();return;}
   if(modal.dataset.pose!==pose){modal.dataset.pose=pose;$('v2-status-mark').replaceChildren(halves(pose));}
-  $('v2-status-title').textContent=t(successNotice==='access'?'accessSuccess':successNotice?'subscriptionSuccess':receiptState==='awaiting'?'receiptWaiting':'checking');
-  $('v2-status-description').textContent=t(successNotice==='access'?'accessSuccessHelp':successNotice?'subscriptionSuccessHelp':'longWait');
+  const notice=({access:'accessSuccess',join:'subscriptionSuccess',publish:'publishSuccess',register:'registerSuccess',unlist:'unlistSuccess'})[successNotice];
+  $('v2-status-title').textContent=t(notice??(receiptState==='awaiting'?'receiptWaiting':'checking'));
+  $('v2-status-description').textContent=t(notice?notice+'Help':'longWait');
   $('v2-status-close').textContent=t(successNotice?'dismiss':'backgroundWait');
   if(!modal.open)modal.showModal();
 }
@@ -198,6 +215,7 @@ function render() {
   document.documentElement.lang = language ? 'en' : 'zh-Hant';
   document.title='Dyad';
   document.querySelectorAll('[data-text]').forEach(el=>{el.textContent=t(el.dataset.text);});
+  document.querySelectorAll('[data-back]').forEach(el=>{el.setAttribute('aria-label',t(el.dataset.back));el.title=t(el.dataset.back);});
   $('language').textContent=language?'中文':'EN';
   $('language').setAttribute('aria-label',language?'繁體中文':'English');
   walletUi.render({walletState,memberState,creatorState,merchantPage:false});
@@ -226,11 +244,21 @@ function render() {
   if (merchantPage) {
     $('merchant-stake').textContent=t(creatorState);
     refreshState('refresh-merchant',creatorState==='checking',!session.current||locked);
-    $('register-stake').textContent=t(merchantChain?.registered?'delegate':'stakeSetup');
-    $('register-stake').disabled=!session.current || locked;
+    $('merchant-name').hidden=Boolean(profile);
+    $('merchant-name').disabled=!session.current||locked||Boolean(profile);
+    $('merchant-name-value').hidden=!profile;
+    $('merchant-name-value').textContent=profile?.name??'';
+    $('merchant-name-label').htmlFor=profile?'':'merchant-name';
+    $('merchant-name-hint').textContent=t(profile?'merchantNameLocked':'merchantNameInput');
+    $('merchant-registration-state').textContent=t(profile?'merchantRegistered':'merchantUnregistered');
+    $('merchant-stake-help').hidden=Boolean(profile&&merchantChain?.delegated);
+    $('register-stake').textContent=t(!profile&&merchantChain?.delegated?'registerMerchant':merchantChain?.registered?'delegate':'stakeSetup');
+    $('register-stake').hidden=Boolean(profile&&merchantChain?.delegated);
+    $('register-stake').disabled=!session.current || locked||(!merchantChain&&creatorState==='checking');
     $('load-profile').disabled=!session.current || locked;
-    $('publish-tiers').disabled=!merchantChain?.delegated || locked;
-    $('unlist-tiers').disabled=!session.current || locked;
+    $('publish-tiers').disabled=!profile||!merchantChain?.delegated || locked;
+    $('unlist-tiers').disabled=!profile?.public || locked;
+    for(const el of $('tier-fields').querySelectorAll('input,textarea'))el.disabled=!profile||locked;
     for (const el of document.querySelectorAll('[data-tier-copy]')) el.textContent=t('perks');
   } else {
     $('directory-status').textContent=directoryState==='ready'?'':t(directoryState);
@@ -279,12 +307,12 @@ function renderCatalogue() {
   }));
 }
 function renderPosition() {
-  $('position-shop').hidden=!shop;
-  $('position-shop').textContent=shop?t('merchantLabel')+' · '+selectedName()+(selectedTier?' · '+selectedTier:''):'';
   const state=!session.current?'noWallet':!shop?'selectShop':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':
     observed?.state==='pending'?(observed.positions.find(p=>p.tier===observed.pendingTier)?.reason??observed.positions.find(p=>p.reason!=='eligible'&&p.reason!=='notAvailable')?.reason??'pending'):
     observed?.state??(shop&&session.current?memberState:!session.current?'noWallet':'selectShop');
-  $('position-result').textContent=[t('statusLabel')+': '+t(state),observed?.tier].filter(Boolean).join(' · ');
+  // Each actual position already includes its merchant and status. Show only empty/error states above.
+  $('position-result').hidden=Boolean(observed?.positions?.length)&&memberState!=='unknown'&&memberState!=='checking';
+  $('position-result').textContent=t(state);
   $('positions').replaceChildren(...(observed?.positions??[]).map(p=>{
     const row=make('div');
     row.className='evergreen-offer';
@@ -296,9 +324,12 @@ function renderPosition() {
     return row;
   }));
 }
-function applyProfile(value) {
+function profileStorageKey(){const id=walletIdentity(session.current?.address);return id?'dyad-evergreen:merchant:'+id.payment+':'+id.stake:null;}
+function applyProfile(value,persist=false) {
   profile=value;
   $('merchant-name').value=profile?.name??'';
+  if(persist){try{const key=profileStorageKey();if(key){if(value)localStorage.setItem(key,JSON.stringify(value));else localStorage.removeItem(key);}}catch{}}
+
   for (const tier of tiers) {
     const offer=profile?.offers.find(x=>x.id===tier.id);
     $('enable-'+tier.id).checked=Boolean(offer);
@@ -335,6 +366,10 @@ async function connect(providerId) {
   }
   if (!walletIdentity(session.current.address)) { clearWallet('wrong'); return; }
   walletState='connected';
+  if(merchantPage)try{
+    const stored=JSON.parse(localStorage.getItem(profileStorageKey()));
+    if(merchantId.test(stored?.id??'')&&typeof stored.name==='string'&&Array.isArray(stored.offers)&&typeof stored.public==='boolean')applyProfile(stored);
+  }catch{}
   const choice=pendingChoice;pendingChoice=null;
   try {
     const previous=JSON.parse(localStorage.getItem(receiptKey()));
@@ -453,8 +488,9 @@ async function prove(operation,params={}) {
       feedback=result.state;
       return;
     }
-    applyProfile(result.profile);
-    feedback=!result.profile?'noProfile':result.profile.public?'listed':'unlisted';
+    applyProfile(result.profile,true);
+    feedback=!result.profile?'noProfile':operation==='register'?'merchantRegistered':result.profile.public?'listed':'unlisted';
+    if(operation==='publish'||operation==='register'||operation==='unlist')successNotice=operation;
   });
 }
 async function prepare(input) {
@@ -560,12 +596,20 @@ if(merchantPage){
   $('evergreen-merchant').onsubmit=event=>{
     event.preventDefault();
     const offers=tiers.filter(tier=>$('enable-'+tier.id).checked).map(tier=>({id:tier.id,perks:$('perks-'+tier.id).value}));
-    void prove('publish',{name:$('merchant-name').value,offers});
+    if(!profile){feedback='merchant-unregistered';render();return;}
+    void prove('publish',{name:profile.name,offers});
   };
   $('load-profile').onclick=()=>prove('profile');
   $('refresh-merchant').onclick=()=>readCreator(true);
   $('unlist-tiers').onclick=()=>prove('unlist');
-  $('register-stake').onclick=()=>prepare({action:'stake'});
+  $('register-stake').onclick=()=>{
+    if(!profile){
+      const name=$('merchant-name').value.trim();
+      if(!name){feedback='nameRequired';render();$('merchant-name').focus();return;}
+      if(merchantChain?.delegated){void prove('register',{name});return;}
+    }
+    void prepare({action:'stake'});
+  };
 } else {
   $('retry').onclick=()=>{if(directoryState!=='checking') void readDirectory(true);};
   $('check-position').onclick=()=>readPosition(true);

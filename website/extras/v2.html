@@ -41,9 +41,9 @@
 </div>
 </nav></header>
 <dialog id="wallet-chooser" class="wallet-chooser" aria-labelledby="wallet-chooser-title">
-<div class="wallet-dialog-heading">
+<div class="wallet-dialog-heading v2-title-row">
+<button type="button" id="wallet-close" class="v2-back" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <div><div class="wallet-kicker">Cardano Preprod</div><h2 id="wallet-chooser-title" data-text="connect">連接錢包</h2></div>
-<button type="button" id="wallet-close" aria-label="關閉">×</button>
 </div>
 <div id="wallet-choices" class="wallet-choices"></div>
 <p id="wallet-message" role="status" hidden></p>
@@ -52,7 +52,7 @@
 <p class="wallet-help" data-text="walletNetworkHelp"></p>
 </dialog>
 <main>
-<div class="intro"><div><h1 data-text="title"></h1></div></div>
+<div class="intro"><div class="v2-title-row"><a class="v2-back" href="/" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 data-text="title"></h1></div></div>
 <div class="evergreen-workspace">
 <section class="directory marketplace-directory" aria-labelledby="directory-heading">
 <div class="directory-heading">
@@ -70,9 +70,7 @@
 <section id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
 <div class="directory-heading"><h2 id="position-heading" data-text="positionHeading"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p data-text="positionHelp"></p>
-<p id="position-shop" hidden></p>
 <p id="position-result" role="status"></p>
-<p class="position-auto" data-text="autoUpdate"></p>
 <div id="positions"></div>
 <div class="tools"><button id="check-access" type="button" data-text="verifyAccess"></button></div>
 <form id="recover-position">
@@ -87,10 +85,10 @@
 </section>
 </div>
 <section id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
-<h2 id="review-heading" data-text="reviewHeading"></h2>
+<div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2 id="review-heading" data-text="reviewHeading"></h2></div>
 <p id="review-description"></p>
 <p id="review-detail"></p>
-<div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button><button id="cancel-transaction" type="button" data-text="cancel"></button></div>
+<div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button></div>
 </section>
 <section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
 <div class="directory-heading"><h2 id="receipt-heading" data-text="receiptHeading"></h2><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>

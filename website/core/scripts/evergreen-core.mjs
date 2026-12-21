@@ -33,6 +33,8 @@ function shopName(raw) {
 function validShop(shop) {
   if (!shop || !merchantId.test(shop.id) || !walletIdentity(shop.address) ||
       typeof shop.public !== 'boolean' || shopName(shop.name) !== shop.name) return false;
+  // A newly registered merchant can own a name before creating any offers.
+  if (!shop.public && Array.isArray(shop.offers) && shop.offers.length===0) return true;
   const offers = normalizeOffers(shop.offers);
   return offers !== null && JSON.stringify(offers) === JSON.stringify(shop.offers);
 }
@@ -118,11 +120,11 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
     try {
       if (action === 'challenge') {
         const {operation,address} = input;
-        if (!['publish','unlist','profile','access'].includes(operation) || !walletIdentity(address)) return reject('bad-request');
-        const name = operation==='publish' ? shopName(input.name) : undefined;
+        if (!['register','publish','unlist','profile','access'].includes(operation) || !walletIdentity(address)) return reject('bad-request');
+        const name = operation==='register' || operation==='publish' ? shopName(input.name) : undefined;
         const offers = operation==='publish' ? normalizeOffers(input.offers) : undefined;
         const shop = operation==='access' ? input.shop : undefined;
-        if (operation==='publish' && (!name || !offers) || operation==='access' && !merchantId.test(shop)) return reject('bad-request');
+        if (operation==='register' && !name || operation==='publish' && (!name || !offers) || operation==='access' && !merchantId.test(shop)) return reject('bad-request');
         const claim = {operation,address,origin:url.origin,name,offers,shop,expires:clock()+challengeTTL,nonce:randomBytes(16).toString('base64url')};
         const text = message(claim);
         if (text.length>1500) return reject('perks-too-long');
@@ -147,16 +149,23 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
           });
         }
         const id = shopId(owner);
-        if (claim.operation==='publish' && !await chain.verifyMerchant(owner)) return reject('merchant-proof',409);
+        if (['register','publish'].includes(claim.operation) && !await chain.verifyMerchant(owner)) return reject('merchant-proof',409);
         return consume(claim,shops=>{
           const current = shops.find(s=>s.id===id);
           if ((current && walletIdentity(current.address).stake!==owner.stake) ||
               shops.some(s=>s.id!==id && walletIdentity(s.address).stake===owner.stake)) return {error:'merchant-wallet'};
           if (claim.operation==='profile') return {reply:reply({profile:current ? {...publicShop(current),public:current.public} : null})};
+          // Existing records (including pre-upgrade published shops) are already registered.
+          // No operation in this API may change the canonical name without a future verified fee flow.
+          if (claim.operation==='register' && current) return {error:'already-registered'};
+          if (claim.operation==='publish' && !current) return {error:'merchant-unregistered'};
+          if (claim.operation==='publish' && claim.name!==current.name) return {error:'merchant-name-locked'};
           if (!current && claim.operation==='unlist') return {error:'not-found'};
-          const record = claim.operation==='publish'
-            ? {id,address:claim.address,name:claim.name,offers:claim.offers,public:true}
-            : {...current,public:false};
+          const record = claim.operation==='register'
+            ? {id,address:claim.address,name:claim.name,offers:[],public:false}
+            : claim.operation==='publish'
+              ? {...current,offers:claim.offers,public:true}
+              : {...current,public:false};
           return {shops:[...shops.filter(s=>s.id!==id),record],
             reply:reply({profile:{...publicShop(record),public:record.public}})};
         });
