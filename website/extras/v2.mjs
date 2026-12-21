@@ -44,6 +44,16 @@ const copy = {
   mainnetRule:['主網規格（尚未開放）','Mainnet specification (unavailable)'],
   join:['選擇訂閱','Choose tier'],
   statusLabel:['狀態','Status'], merchantLabel:['商家','Merchant'],
+  activationFee:['一次性啟用費','One-time activation fee'],
+  activationSetting:['收取一次性啟用費','Charge one-time activation fee'],
+  activationHelpIcon:['?','?'],
+  activationHelp:['補償質押生效前的服務，依質押池歷史年化估算；低於鏈上最低付款額則免收。會員立即解鎖，本金不扣款。','Covers service before stake becomes active, estimated from pool historical APR. Waived below the on-chain minimum. Access starts immediately; principal is unchanged.'],
+  activationWaived:['免收（低於鏈上最低額）','Waived (below on-chain minimum)'],
+  activationOff:['免收','No activation fee'],
+  activationPaidHint:['啟用費直接支付商家，不退還；本金仍由你控制。','Activation fee goes directly to the merchant and is non-refundable; you control your principal.'],
+  activeWaitingReward:['訂閱中 · 等待質押生效','Active · staking pending'],
+  'activation-unavailable':['暫時無法取得可靠的啟用費試算，請稍後再試。','Activation fee estimate is unavailable. Try again shortly.'],
+  'epoch-transition':['質押週期即將切換，請稍後重新預覽。','An epoch is changing. Prepare a fresh quote shortly.'],
   pendingSnapshot:['等待質押快照生效','Awaiting stake snapshot'],
   pendingConfirmation:['交易尚在鏈上確認','Awaiting transaction confirmation'],
   pendingEvidence:['等待鏈上質押資料核對','Awaiting on-chain stake verification'],
@@ -53,9 +63,9 @@ const copy = {
   longWait:['鏈上資料查詢與確認可能需要一些時間，請耐心等候。','On-chain updates can take a little while. Please wait.'],
   backgroundWait:['背景繼續查詢','Continue in background'],
   subscriptionSuccess:['訂閱交易成功','Subscription confirmed'],
-  subscriptionSuccessHelp:['質押權已轉移；會員資格仍須等待快照與鏈上核對。','Staking rights have been transferred. Membership access still requires snapshot verification.'],
+  subscriptionSuccessHelp:['質押權已轉移；鏈上確認後即可取得會員權益，收益較晚入帳。','Staking rights transferred. Member access opens after chain confirmation; rewards arrive later.'],
   accessSuccess:['會員資格已生效','Membership is active'],
-  accessSuccessHelp:['已核對鏈上質押快照，可使用此檔位的會員權益。','The on-chain stake snapshot is verified. Your tier benefits are available.'],
+  accessSuccessHelp:['已核對有效鏈上會員部位，可使用此檔位的會員權益。','Your active on-chain membership is verified. Your tier benefits are available.'],
   dismiss:['完成','Done'],
   selectedTier:['選擇的檔位','Selected tier'],
   shopUnknown:['未選擇商家','Select a merchant'],
@@ -79,7 +89,7 @@ const copy = {
   subscribed:['已訂閱','Subscribed'],
   noMemberships:['目前沒有訂閱部位。','You have no subscription positions.'],
   membershipCount:['個商家','merchants'],
-  positionHelp:['本金仍由你的付款憑證控制。通過實際質押快照查核後才會生效，質押獎勵較晚入帳。','Your payment credential controls the principal. Access starts after the staking snapshot is verified. Staking rewards arrive later.'],
+  positionHelp:['本金仍由你掌控。訂閱交易確認即生效，質押獎勵待快照後入帳。','You control the principal. Access starts after confirmation; staking rewards arrive later.'],
   recoverPosition:['使用加入交易找回退出入口','Recover an exit from a join transaction'],
   outpointLabel:['加入交易雜湊與輸出編號（hash#index）','Join transaction and output (hash#index)'],
   exit:['準備退出交易','Prepare exit'],
@@ -99,7 +109,7 @@ const copy = {
   slideHint:['滑到底端後放開，或聚焦後按 Enter 開啟錢包。','Release at the end, or press Enter when focused.'],
   walletSignPending:['等待錢包確認','Waiting for wallet confirmation'],
   exitPrincipal:['退出部位','Position to exit'],
-  joinReview:['你的付款憑證仍掌握本金，商家取得質押權。會員權益須等待快照核對。','You retain control of the principal. The merchant receives staking rights; access awaits snapshot verification.'],
+  joinReview:['本金由你掌控，商家取得質押權，交易確認後即可使用會員服務。','You retain control of principal. The merchant receives staking rights; access opens after confirmation.'],
   exitReview:['從這筆雙憑證部位取回測試 ADA，扣除該筆交易費用。','Return test ADA from this dual-credential position, less the transaction fee.'],
   setupReview:['向 Preprod 註冊或委託這個商家的質押憑證。請先核對錢包顯示的憑證、質押池和費用。','Register or delegate this merchant stake credential on Preprod. Check the credential, pool and fee in your wallet.'],
   fee:['交易手續費','Transaction fee'],
@@ -274,7 +284,9 @@ function render() {
     $('review-principal-label').textContent=t(quote.action==='exit'?'exitPrincipal':'principal');
     $('review-principal').textContent=quote.principalLovelace==null?'':tAda(quote.principalLovelace);
     $('review-fee').textContent=tAda(quote.feeLovelace);
-    $('review-description').textContent=t(quote.action==='join'?'joinReview':quote.action==='exit'?'exitReview':'setupReview');
+    $('review-activation-row').hidden=quote.action!=='join';
+    $('review-activation').textContent=quote.activationMode==='charged'?tAda(quote.activationLovelace):t(quote.activationMode==='waived'?'activationWaived':'activationOff');
+    $('review-description').textContent=t(quote.action==='join'?'joinReview':quote.action==='exit'?'exitReview':'setupReview')+(quote.action==='join'&&quote.activationMode==='charged'?' '+t('activationPaidHint'):'');
     $('review-technical').hidden=!(quote.hybridAddress||quote.pool);
     $('review-detail').textContent=quote.hybridAddress||quote.pool||'';
   }else{if(review.open)review.close();review.hidden=true;}
@@ -389,7 +401,7 @@ function renderPosition() {
     const row=make('div');row.className='evergreen-offer';
     const label=make('p',group.merchantName+' · '+p.tier);
     const amount=make('p',tAda(p.lovelace));amount.className='position-amount';
-    const status=make('p',t('statusLabel')+': '+t(p.reason??(p.confirmed?'pending':'pendingConfirmation')));status.className='position-status';
+    const status=make('p',t('statusLabel')+': '+t(p.reason==='eligible'&&!p.rewardActive?'activeWaitingReward':p.reason??(p.confirmed?'pending':'pendingConfirmation')));status.className='position-status';
     const actions=make('div');actions.className='position-actions';
     if(group.state==='eligible'&&p.reason==='eligible'){
       const verify=button(t('verifyAccess'),()=>prove('access',{shop:group.shop}));
@@ -425,6 +437,7 @@ function applyProfile(value,persist=false) {
   $('merchant-name').value=profile?.name??'';
   if(persist){try{const key=profileStorageKey();if(key){if(value)localStorage.setItem(key,JSON.stringify(value));else localStorage.removeItem(key);}}catch{}}
 
+  if($('activation-fee'))$('activation-fee').checked=profile?.activationFee===true;
   for (const tier of tiers) {
     const offer=profile?.offers.find(x=>x.id===tier.id);
     $('enable-'+tier.id).checked=Boolean(offer);
@@ -599,7 +612,7 @@ async function prove(operation,params={}) {
           const state=await request(API);
           const listed=state.listings.find(item=>item.id===profile.id);
           const offers=items=>JSON.stringify(items.map(({id,perks})=>({id,perks:perks.normalize('NFC').trim()})).sort((a,b)=>a.id.localeCompare(b.id)));
-          if(listed?.name===params.name&&offers(listed.offers)===offers(params.offers))result={profile:{...listed,public:true}};
+          if(listed?.name===params.name&&Boolean(listed.activationFee)===Boolean(params.activationFee)&&offers(listed.offers)===offers(params.offers))result={profile:{...listed,public:true}};
         }catch{}
       }
       if(!result)throw error;
@@ -724,7 +737,7 @@ if(merchantPage){
     event.preventDefault();
     const offers=tiers.filter(tier=>$('enable-'+tier.id).checked).map(tier=>({id:tier.id,perks:$('perks-'+tier.id).value}));
     if(!profile){feedback='merchant-unregistered';render();return;}
-    void prove('publish',{name:profile.name,offers});
+    void prove('publish',{name:profile.name,offers,activationFee:$('activation-fee').checked});
   };
   $('load-profile').onclick=()=>prove('profile');
   $('refresh-merchant').onclick=()=>readCreator(true);
@@ -748,3 +761,5 @@ if(merchantPage){
   void readDirectory();
 }
 render();
+
+if(merchantPage){document.querySelector('.activation-info').onclick=()=>{$('activation-help').hidden=!$('activation-help').hidden;};}

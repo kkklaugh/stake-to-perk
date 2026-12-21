@@ -1,8 +1,9 @@
+import {createHmac,timingSafeEqual} from 'node:crypto';
 import {deserializeAddress} from '@meshsdk/core';
 import {hybridAddress,stakeAddress} from '../src/subscription.ts';
 import {assembleWalletWitness,createKoiosPreprodReads} from '../worker-beta/unsigned-preprod.ts';
 import {buildEvergreenExit,buildEvergreenJoin} from '../worker-beta/evergreen-preprod.ts';
-import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate} from './evergreen-policy.mjs';
+import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate,activationQuote} from './evergreen-policy.mjs';
 import {evergreenStartBlock,evergreenVolumeFromTransactions} from './evergreen-volume-core.mjs';
 
 const base = 'https://preprod.koios.rest/api/v1/';
@@ -19,7 +20,8 @@ const paymentAt = address => {
   catch { return null; }
 };
 
-export function evergreenChain(fetcher=fetch, clock=Date.now) {
+export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
+  const authenticate=(mark,member)=>secret?createHmac('sha256',secret).update(JSON.stringify(['instant-v1',member.payment,...mark])).digest('hex'):null;
   const chain = createKoiosPreprodReads(fetcher);
   const rateCache=poolRateCaches.get(fetcher)??new Map();
   poolRateCaches.set(fetcher,rateCache);
@@ -37,7 +39,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     if (other.length || !index(row?.block_no) || !index(row?.epoch_no) || !index(row?.abs_slot) ||
         !index(row?.block_time) || !hash32.test(row?.hash) ||
         clock()/1000-row.block_time > 180 || row.block_time-clock()/1000>15) throw Error('tip');
-    return {height:row.block_no,epoch:row.epoch_no,slot:row.abs_slot};
+    return {height:row.block_no,epoch:row.epoch_no,slot:row.abs_slot,blockTime:row.block_time};
   }
   async function delegatedPool(stake) {
     const reward = stakeAddress(stake);
@@ -92,7 +94,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
   }
   function parsePosition(tx,outputIndex,member,expected) {
     const mark = tx?.metadata?.['674']?.msg;
-    if (!Array.isArray(mark) || mark.length!==5 || mark[0]!==version || mark[1]!==network ||
+    if (!Array.isArray(mark) || ![5,10].includes(mark.length) || mark[0]!==version || mark[1]!==network ||
         !hash28.test(mark[2]) || !hash28.test(mark[3]) || !getTier(mark[4]) || tx.valid_contract===false ||
         tx.collateral_inputs?.length || tx.plutus_contracts?.length) return null;
     const owner = {payment:mark[2],stake:mark[3]};
@@ -104,7 +106,19 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     const [output] = outputs;
     const lovelace = getTier(mark[4]).lovelace;
     if (output.tx_hash!==tx.tx_hash || output.tx_index!==outputIndex || output.value!==lovelace || !plain(output)) return null;
-    return {txHash:tx.tx_hash,outputIndex,tier:mark[4],lovelace,epoch:tx.epoch_no,owner,block:tx.block_height,createdAt:tx.tx_timestamp};
+    const legacy=mark.length===5;
+    let instantVerified=false,activationLovelace=null;
+    if(!legacy && mark[5]==='instant-v1' && (mark[6]===String(tx.epoch_no)||mark[8]==='0'&&mark[6]===String(tx.epoch_no-1)) && decimal.test(mark[7]??'') &&
+      Number(mark[7])>=tx.tx_timestamp && Number(mark[7])-tx.tx_timestamp<=360 && decimal.test(mark[8]??'') && hash32.test(mark[9]??'')){
+      const authenticated=authenticate(mark.slice(0,9),member);
+      const paid=mark[8],recipient=hybridAddress(owner.payment,owner.stake);
+      const feeOutputs=tx.outputs.filter(row=>row.payment_addr?.bech32===recipient);
+      if(authenticated&&timingSafeEqual(Buffer.from(authenticated,'hex'),Buffer.from(mark[9],'hex'))&&
+         (paid==='0'?feeOutputs.length===0:feeOutputs.length===1&&feeOutputs[0].value===paid&&plain(feeOutputs[0]))){
+        instantVerified=true;activationLovelace=paid;
+      }
+    }
+    return {txHash:tx.tx_hash,outputIndex,tier:mark[4],lovelace,epoch:tx.epoch_no,owner,block:tx.block_height,createdAt:tx.tx_timestamp,legacy,instantVerified,activationLovelace};
   }
   // Query several hybrid addresses at once; no full-catalog N+1 indexer polling.
   async function positionsMany(owners,member) {
@@ -174,16 +188,21 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     for(const p of positions)p.transactionConfirmed=p.confirmed=before.height-p.block>=2;
     let distribution;
     try{distribution=await snapshot(owner,positions,before);}catch{distribution={};}
-    if(distribution.activeEpoch!=null){
+    if(positions.length){
       const address=hybridAddress(member.payment,owner.stake);
       const [after,live]=await Promise.all([tip(),chain.utxos([address])]);
-      if(after.epoch!==before.epoch||after.height<before.height)distribution={};
+      if(after.epoch!==before.epoch||after.height<before.height)throw Error('chain changed');
       const current=live.get(address);
       if(!current)throw Error('live set');
       const outpoints=new Set(current.map(row=>reference(row.input.txHash,row.input.outputIndex)));
       for(const p of positions)p.live=outpoints.has(reference(p.txHash,p.outputIndex));
     }
-    return {...distribution,currentEpoch:before.epoch,positions:positions.filter(p=>p.live)};
+    let currentlyDelegated=false;
+    if(positions.some(p=>p.live)){
+      currentlyDelegated=Boolean(distribution.currentPool??await delegatedPool(owner.stake));
+      if(!currentlyDelegated)for(const p of positions)p.instantVerified=false;
+    }
+    return {...distribution,currentlyDelegated,currentEpoch:before.epoch,positions:positions.filter(p=>p.live)};
   }
   async function withPoolRates(owner,evidence){
     if(!evidence.positions.length)return evidence;
@@ -245,8 +264,34 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
       if(transactions.length!==history.size)throw Error('volume transactions incomplete');
       return {...evergreenVolumeFromTransactions(transactions,owners,{hybridAddress,stakeAddress,paymentAt},head.height),observedTipBlock:head.height,observedAt:new Date(clock()).toISOString()};
     },
-    join(wallet,owner,tier) {
-      return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
+    async join(wallet,owner,tier,activationFee) {
+      // Existing historical/test fixtures retain the original marker. Public quotes
+      // always pass an explicit merchant policy and must be authenticated.
+      if(activationFee===undefined)return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
+      const member=walletIdentity(wallet.changeAddress);
+      if(!secret||!member)throw Object.assign(Error('activation'),{code:'activation-unavailable'});
+      const head=await tip();
+      let fee={activationLovelace:'0',activationMode:'disabled'};
+      const now=Math.floor(clock()/1000);
+      let epochEnd=null;
+      if(activationFee){
+        const [prior,...rest]=await query('epoch_info?_epoch_no='+(head.epoch-1));
+        const epoch={start_time:prior?.end_time,end_time:prior?.end_time+432000};
+        if(rest.length||prior?.epoch_no!==head.epoch-1||!index(prior.start_time)||!index(prior.end_time)||prior.end_time-prior.start_time!==432000||
+           epoch.start_time>now||epoch.end_time-now<180)throw Object.assign(Error('epoch transition'),{code:'epoch-transition'});
+        epochEnd=epoch.end_time;
+        const [poolId,params]=await Promise.all([delegatedPool(owner.stake),chain.protocol(head.epoch)]);
+        const rate=await poolRate(poolId,head.epoch);
+        fee=rate&&activationQuote({lovelace:tier.lovelace,annualRate:rate.annualRate,nowSeconds:now,
+          epochStart:epoch.start_time,epochEnd:epoch.end_time,coinsPerUtxoSize:Number(params.coinsPerUtxoSize)});
+        if(!fee)throw Object.assign(Error('activation'),{code:'activation-unavailable'});
+      }
+      const mark=[...marker(owner,tier.id),'instant-v1',String(head.epoch),String(now+300),fee.activationLovelace];
+      const signature=authenticate(mark,member);
+      const checkedTip=async()=>{const current=await tip();if(activationFee&&(current.epoch!==head.epoch||epochEnd-Math.floor(clock()/1000)<130))
+        throw Object.assign(Error('epoch transition'),{code:'epoch-transition'});return current;};
+      const preview=await buildEvergreenJoin({...chain,tip:checkedTip},wallet,owner.payment,owner.stake,tier.lovelace,[...mark,signature],fee.activationLovelace);
+      return {...preview,...fee};
     },
     async exit(wallet,hash,outputIndex) {
       const tx = (await txInfo([hash])).get(hash);

@@ -74,6 +74,8 @@
 <form id="evergreen-merchant">
 
 <div id="tier-fields"></div>
+<label class="activation-setting"><input id="activation-fee" type="checkbox"><span data-text="activationSetting"></span><button type="button" class="activation-info" aria-label="Activation fee" title="Activation fee" data-text="activationHelpIcon">?</button></label>
+<p id="activation-help" class="activation-help" data-text="activationHelp" hidden></p>
 <div class="tools portal-primary-actions"><button id="publish-tiers" type="submit" data-text="publish"></button>
 <button id="unlist-tiers" type="button" data-text="unlist"></button></div>
 </form>
@@ -85,6 +87,7 @@
 <div class="review-summary">
 <div class="review-summary-context" id="review-context-row" hidden><span data-text="merchantLabel"></span><strong id="review-context"></strong></div>
 <div class="review-summary-principal" id="review-principal-row" hidden><span id="review-principal-label" data-text="principal"></span><strong id="review-principal"></strong></div>
+<div class="review-summary-fee" id="review-activation-row" hidden><span data-text="activationFee"></span><strong id="review-activation"></strong></div>
 <div class="review-summary-fee"><span data-text="fee"></span><strong id="review-fee"></strong></div>
 </div>
 <p id="review-description" class="review-explanation"></p>

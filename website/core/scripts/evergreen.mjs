@@ -34,7 +34,7 @@ export async function evergreen(req) {
     // The first signed write can create the path with allowOverwrite:false.
     // Once present, privateStore updates it only with the observed ETag.
     const store = oidc ? privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
-    return createEvergreen({store,secret:Buffer.from(key,'hex'),verifyProof:verifyWalletProof,chain:evergreenChain()})(req);
+    return createEvergreen({store,secret:Buffer.from(key,'hex'),verifyProof:verifyWalletProof,chain:evergreenChain(fetch,Date.now,Buffer.from(key,'hex'))})(req);
   } catch { return unavailable(); }
 }
 

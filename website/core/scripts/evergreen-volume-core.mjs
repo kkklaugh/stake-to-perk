@@ -11,7 +11,7 @@ export function evergreenVolumeFromTransactions(transactions,owners,{hybridAddre
     if(!hash32.test(tx?.tx_hash??'')||!index(tx.block_height)||tx.block_height>tip-2||tx.block_height<evergreenStartBlock||seen.has(tx.tx_hash))continue;
     seen.add(tx.tx_hash);
     const msg=tx.metadata?.['674']?.msg;
-    if(!Array.isArray(msg)||msg.length!==5||msg[0]!==version||msg[1]!==network||!hash28.test(msg[2])||!hash28.test(msg[3]))continue;
+    if(!Array.isArray(msg)||![5,10].includes(msg.length)||msg[0]!==version||msg[1]!==network||!hash28.test(msg[2])||!hash28.test(msg[3]))continue;
     const owner=merchant.get(msg[2]+':'+msg[3]),tier=getTier(msg[4]);
     if(!owner||!tier||tx.valid_contract===false||tx.collateral_inputs?.length||tx.plutus_contracts?.length||tx.assets_minted?.length||!tx.inputs?.length)continue;
     const payment=paymentAt(tx.inputs[0].payment_addr?.bech32);

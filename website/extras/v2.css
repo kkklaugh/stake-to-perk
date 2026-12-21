@@ -534,3 +534,9 @@ body:is(.v2-marketplace-page,.v2-merchant-page) #positions .position-yield-info:
 #positions .position-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 #positions .position-actions{margin:0;margin-left:auto}
 @media(min-width:1450px){#positions .evergreen-offer{grid-template-columns:minmax(0,.82fr) minmax(0,1fr);align-items:start}#positions .position-footer{grid-column:1/-1}}
+
+.activation-setting{display:flex;align-items:center;gap:.45rem;font-size:.82rem;font-weight:600;padding:.35rem 0;color:var(--ink,#153d2f)}
+.activation-setting input{accent-color:#153d2f;width:16px;height:16px;flex:none}
+.activation-info{padding:0;width:20px;height:20px;border:0;border-radius:50%;background:#dce9df;color:#153d2f;font-size:12px;min-height:0}
+.activation-help{font-size:.75rem;line-height:1.35;margin:.2rem 0 .5rem;color:#315646}
+.review-summary-fee[hidden]{display:none}

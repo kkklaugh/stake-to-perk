@@ -1,14 +1,18 @@
+import {Serialization} from '@cardano-sdk/core';
 import {TxBuilder,cst,message,output,spend,validity} from '@meshsdk/core';
 import {assertCoinOnly,chainCoin,decimal,decodeWallet,fail,hash28,hash32,integer,
  parsePreprodKey,record,verifiedJoinInputs,type PreprodReads,type Preview} from './unsigned-preprod.js';
 
 /** The evergreen path has no plan dates, validator or platform signing authority. */
 export async function buildEvergreenJoin(chain:PreprodReads,wallet:unknown,creator:string,stake:string,
- principal:string,marker:readonly string[]):Promise<Preview & {outputIndex:number}>{
+ principal:string,marker:readonly string[],activationLovelace:string="0"):Promise<Preview & {outputIndex:number}>{
  const payer=await decodeWallet(wallet,true);
  if(!hash28(creator)||!hash28(stake)||!decimal(principal)||!["10000000","50000000","200000000"].includes(principal)||
     payer.paymentHash===creator||payer.stakeHash===stake)fail("same-role","Use a separate Preprod member account.");
  const hybrid=cst.serializeAddress({pubKeyHash:payer.paymentHash,stakeCredentialHash:stake},0);
+ if(!decimal(activationLovelace)||BigInt(activationLovelace)>BigInt(principal))fail("activation-unavailable","Invalid activation fee.");
+ const recipient=cst.serializeAddress({pubKeyHash:creator,stakeCredentialHash:stake},0);
+ const activation=BigInt(activationLovelace);
  const tip=await chain.tip();
  const [params,verified]=await Promise.all([chain.protocol(tip.epoch),verifiedJoinInputs(chain,payer,hybrid)]);
  const inputs=verified.filter(u=>parsePreprodKey(u.output.address).paymentHash===payer.paymentHash);
@@ -16,11 +20,18 @@ export async function buildEvergreenJoin(chain:PreprodReads,wallet:unknown,creat
  const builder=new TxBuilder({network:"preprod",params,evaluator:null});
  const expires=tip.slot+120;
  const built=await builder.build([validity({invalidHereafter:expires}),message({text:marker}),
-  output({address:hybrid,value:{lovelace:BigInt(principal)}})],
+  output({address:hybrid,value:{lovelace:BigInt(principal)}}),
+  ...(activation>0n?[output({address:recipient,value:{lovelace:activation}})]:[])],
   {payer:{changeAddress:payer.address,utxos:inputs}});
  if(built.outputs.filter(o=>o.address===hybrid).length!==1||
-    built.outputs.some(o=>o.address!==payer.address&&o.address!==hybrid))
+    built.outputs.some(o=>o.address!==payer.address&&o.address!==hybrid&&!(activation>0n&&o.address===recipient)))
   fail("join-output","Could not prepare the verified membership output.");
+ const actual=Serialization.Transaction.fromCbor(built.tx as Parameters<typeof Serialization.Transaction.fromCbor>[0]).body().outputs();
+ const principalOutputs=actual.filter(o=>o.address().toBech32()===hybrid);
+ const feeOutputs=actual.filter(o=>o.address().toBech32()===recipient);
+ if(principalOutputs.length!==1||principalOutputs[0].amount().coin()!==BigInt(principal)||
+    (activation===0n?feeOutputs.length!==0:feeOutputs.length!==1||feeOutputs[0].amount().coin()!==activation))
+   fail("join-output","Membership principal or merchant fee does not match the quote.");
  return {...record("join",built,principal,payer.paymentHash,hybrid,expires),
   outputIndex:built.outputs.findIndex(o=>o.address===hybrid)};
 }

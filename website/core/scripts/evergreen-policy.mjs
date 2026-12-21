@@ -88,3 +88,28 @@ export function estimateEpochReward(lovelace, rewardWindow, nowMs, annualRate) {
   const elapsed=Math.max(0,Math.min(nowMs,endMs,observedMs+120000)-startMs);
   return Number(lovelace)/1e6*annualRate*elapsed/(365*86400000);
 }
+
+// Use actual historical APR, not a guaranteed rate. Fee covers the period
+// from join until the first active epoch, not the later reward credit date.
+// For a standard 57-byte base address, the Babbage map output with a uint32
+// coin is at most 67 CBOR bytes + 160 bytes of ledger UTxO overhead.
+export function activationQuote({lovelace,annualRate,nowSeconds,epochStart,epochEnd,coinsPerUtxoSize}) {
+  if (!decimal.test(lovelace??'') || !Number.isFinite(annualRate) || annualRate<0 ||
+      ![nowSeconds,epochStart,epochEnd,coinsPerUtxoSize].every(Number.isSafeInteger) ||
+      coinsPerUtxoSize<=0 || epochStart>nowSeconds || nowSeconds>=epochEnd || epochEnd-epochStart!==432000) return null;
+  const seconds=epochEnd-nowSeconds+epochEnd-epochStart;
+  const estimate=Math.floor(Number(lovelace)*annualRate*seconds/(365*86400));
+  if (!Number.isSafeInteger(estimate)||estimate<0||estimate>Number(lovelace)) return null;
+  const minimum=coinsPerUtxoSize*227;
+  return {activationLovelace:String(estimate>=minimum?estimate:0),activationEstimatedLovelace:String(estimate),
+    activationMinimumLovelace:String(minimum),activationMode:estimate>=minimum?'charged':'waived',activationSeconds:seconds};
+}
+export function evaluateAccess({offers,positions,activeEpoch,activeStake,freeLegacy=false}) {
+  const established=evaluateEligibility({offers,positions,activeEpoch,activeStake});
+  const instant=positions.filter(p=>p.live && (p.transactionConfirmed??p.confirmed) && (p.instantVerified || freeLegacy&&p.legacy===true) &&
+    getTier(p.tier)?.lovelace===p.lovelace);
+  const eligible=tiers.filter(t=>offers.some(o=>o.id===t.id) && instant.some(p=>BigInt(p.lovelace)>=BigInt(t.lovelace)));
+  const best=tiers.findLast(t=>t.id===established.tier||eligible.some(x=>x.id===t.id))?.id??null;
+  const pendingTier=established.pendingTier&&(!best||tiers.findIndex(t=>t.id===established.pendingTier)>tiers.findIndex(t=>t.id===best))?established.pendingTier:null;
+  return {state:best?'eligible':pendingTier?'pending':'inactive',tier:best,pendingTier};
+}

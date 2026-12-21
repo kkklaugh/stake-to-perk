@@ -24,7 +24,7 @@ const row=(hash,value,address)=>({tx_hash:hash,tx_index:0,value:String(value),ad
 const funding=row(oldHash,300000000,ordinary);
 const cborInput=cbor.encode([[Buffer.from(oldHash,'hex'),0],[Buffer.from(base,'hex'),300000000]]).toString('hex');
 let head={block_no:1000,epoch_no:10,abs_slot:500000,block_time:now,hash:blockHash};
-let live=[],transactions=new Map(),activeStake='1000000000',activeReadable=true,historyMode='current';
+let live=[],transactions=new Map(),activeStake='1000000000',activeReadable=true,historyMode='current',poolDelegRewards='1000000';
 const record=(hash,block,epoch,created)=>({tx_hash:hash,block_height:block,epoch_no:epoch,block_hash:blockHash,tx_timestamp:created,
   inputs:[{...funding,payment_addr:{bech32:ordinary}}],outputs:[],collateral_inputs:[],plutus_contracts:[]});
 const protocol={epoch_no:10,min_fee_a:44,min_fee_b:155381,coins_per_utxo_size:4310,max_tx_size:16384,max_val_size:5000,
@@ -59,7 +59,7 @@ const provider=async(url,init)=>{
   }
   if(path==='pool_history'){
     assert.equal(new URL(url).searchParams.get('_pool_bech32'),pool);
-    return Response.json(Array.from({length:6},(_,i)=>({epoch_no:head.epoch_no-2-i,active_stake:'1000000000',deleg_rewards:i===0?'0':'1000000'})));
+    return Response.json(Array.from({length:6},(_,i)=>({epoch_no:head.epoch_no-2-i,active_stake:'1000000000',deleg_rewards:i===0?'0':poolDelegRewards})));
   }
   if(path==='epoch_info')return Response.json([{epoch_no:head.epoch_no-1,start_time:now-432100,end_time:now-100}]);
   if(path==='blocks')return Response.json([{epoch_no:head.epoch_no,block_height:950,hash:blockHash}]);
@@ -127,3 +127,48 @@ for (const tier of tiers) {
   await assert.rejects(chain.exit(wallet,quote.txHash,quote.outputIndex),{code:'no-stake'});
 }
 console.log('Evergreen builder fixtures: three amounts, dual credentials, valid member witness, real-snapshot evidence guard and unilateral exit.');
+
+// Use actual Mesh-built Cardano CBOR with a deterministic test provider. This
+// intentionally high fixture APR exercises a payable fee, not a real yield claim.
+const secret=Buffer.alloc(32,7);
+const paidChain=evergreenChain(provider,()=>now*1000,secret);
+const memberAddress=walletIdentity(base);
+const merchantAddress=cst.serializeAddress({pubKeyHash:merchantPayment,stakeCredentialHash:merchantStake},0);
+for(const mode of ['free','waived','charged']){
+  if(mode==='charged')poolDelegRewards='10000000';
+  else poolDelegRewards='1000000';
+  const feeChain=evergreenChain((...args)=>provider(...args),()=>now*1000,secret);
+  const q=await feeChain.join(wallet,owner,tiers[2],mode!=='free');
+  assert.equal(q.activationMode,mode==='free'?'disabled':mode);
+  const tx=Serialization.Transaction.fromCbor(q.unsignedCbor);
+  const outputs=tx.body().outputs();
+  assert.equal(outputs[q.outputIndex].amount().coin(),200000000n);
+  const fees=outputs.filter(o=>o.address().toBech32()===merchantAddress);
+  assert.equal(fees.length,mode==='charged'?1:0);
+  if(fees.length)assert.equal(fees[0].amount().coin(),BigInt(q.activationLovelace));
+  const msg=tx.toCore().auxiliaryData.blob.get(674n).get('msg');
+  assert.equal(msg.length,10);
+  assert.equal(msg[8],q.activationLovelace);
+  assert.equal((await feeChain.assemble(q,asWitness(q.txHash))).txHash,q.txHash);
+  const out={...row(q.txHash,tiers[2].lovelace,hybrid),tx_index:q.outputIndex};
+  live=[out];
+  const proof=record(q.txHash,997,10,now);
+  proof.metadata={674:{msg}};
+  proof.outputs=outputs.map((o,i)=>({...row(q.txHash,o.amount().coin(),o.address().toBech32()),tx_index:i,payment_addr:{bech32:o.address().toBech32()}}));
+  transactions.set(q.txHash,proof);
+  let evidence=await feeChain.observe(owner,memberAddress);
+  assert.equal(evidence.positions[0].instantVerified,true);
+  assert.equal(evidence.positions[0].transactionConfirmed,true);
+  assert.equal(evidence.activeEpoch,undefined);
+  if(fees.length){
+    const feeOutput=proof.outputs.find(o=>o.payment_addr.bech32===merchantAddress);
+    feeOutput.value=String(BigInt(feeOutput.value)-1n);
+    evidence=await feeChain.observe(owner,memberAddress);
+    assert.equal(evidence.positions[0].instantVerified,false);
+    feeOutput.value=q.activationLovelace;
+  }
+  proof.metadata[674].msg=[...msg.slice(0,9),'00'.repeat(32)];
+  assert.equal((await feeChain.observe(owner,memberAddress)).positions[0].instantVerified,false);
+  live=[];
+}
+console.log('Actual CBOR builder: free, waived, payable direct fee, exact principal, member witness, tampered fee and marker, immediate evidence verified.');

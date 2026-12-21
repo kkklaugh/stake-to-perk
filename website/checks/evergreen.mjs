@@ -147,6 +147,24 @@ await proof(await challenge('register',otherOwner,{name:'Second shop'}),otherOwn
 await proof(await challenge('publish',otherOwner,{name:'Second shop',offers:offer}),otherOwner);
 otherStatus={activeEpoch:9,activeStake:'1000000000',positions:[position(pro)]};
 assert.deepEqual((await (await http('/positions',{wallet:wallet(member)})).json()).groups.map(g=>g.merchantName).sort(),['Dyad','Second shop']);
+// Activation settings are signed by the merchant; existing quotes cannot be
+// assembled under changed terms, and access passes fail closed after exit.
+const paid=await challenge('publish',owner,{name:'Dyad',offers:offer,activationFee:true});
+assert.match(Buffer.from(paid.message,'hex').toString(),/Activation fee: enabled/);
+assert.equal((await (await proof(paid,owner)).json()).profile.activationFee,true);
+assert.equal((await (await http()).json()).listings.find(x=>x.id===shop).activationFee,true);
+txStatus={activeEpoch:10,activeStake:'0',positions:[{...position(pro,10),instantVerified:true,transactionConfirmed:true,activationLovelace:'0'}]};
+const immediate=await status();
+assert.equal(immediate.state,'eligible');
+assert.equal(immediate.positions[0].rewardActive,false);
+const pass=await (await proof(await challenge('access',member,{shop}),member)).json();
+assert.equal(pass.tier,'sPro');
+assert(pass.accessPass);
+assert.equal((await (await http('/access-check',{accessPass:pass.accessPass})).json()).tier,'sPro');
+txStatus={...txStatus,positions:[]};
+assert.equal((await (await http('/access-check',{accessPass:pass.accessPass})).json()).state,'inactive');
+txStatus={...txStatus,positions:[position(ultra,10)]};
+assert.equal((await status()).state,'pending');
 const unlist=await challenge('unlist',owner);
 assert.equal((await proof(unlist,owner)).status,200);
 assert.equal((await (await http()).json()).listings.length,1);
