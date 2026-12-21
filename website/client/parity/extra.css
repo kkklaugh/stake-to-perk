@@ -361,3 +361,9 @@ dialog.preview:focus {outline:none}
  html[data-mode="wallet-beta"] dialog.preview[open]{max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain}
  html[data-mode="wallet-beta"] dialog.preview[open] #sign:not([hidden]){position:sticky;bottom:0;z-index:2}
 }
+
+/* Dedicated V2 merchant/member routes do not need demo role navigation. */
+body.single-role-flow #guidedSteps,
+body.single-role-flow>.google-mode{display:none!important}
+#walletChoices:popover-open{border:0;overflow:auto;overscroll-behavior:contain;box-shadow:0 10px 35px #143d3030;border-radius:18px}
+#walletChoices:not(:popover-open)[hidden]{display:none!important}

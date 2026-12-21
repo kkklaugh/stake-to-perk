@@ -76,8 +76,8 @@ export async function sharedDirectory(req) {
       const {network,listings} = await upstream.json();
       if (network!=='preprod' || !Array.isArray(listings) || listings.length>48) return unavailable();
       return Response.json({network,writable:false,listings:listings.map(({
-        policy,publicationTxHash,publicationBlock,minimum,merchantId,merchantName
-      })=>({policy,publicationTxHash,publicationBlock,minimum,merchantId,merchantName}))},{headers});
+        policy,publicationTxHash,publicationBlock,minimum,merchantId,merchantName,planName
+      })=>({policy,publicationTxHash,publicationBlock,minimum,merchantId,merchantName,planName}))},{headers});
     } catch { return unavailable(); }
   }
   if (VERCEL_ENV!=='production' ||

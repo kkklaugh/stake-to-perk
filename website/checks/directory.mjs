@@ -36,8 +36,8 @@ function req(suffix='',input,host=origin) {
     method:'POST',headers:{origin:host,'content-type':'application/json'},body:JSON.stringify(input)
   } : {});
 }
-async function proof(action,address,merchantName) {
-  const response = await app()(req('/challenge',{action,address,policy:sample.policy,merchantName}));
+async function proof(action,address,merchantName,planName) {
+  const response = await app()(req('/challenge',{action,address,policy:sample.policy,merchantName,planName}));
   assert.equal(response.status,200);
   const {challenge,message} = await response.json();
   return {challenge,signature:{signature:sign(null,Buffer.from(message,'hex'),accounts.get(address).privateKey).toString('hex')},
@@ -50,14 +50,15 @@ try {
   assert.equal((await app()(req('/update',await proof('publish',wallet('c'.repeat(56)))))).status,403);
   const owner = wallet(sample.merchantId);
   assert.equal((await app()(req('/challenge',{action:'publish',address:owner,policy:sample.policy,merchantName:'<script>'}))).status,400);
-  const publish = await proof('publish',owner,'  Dyad  Studio  ');
+  const publish = await proof('publish',owner,'  Dyad  Studio  ','  Premium  Membership  ');
   publish.merchantName='Not the signed name';
+  publish.planName='Not the signed plan name';
   assert.equal((await app()(req('/update',publish,'https://other.invalid'))).status,403);
   assert.deepEqual((await Promise.all([app()(req('/update',publish)),app()(req('/update',publish))])).map(r=>r.status).sort(),[200,409]);
   const anonymous = await (await app()(req())).json();
   assert.deepEqual(anonymous.listings,[{
     policy:sample.policy,publicationTxHash:sample.publicationTxHash,publicationBlock:sample.publicationBlock,minimum:sample.minimum,
-    merchantId:anonymous.listings[0].merchantId,merchantName:'Dyad Studio'
+    merchantId:anonymous.listings[0].merchantId,merchantName:'Dyad Studio',planName:'Premium Membership'
   }]);
   assert.match(anonymous.listings[0].merchantId,/^[a-f0-9]{32}$/);
   assert.ok(!JSON.stringify(anonymous).includes(sample.merchantId));
@@ -67,9 +68,13 @@ try {
   const offered=await offer.json();
   assert.equal(offered.joinable,true);
   assert.match(offered.subscriptionPath,/^\/demo#plan=/);
+  assert.equal(JSON.parse(Buffer.from(offered.subscriptionPath.split('=')[1],'base64url')).planName,'Premium Membership');
   assert.ok(!JSON.stringify(offered).includes('fixture-must-not-leave-owner'));
   assert.equal((await app()(req('/offer?policy='+'0'.repeat(56)))).status,404);
   assert.equal((await app()(req('/update',await proof('unlist',wallet('c'.repeat(56)))))).status,404);
+  const rename=await proof('publish',owner,'Dyad Studio','更新方案');
+  assert.equal((await app()(req('/update',rename))).status,200);
+  assert.equal((await (await app()(req())).json()).listings[0].planName,'更新方案');
   const remove = await proof('unlist',owner);
   assert.equal((await app()(req('/update',remove))).status,200);
   assert.equal((await app()(req('/offer?policy='+sample.policy))).status,404);

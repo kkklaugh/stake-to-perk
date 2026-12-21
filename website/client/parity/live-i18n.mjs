@@ -13,7 +13,7 @@ export const dictionary={
  merchantWalletReconnect:['Reconnect the wallet you registered in the merchant portal.','請重新連接你在商家入口註冊的錢包。'],
  projects:['My projects','我的項目'],
  projectNote:['Names are saved in this browser only. History matches plan tokens and terms for this wallet’s payment keys. A match does not confirm an active plan.','名稱僅儲存於此瀏覽器。歷史查詢比對錢包付款憑證、方案代幣與條款，不代表方案仍開放。'],
- projectName:['Project name · local only','項目名稱 · 僅存本機'],
+ projectName:['Plan name','方案名稱'],
  scan:['Refresh history','重新查詢紀錄'], scanning:['Checking project history…','正在查詢項目紀錄…'],
  partialScan:['History incomplete. Showing available records. Retry to check again.','查詢未完成，目前只顯示已取得的紀錄。可重新查詢。'],
  currentKey:['Showing the current payment key only.','僅查到目前付款憑證的紀錄。'],

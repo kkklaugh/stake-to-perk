@@ -13,11 +13,17 @@ function normalizeMerchantName(value) {
   const name = value.normalize('NFC').trim().replace(/ +/g,' ');
   return [...name].length <= 40 && /[\p{L}\p{N}]/u.test(name) ? name : null;
 }
+function normalizePlanName(value) {
+  if(typeof value!=='string'||value.length>150||/[\p{Cc}\p{Cf}<>]/u.test(value)) return null;
+  const name=value.normalize('NFC').trim().replace(/ +/g,' ');
+  return name&&[...name].length<=60 ? name : null;
+}
 function validEntry(entry) {
   return policyPattern.test(entry?.policy) && txPattern.test(entry?.publicationTxHash) &&
     Number.isSafeInteger(entry?.publicationBlock) && entry.publicationBlock > 0 &&
     /^[1-9][0-9]{0,12}$/.test(entry?.minimum) && policyPattern.test(entry?.owner) &&
-    (entry.merchantName===undefined || (entry.merchantName!==null && normalizeMerchantName(entry.merchantName)===entry.merchantName));
+    (entry.merchantName===undefined || (entry.merchantName!==null && normalizeMerchantName(entry.merchantName)===entry.merchantName)) &&
+    (entry.planName===undefined || (entry.planName!==null && normalizePlanName(entry.planName)===entry.planName));
 }
 function planSummary({policy,publicationTxHash,publicationBlock,minimum}) {
   return {policy,publicationTxHash,publicationBlock,minimum};
@@ -42,7 +48,7 @@ async function body(req) {
 export function createDirectory({store, secret, verifyProof, inspectPlan, recoverListedPlan, clock=Date.now}) {
   function publicEntry(entry) {
     const merchantId=createHmac('sha256',secret).update('dyad-directory-merchant:v1:'+entry.owner).digest('hex').slice(0,32);
-    return {...planSummary(entry),merchantId,merchantName:entry.merchantName ?? null};
+    return {...planSummary(entry),merchantId,merchantName:entry.merchantName ?? null,...(entry.planName?{planName:entry.planName}:{})};
   }
   const mac = token => createHmac('sha256',secret).update(token).digest();
   function seal(claim) {
@@ -63,7 +69,8 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, recove
     return Buffer.from([
       'Stake to Perk shared directory', claim.action === 'publish' ? 'Publish plan for public subscription' : 'Unlist plan',
       claim.network, claim.origin, claim.policy, claim.address,
-      ...(claim.merchantName===undefined ? [] : ['Merchant name: '+claim.merchantName]), claim.nonce, new Date(claim.expires).toISOString()
+      ...(claim.merchantName===undefined ? [] : ['Merchant name: '+claim.merchantName]),
+      ...(claim.planName===undefined ? [] : ['Plan name: '+claim.planName]), claim.nonce, new Date(claim.expires).toISOString()
     ].join('\n'));
   }
 
@@ -86,7 +93,7 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, recove
         // Recheck listing after the chain query so unlisting wins.
         if(!(await store.read()).state.entries.some(e=>e.policy===policy&&e.publicationTxHash===entry.publicationTxHash)) return json({code:'not-listed'},404);
         return json({network:'preprod',policy,status:plan.status,joinable:plan.joinable===true,
-          ...(plan.joinable===true?{subscriptionPath:'/demo#plan='+Buffer.from(JSON.stringify(invite)).toString('base64url')}: {})});
+          ...(plan.joinable===true?{subscriptionPath:'/demo#plan='+Buffer.from(JSON.stringify({...invite,...(entry.planName?{planName:entry.planName}:{})})).toString('base64url')}: {})});
       } catch { return json({code:'offer-unverified'},503); }
     }
     if (req.method === 'GET' && name === 'directory') {
@@ -103,14 +110,16 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, recove
     } catch { return json({code:'bad-request'},400); }
 
     if (name === 'challenge') {
-      const {action,address,policy,merchantName:rawName} = input;
+      const {action,address,policy,merchantName:rawName,planName:rawPlanName} = input;
       const merchantName = rawName===undefined ? undefined : normalizeMerchantName(rawName);
+      const planName=rawPlanName===undefined?undefined:normalizePlanName(rawPlanName);
       if (!['publish','unlist'].includes(action) || !addressPattern.test(address) || !policyPattern.test(policy) ||
-          (rawName!==undefined && (action!=='publish' || merchantName===null))) {
+          (rawName!==undefined && (action!=='publish' || merchantName===null)) ||
+          (rawPlanName!==undefined && (action!=='publish'||planName===null))) {
         return json({code:'bad-request'},400);
       }
       const claim = {action,address,policy,origin:url.origin,network:'preprod',
-        ...(merchantName===undefined ? {} : {merchantName}), nonce:randomBytes(16).toString('base64url'),expires:clock()+lifetime};
+        ...(merchantName===undefined ? {} : {merchantName}),...(planName===undefined?{}:{planName}), nonce:randomBytes(16).toString('base64url'),expires:clock()+lifetime};
       return json({challenge:seal(claim),message:message(claim).toString('hex')});
     }
     if (name !== 'update') return json({code:'not-found'},404);
@@ -160,6 +169,8 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, recove
         if ((current && current.owner!==owner) || (!listing && !current)) return json({code:'not-listed'},404);
         let entries = state.entries.filter(row=>row.policy!==claim.policy);
         if (listing) {
+          const planName=claim.planName??current?.planName;
+          if(planName!==undefined)listing={...listing,planName};
           const merchantName = claim.merchantName ?? state.entries.find(row=>row.owner===owner && row.merchantName)?.merchantName;
           if (merchantName!==undefined) {
             listing = {...listing,merchantName};

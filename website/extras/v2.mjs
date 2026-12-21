@@ -8,6 +8,10 @@ const copy = {
   noSavedPlan: ['目前沒有已儲存的方案。可新增方案，或在下方找回既有方案。','No saved plans. Create a plan or recover an existing one below.'],
   viewPlan: ['查看', 'View'],
   planSummary: ['方案摘要', 'Plan summary'],
+  planName: ['方案名稱','Plan name'],
+  planNameHelp: ['名稱會儲存於此裝置；公開上架或更新名稱後，其他會員也能看到。','Saved on this device. List or update the name publicly to share it with members.'],
+  planNameInvalid: ['請輸入 1–60 字的方案名稱。','Enter a plan name of 1–60 characters.'],
+  updatePlanName: ['更新公開名稱','Update public name'],
   planStatusLabel: ['訂閱狀態','Subscription status'],
   visibilityLabel: ['目錄狀態','Visibility'],
   minimumLabel: ['最低質押額','Minimum stake'],
@@ -185,6 +189,14 @@ function cleanMerchantName(input) {
   if (typeof input !== 'string' || input.length>128 || !/^[\p{L}\p{M}\p{N} .,&'’()·・-]+$/u.test(input)) return '';
   const name = input.normalize('NFC').trim().replace(/ +/g,' ');
   return [...name].length <= 40 && /[\p{L}\p{N}]/u.test(name) ? name : '';
+}
+function cleanPlanName(input){
+  if(typeof input!=='string'||input.length>150||/[\p{Cc}\p{Cf}<>]/u.test(input))return '';
+  const name=input.normalize('NFC').trim().replace(/ +/g,' ');
+  return name&&[...name].length<=60?name:'';
+}
+function storedPlanName(tx){
+ try{return cleanPlanName(JSON.parse(localStorage.getItem('dyad-demo:project-name:'+tx)??'null'))}catch{return ''}
 }
 let sharedListings = [];
 let sharedAvailable = false;
@@ -402,6 +414,12 @@ function renderSetup() {
   id('no-saved-plan').hidden = true;
   const publicStatus = sharedListings.some(plan=>plan.policy===review.policy) ? 'listed' : !sharedAvailable ? 'listingUnknown' : 'private';
   const minimum = new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6}).format(Number(review.minimum)/1e6);
+  const nameField=id('plan-name-field'), input=id('plan-name');
+  nameField.hidden=merchantOwner!==review.merchantId;
+  if(input.dataset.policy!==review.policy){
+    input.dataset.policy=review.policy;
+    input.value=review.planName||storedPlanName(review.publicationTxHash)||cleanPlanName(sharedListings.find(p=>p.policy===review.policy)?.planName)||'';
+  }
   id('plan-state').textContent = t(review.status);
   id('plan-visibility').textContent = t(publicStatus);
   id('plan-minimum').textContent = minimum+' tADA';
@@ -494,7 +512,7 @@ async function inspectPlan(input, isReturned=false) {
     const document = {network:'preprod',plan:input.plan,planPolicyId:result.policy};
     const encoded = btoa(JSON.stringify(document)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
     if (encoded.length > 5000) throw Error();
-    review = {...result, path:'/demo#plan='+encoded};
+    review = {...result,planName:storedPlanName(result.publicationTxHash)||cleanPlanName(savedPlans().find(p=>p.policy===result.policy)?.name)||cleanPlanName(sharedListings.find(p=>p.policy===result.policy)?.planName), path:'/demo#plan='+encoded};
     reviewState = merchantOwner && merchantOwner !== result.merchantId ? 'ownerMismatch' : null;
     returnedReady = isReturned && returnedInput===input && result.policy===input.planPolicyId;
     if (returnedReady) saveReviewed(true);
@@ -515,7 +533,9 @@ function renderSaved() {
   const saved = savedPlans();
   id('device-plan-control').hidden = !saved.length;
   id('no-saved-plan').hidden = Boolean(saved.length || review);
-  id('device-plans').replaceChildren(...saved.map(item=>new Option(item.policy.slice(0,12)+'…',item.path)));
+  const previous=id('device-plans').value;
+  id('device-plans').replaceChildren(...saved.map(item=>{let localName='';try{localName=storedPlanName(safeInvite(location.origin+item.path).plan.publicationTxHash)}catch{}return new Option(cleanPlanName(item.name)||localName||cleanPlanName(sharedListings.find(p=>p.policy===item.policy)?.planName)||item.policy.slice(0,12)+'…',item.path)}));
+  if(saved.some(p=>p.path===previous))id('device-plans').value=previous;
 }
 function loadInvitation(value) {
   try { void inspectPlan(safeInvite(value)); }
@@ -560,12 +580,21 @@ if (merchantPage) {
   };
   id('recheck').onclick = () => loadInvitation(location.origin+id('device-plans').value);
   id('save-plan').onclick = () => { saveReviewed(false); render(); };
+  id('plan-name').addEventListener('change',()=>{
+    if(!review||merchantOwner!==review.merchantId)return;
+    const name=cleanPlanName(id('plan-name').value);
+    if(!name){visibilityStatus='planNameInvalid';renderPublicControls();return;}
+    review.planName=name;
+    try{localStorage.setItem('dyad-demo:project-name:'+review.publicationTxHash,JSON.stringify(name));}catch{}
+    saveReviewed(false);render();
+  });
+  id('plan-name').addEventListener('input',()=>{visibilityStatus=undefined;renderPublicControls();});
 }
 function saveReviewed(fromCreation) {
   if (!review || merchantOwner !== review.merchantId) return;
   try {
     localStorage.setItem(bookKey(),JSON.stringify([
-      {policy:review.policy,path:review.path},...savedPlans().filter(p=>p.policy!==review.policy)
+      {policy:review.policy,path:review.path,name:cleanPlanName(review.planName)||storedPlanName(review.publicationTxHash)},...savedPlans().filter(p=>p.policy!==review.policy)
     ].slice(0,12)));
     if (fromCreation) {
       returnedInput = null;
@@ -627,7 +656,7 @@ function renderPublicControls() {
         const tile=document.createElement('article');
         tile.className='directory-plan-tile';
         const name=document.createElement('h3');
-        name.textContent=t('publicPlan')+' '+plan.policy.slice(0,8);
+        name.textContent=cleanPlanName(plan.planName)||t('publicPlan')+' '+plan.policy.slice(0,8);
         const amount=document.createElement('p');
         amount.className='directory-plan-amount';
         amount.textContent=fmt.format(Number(plan.minimum)/1e6)+' tADA';
@@ -682,8 +711,12 @@ function renderPublicControls() {
   if (!merchantPage) return;
   const owned = Boolean(review && merchantOwner === review.merchantId && merchantAddress && merchantName);
   const eligible = owned && sharedAvailable;
-  const listed = eligible && sharedListings.some(plan=>plan.policy===review.policy);
-  id('publish-plan').hidden = !owned || listed;
+  const listing=eligible&&sharedListings.find(plan=>plan.policy===review.policy);
+  const listed=Boolean(listing);
+  const proposedName=cleanPlanName(id('plan-name').value);
+  const needsUpdate=listed&&Boolean(proposedName)&&proposedName!==cleanPlanName(listing.planName);
+  id('publish-plan').hidden = !owned || (listed&&!needsUpdate);
+  id('publish-plan').textContent=t(listed?'updatePlanName':'publishPlan');
   id('unlist-plan').hidden = !eligible || !listed;
   id('show-public-directory').hidden = !listed;
   id('publish-plan').disabled = visibilityBusy || !sharedWritable;
@@ -694,13 +727,15 @@ async function setDirectoryVisibility(action) {
   if (!sharedWritable || visibilityBusy || !review || !merchantAddress || merchantOwner!==review.merchantId) return;
   const token = generation, address = merchantAddress;
   const plan = review;
+  const planName=cleanPlanName(id('plan-name').value);
+  if(action==='publish'&&id('plan-name').value.trim()&&!planName){visibilityStatus='planNameInvalid';renderPublicControls();return;}
   const active = session.current;
   if (!active) return;
   visibilityBusy = true;
   visibilityStatus = 'connecting';
   render();
   try {
-    const challenge = await read('/api/v2/directory/challenge',{action,address,policy:plan.policy,...(action==='publish' ? {merchantName} : {})});
+    const challenge = await read('/api/v2/directory/challenge',{action,address,policy:plan.policy,...(action==='publish' ? {merchantName,...(planName?{planName}:{})} : {})});
     if (!await stillConnected(token) || review!==plan || merchantAddress!==address) return;
     const signature = await active.api.signData(address,challenge.message);
     if (!await stillConnected(token) || review!==plan || merchantAddress!==address) return;
@@ -708,6 +743,7 @@ async function setDirectoryVisibility(action) {
     const result = await read('/api/v2/directory/update',{challenge:challenge.challenge,signature,invite});
     if (token!==generation) return;
     if (result.network!=='preprod' || result.policy!==plan.policy || result.published!==(action==='publish')) throw Error();
+    if(action==='publish'&&planName){plan.planName=planName;try{localStorage.setItem('dyad-demo:project-name:'+plan.publicationTxHash,JSON.stringify(planName));}catch{}saveReviewed(false);}
     visibilityStatus = result.published ? 'visibilityPublic' : 'visibilityPrivate';
     await loadSharedDirectory();
   } catch {

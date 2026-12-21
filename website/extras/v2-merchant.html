@@ -82,6 +82,11 @@
 <p id="review-result" class="portal-inline-status" role="status"></p>
 <div id="imported-plan" class="portal-plan-result" hidden>
 <h3 data-text="planSummary"></h3>
+<div id="plan-name-field" hidden>
+<label for="plan-name" data-text="planName"></label>
+<input type="text" id="plan-name" maxlength="60" autocomplete="off" aria-describedby="plan-name-help">
+<p id="plan-name-help" class="portal-inline-status" data-text="planNameHelp"></p>
+</div>
 <dl id="plan-facts" class="portal-plan-facts">
 <div><dt data-text="planStatusLabel"></dt><dd id="plan-state"></dd></div>
 <div><dt data-text="visibilityLabel"></dt><dd id="plan-visibility"></dd></div>
