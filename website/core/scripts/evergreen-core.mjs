@@ -68,30 +68,34 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
     'Dyad '+version, network, operation, origin, address, nonce, new Date(expires).toISOString(),
     ...(shop ? [shop] : []), ...(name ? [name] : []), ...(offers ? offers.map(x=>x.id+': '+x.perks) : [])
   ].join('\n'));
-  const read = async () => {
+  const read = async (forWrite=false) => {
     try{
-      const record=await store.read();
+      const record=await store.read({forWrite});
       return {...record,state:checkEvergreenState(record.state)};
-    }catch{throw Object.assign(Error('catalog read unavailable'),{code:'directory-unavailable'});}
+    }catch(error){if(error?.code==='catalog-conflict')throw error;throw Object.assign(Error('catalog read unavailable'),{code:'directory-unavailable'});}
   };
   const write=async(revision,state)=>{
     try{return await store.write(revision,state);}
     catch{throw Object.assign(Error('catalog write unavailable'),{code:'directory-unavailable'});}
   };
   const publicShop = shop => ({id:shop.id,name:shop.name,offers:shop.offers.map(offer=>({...getTier(offer.id),...offer}))});
+  const retryDelay=attempt=>new Promise(resolve=>setTimeout(resolve,Math.min(1400,120*2**attempt)+Math.floor(Math.random()*80)));
   async function consume(claim,update) {
-    for (let attempt=0;attempt<3;attempt++) {
-      const record = await read();
+    for (let attempt=0;attempt<6;attempt++) {
+      if(attempt)await retryDelay(attempt-1);
+      let record;
+      try{record=await read(true);}catch(error){if(error?.code==='catalog-conflict')continue;throw error;}
       if (clock() >= claim.expires) return reject('expired',409);
       const consumed = record.state.consumed.filter(([,expires])=>expires>clock());
       if (consumed.some(([nonce])=>nonce===claim.nonce)) return reject('used',409);
-      if (consumed.length>=80) return reject('busy',429);
+      if(consumed.length>=80){console.warn('[evergreen] catalog nonce rate limit');return reject('directory-rate-limit',429);}
       const result = update(record.state.shops);
       if (result.error) return reject(result.error,409);
       const shops = result.shops ?? record.state.shops;
       if (shops.length > maxOffers) return reject('directory-full',409);
       if (await write(record.version,{...record.state,version,shops,consumed:[...consumed,[claim.nonce,claim.expires]]})) return result.reply;
     }
+    console.warn('[evergreen] catalog compare-and-swap retries exhausted');
     return reject('busy',409);
   }
 
@@ -101,8 +105,10 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
     // Compare-and-swap prevents issuing two independent signed joins within its validity window.
     const key=joinKey(prepared.shop,member);
     const txHash=prepared.preview.txHash;
-    for(let attempt=0;attempt<3;attempt++){
-      const [head,record]=await Promise.all([chain.tip(),read()]);
+    for(let attempt=0;attempt<4;attempt++){
+      if(attempt)await retryDelay(attempt-1);
+      let head,record;
+      try{[head,record]=await Promise.all([chain.tip(),read(true)]);}catch(error){if(error?.code==='catalog-conflict')continue;throw error;}
       if(head.slot>=prepared.preview.expiresAtSlot)return 'preview-expired';
       const current=record.state.shops.find(s=>s.id===prepared.shop&&s.public&&s.offers.some(o=>o.id===prepared.tier));
       if(!current||walletIdentity(current.address).payment!==owner.payment||walletIdentity(current.address).stake!==owner.stake)return 'not-listed';

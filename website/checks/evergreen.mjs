@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import {canonicalWriteETag} from '../core/scripts/blob-cas.mjs';
+assert.equal(canonicalWriteETag('W/"abc"','"abc"'),'"abc"');
+assert.equal(canonicalWriteETag('"abc"','"def"'),null);
+assert.equal(canonicalWriteETag('"abc"','W/"abc"'),null);
+assert.equal(canonicalWriteETag('"abc"','"abc"'),'"abc"');
 import {createEvergreen,checkEvergreenState,emptyEvergreen} from '../core/scripts/evergreen-core.mjs';
 import {evaluateEligibility,tiers,version} from '../core/scripts/evergreen-policy.mjs';
 
@@ -10,12 +15,13 @@ const offer=tiers.map(({id})=>({id,perks:id+' test perks'}));
 let slot=500;
 const tip=()=>({epoch:10,slot,height:100});
 const position=(tier,epoch=8)=>({tier:tier.id,lovelace:tier.lovelace,live:true,confirmed:true,epoch,txHash:'09'.repeat(32),outputIndex:0});
-let history=emptyEvergreen(),revision=null,clock=50000;
+let history=emptyEvergreen(),revision=null,clock=50000,transientConflicts=0;
 const successfulVersions=[];
 let txStatus={activeEpoch:null,activeStake:null,positions:[]},otherStatus=structuredClone(txStatus),delegationVerified=true,currentlyDelegated=true,stakeQueryFailures=0;
 const store={
   async read(){return {state:structuredClone(history),version:revision};},
   async write(version,state){
+    if(transientConflicts>0){transientConflicts--;return false;}
     if(version!==revision)return false;
     history=checkEvergreenState(structuredClone(state));
     successfulVersions.push(version);
@@ -75,6 +81,7 @@ delegationVerified=false;
 stakeQueryFailures=2;
 assert.equal((await (await proof(publishing,owner)).json()).code,'stake-query-unavailable');
 stakeQueryFailures=1;
+transientConflicts=3;
 const simultaneous=await Promise.all([proof(publishing,owner),proof(publishing,owner)]);
 delegationVerified=true;
 assert.deepEqual(simultaneous.map(r=>r.status).sort(),[200,409]);

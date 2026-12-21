@@ -124,7 +124,8 @@ const copy = {
   'proof':['錢包訊息簽名驗證失敗或授權已逾期。請確認目前是註冊商家的同一錢包後重試。','Message signature verification failed or authorization expired. Use the registered wallet and try again.'],
   'expired':['簽名授權已逾期，請重新簽名。','The signature authorization expired. Please sign again.'],
   'used':['這次授權已使用，請先確認公開目錄是否已更新。','Authorization has already been used. Check whether the directory was updated.'],
-  'busy':['商家目錄正在處理其他更新，請稍後再試。','The directory is processing another update. Try again shortly.'],
+  'busy':['商家目錄寫入版本衝突，已自動重試。請稍後再試。','Directory version conflict. Automatic retries were attempted. Try again shortly.'],
+  'directory-rate-limit':['短時間內操作過多，請等候一分鐘再試。','Too many recent directory changes. Wait a minute and try again.'],
   'directory-full':['商家目錄暫時已達容量上限。','The merchant directory is at capacity.'],
   'origin':['請從 Dyad 的公開 Preprod 網址操作。','Use Dyad’s public Preprod URL.'],
   'sign-cancelled':['錢包簽名已取消，沒有上架。','Wallet signature was cancelled. Nothing was published.'],
@@ -508,8 +509,17 @@ async function prove(operation,params={}) {
     catch(error){throw Object.assign(Error('wallet message signature'),{code:error?.code===3?'sign-cancelled':'sign-failed'});}
     if(!await recheck(active))return;
     let result;
-    try{result=await request(API+'/prove',{challenge:challenge.challenge,signature});}
-    catch(error){
+    try{
+      const body={challenge:challenge.challenge,signature};
+      try{result=await request(API+'/prove',body);}
+      catch(error){
+        if(operation!=='publish'||error?.code!=='busy'||!await recheck(active))throw error;
+        await new Promise(resolve=>setTimeout(resolve,800));
+        if(!await recheck(active))return;
+        // Retry the identical still-valid signed request; no new wallet signature.
+        result=await request(API+'/prove',body);
+      }
+    }catch(error){
       // A successful write might have outlived the browser response. Verify its exact
       // canonical publication before asking the merchant to sign another request.
       if(operation==='publish'&&profile?.id&&await recheck(active)){
