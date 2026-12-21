@@ -125,8 +125,11 @@ async function adapt(wallet){
     async signData(address,payload){
       await assertAccount(wallet,c);
       if(address.toLowerCase()!==c.hex||!hex.test(payload)||payload.length>3000)throw Error('wallet-address');
-      // The installed SDK uses the CIP-30 order (address, payload).
-      const r=await wallet.cardano.signData(c.hex,payload);
+      // CIP-30 callers supply the serialized hex address, but UTXOS 0.2.9
+      // forwards the address verbatim to its hosted Bech32 signing screen.
+      // Preserve the exact same base credentials and message bytes.
+      const r=await wallet.cardano.signData(c.bech32,payload);
+      await assertAccount(wallet,c);
       if(!hex.test(r?.signature??'')||!hex.test(r?.key??''))throw Error('invalid-signature');
       return {signature:r.signature,key:r.key};
     },

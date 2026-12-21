@@ -443,6 +443,7 @@ function renderShell(){
   $('shell-back').dataset.back=view==='catalog'?'backHome':'backDirectory';
   $('shell-back').setAttribute('aria-label',t($('shell-back').dataset.back));
   $('shell-back').title=t($('shell-back').dataset.back);
+  $('setting-zh').parentElement.dataset.active=language?'1':'0';
   $('setting-zh').setAttribute('aria-pressed',String(!language));
   $('setting-en').setAttribute('aria-pressed',String(Boolean(language)));
   $('setting-wallet').textContent=t(session.current?'manageWallet':'connect');
@@ -583,6 +584,7 @@ function updateRevenueCounter(){
   $('revenue-stream-note').textContent=t(d.unknownLovelace!=='0'?'rewardUnavailable':amount==='0'?'rewardWaiting':stale?'rewardStale':'revenueEstimateNote');
 }
 function renderRevenue(){
+  $('merchant-settings-tab').parentElement.dataset.active=revenueTab?'1':'0';
   $('merchant-settings-tab').setAttribute('aria-pressed',String(!revenueTab));
   $('merchant-revenue-tab').setAttribute('aria-pressed',String(revenueTab));
   $('merchant-settings-view').hidden=revenueTab;

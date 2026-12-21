@@ -10,3 +10,5 @@ tar -xzf ".work/tools/$archive" -C .work/tools aiken-x86_64-unknown-linux-musl/a
 export AIKEN="$PWD/.work/tools/aiken-x86_64-unknown-linux-musl/aiken"
 bash bootstrap.sh
 node checks/archive.mjs
+
+node checks/hosted-sign-data.mjs

@@ -683,3 +683,22 @@ body.v2-shell .receipt-settings{align-items:flex-start}
 .receipt-recovery input{width:min(100%,560px);background:#e7efe4!important;overflow-wrap:anywhere}
 .receipt-recovery button{width:max-content}
 #receipt-archive-status:not(:empty){font-size:.75rem;margin-top:6px}
+
+/* Segmented controls: a single sliding charcoal selection; hover never selects. */
+body.v2-shell :is(.merchant-tabs,.shell-language){
+ position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:0;padding:4px;border-radius:999px;background:#e4e9e2;width:max-content;max-width:100%;
+}
+body.v2-shell :is(.merchant-tabs,.shell-language)::before{
+ content:"";position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/2);
+ border-radius:999px;background:#414b45;transform:translateX(0);
+ transition:transform .28s cubic-bezier(.2,.75,.22,1);pointer-events:none;
+}
+body.v2-shell :is(.merchant-tabs,.shell-language)[data-active="1"]::before{transform:translateX(100%)}
+body.v2-shell :is(.merchant-tabs,.shell-language) button{
+ position:relative;z-index:1;min-width:0;min-height:38px;padding:7px 15px;
+ border:0;border-radius:999px;background:transparent!important;color:#41534a!important;
+ box-shadow:none!important;white-space:nowrap;font-weight:650;transition:color .22s ease;
+}
+body.v2-shell :is(.merchant-tabs,.shell-language) button[aria-pressed=true]{color:#fff!important}
+@media(prefers-reduced-motion:reduce){body.v2-shell :is(.merchant-tabs,.shell-language)::before,body.v2-shell :is(.merchant-tabs,.shell-language) button{transition:none}}

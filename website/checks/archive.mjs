@@ -9,7 +9,7 @@ globalThis.fetch=()=>{calls++;throw Error('No external IO during archive checks'
 const api=(await import('../api/dyad.mjs')).default;
 const get=path=>api.fetch(new Request('https://'+process.env.VERCEL_URL+'/api/dyad?__dyad_path='+path));
 const expected={
- '/google/google-wallet.mjs':'53aaf6112e07c6001071bd9039e670e6bc77075066e3fec7a7c5e7703dbfa263',
+ '/google/google-wallet.mjs':'ad07aa6b9be2adf02154b253354552d951ec324e2b6ab3a9437306fcde010a45',
  '/google/utxos-browser.mjs':'8a54e985fc03748acd1e796517fec39b29c91a84ee54312fb50c3dcbe3304fd8',
  '/member-gate':'d16d4f51da57f04512946f38fdaf96c6805c709972a17b00ceadb09162df474b',
  '/member-gate.css':'103b739ea6527b3511156cf36e191523c3829ca57a0c1c1cadf5ab64b2757c87',
@@ -24,6 +24,7 @@ for(const file of ['../vercel.json','vercel.json']){
  const merchant=settings.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test('/v2/merchant/create'));
  assert.equal(merchant.dest,'/v2.html');
 }
+assert.match(readFileSync('public/google/google-wallet.mjs','utf8'),/wallet\.cardano\.signData\(c\.bech32,payload\)/);
 for(const [path,hash] of Object.entries(expected)){
  const dest=config.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test(path)&&!r.dest.startsWith('/api/'))?.dest??path;
  const bytes=path==='/'?Buffer.from(await (await get('/')).arrayBuffer()):readFileSync('public'+dest);
