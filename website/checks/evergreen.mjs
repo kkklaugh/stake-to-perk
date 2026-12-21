@@ -120,6 +120,15 @@ assert.equal((await status()).state,'pending');
 assert.equal((await status()).positions[0].reason,'pendingEvidence');
 txStatus={...txStatus,activeStake:'1000000000',positions:[position(plus),position(pro),position(ultra,9)]};
 assert.deepEqual([ (await status()).tier, (await status()).pendingTier ],['sPro','sUltra']);
+txStatus.activePoolRate={annualRate:.02,sampleCount:6,fromEpoch:3,toEpoch:8};
+txStatus.currentPoolRate={annualRate:.035,sampleCount:6,fromEpoch:3,toEpoch:8};
+txStatus.rewardWindow={startMs:1000,endMs:432001000,observedMs:2000};
+const rewards=(await (await http('/positions',{wallet:wallet(member)})).json()).groups[0].positions;
+assert.equal(rewards[1].rewardRate.annualRate,.02);
+assert.equal(rewards[1].rewardActive,true);
+assert.equal(rewards[2].rewardRate.annualRate,.035);
+assert.equal(rewards[2].rewardWindow,null);
+assert.equal(rewards[2].rewardActive,false);
 assert.equal(evaluateEligibility({offers:offer,activeEpoch:11,activeStake:'9000000000',
   positions:[{...position(ultra),lovelace:'199999999'}]}).tier,null);
 assert.equal(evaluateEligibility({offers:offer,activeEpoch:11,activeStake:'9000000000',

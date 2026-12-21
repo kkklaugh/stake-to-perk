@@ -61,15 +61,30 @@ export function evaluateEligibility({offers, positions, activeEpoch, activeStake
   return {state: tier ? 'eligible' : pendingTier ? 'pending' : 'inactive',tier,pendingTier};
 }
 
-// A deliberately illustrative annual rate, not an oracle, fee or reward promise.
-// Cardano pays by epoch, so this counter estimates only the verified active epoch.
-export const illustrativeAnnualRate = 0.025;
-export function estimateEpochReward(lovelace, rewardWindow, nowMs) {
-  if (!decimal.test(lovelace ?? '') || !rewardWindow || !Number.isFinite(nowMs)) return null;
+
+// APR from finalized pool delegator rewards, without assuming reinvestment.
+// Include real zero-return epochs; incomplete or non-contiguous data cannot
+// quietly turn into a positive estimate.
+export function historicalPoolRate(rows, currentEpoch) {
+  if (!Array.isArray(rows)||!index(currentEpoch)||rows.length<1||rows.length>6) return null;
+  const newest=currentEpoch-2;
+  let sum=0;
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i];
+    if(row?.epoch_no!==newest-i||!decimal.test(row.active_stake??'')||
+       !decimal.test(row.deleg_rewards??'')||BigInt(row.active_stake)===0n)return null;
+    sum+=Number(row.deleg_rewards)/Number(row.active_stake)*365/5;
+  }
+  const annualRate=sum/rows.length;
+  return Number.isFinite(annualRate)&&annualRate>=0
+    ? {annualRate,sampleCount:rows.length,fromEpoch:newest-rows.length+1,toEpoch:newest}:null;
+}
+export function estimateEpochReward(lovelace, rewardWindow, nowMs, annualRate) {
+  if (!decimal.test(lovelace ?? '') || !rewardWindow || !Number.isFinite(nowMs) ||
+      !Number.isFinite(annualRate)||annualRate<0) return null;
   const {startMs,endMs,observedMs}=rewardWindow;
   if (![startMs,endMs,observedMs].every(Number.isSafeInteger) ||
       startMs<0 || startMs>observedMs || observedMs>=endMs) return null;
-  // Stop extrapolating after a stale observation or the epoch boundary.
   const elapsed=Math.max(0,Math.min(nowMs,endMs,observedMs+120000)-startMs);
-  return Number(lovelace)/1e6*illustrativeAnnualRate*elapsed/(365*86400000);
+  return Number(lovelace)/1e6*annualRate*elapsed/(365*86400000);
 }

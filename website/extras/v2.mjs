@@ -3,7 +3,7 @@ import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
-import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward,illustrativeAnnualRate} from '/evergreen-policy.mjs';
+import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
   title:['V2 Preprod 商家目錄','V2 Preprod marketplace'],
@@ -63,11 +63,14 @@ const copy = {
   receiptWaiting:['等待交易收錄','Waiting for transaction confirmation'],
   recheck:['重新查詢','Check again'],
   verifyAccess:['簽署訊息驗證會員資格','Sign message to verify access'],
-  rewardHeading:['本期預估轉讓給商家','Estimated creator yield this epoch'],
-  rewardRate:['試算年化 2.5%・每期重計・非實際入帳','Illustrative 2.5% annual rate · resets each epoch · not actual rewards'],
+  rewardHeading:['預估涓流費用','Estimated streaming fee'],
+  rewardRate:['質押池歷史年化','Pool historical APR'],
+  rewardRateUnavailable:['暫無可靠的質押池收益資料','Pool yield data unavailable'],
+  rewardBasis:['依已結算 Epoch 的實際委託獎勵估算；每期重計，非實際入帳。','Based on finalized epoch delegation rewards. Resets each epoch; not actual rewards.'],
+  rewardInfo:['了解涓流費用','About streaming fees'],
   rewardWaiting:['質押尚未核對生效，暫不累計','Accrual starts after the stake snapshot is verified'],
   rewardDaily:['生效後每日試算','Estimated daily yield once active'],
-  rewardUnavailable:['暫時無法取得本期起點','Current epoch start unavailable'],
+  rewardUnavailable:['暫時無法估算本期收益','Current epoch estimate unavailable'],
   rewardStale:['等待更新鏈上狀態，暫停計數','Waiting for chain refresh · counter paused'],
   rewardActive:['依本期經核對的質押部位估算','Estimated from verified active stake for this epoch'],
   positionHeading:['我的訂閱','My subscriptions'],
@@ -360,7 +363,7 @@ function updateRewardCounters(){
   if(document.hidden)return;
   const now=Date.now();
   for(const {value,note,position:p} of rewardCounters){
-    const estimated=estimateEpochReward(p.lovelace,p.rewardWindow,now);
+    const estimated=estimateEpochReward(p.lovelace,p.rewardWindow,now,p.rewardRate?.annualRate);
     const next=estimated===null?(p.rewardActive?'—':'0.000000000'):estimated.toFixed(9);
     if(value.textContent!==next){
       // A quiet pulse on the digits, without reflow or distracting full-card motion.
@@ -369,7 +372,12 @@ function updateRewardCounters(){
       value.textContent=next;
     }
     const stale=estimated!==null&&now>=Math.min(p.rewardWindow.endMs,p.rewardWindow.observedMs+120000);
-    note.textContent=estimated===null?t(p.rewardActive?'rewardUnavailable':'rewardWaiting'):stale?t('rewardStale'):t('rewardActive');
+    const status=t(estimated===null?(p.rewardActive?'rewardUnavailable':'rewardWaiting'):stale?'rewardStale':'rewardActive');
+    const rate=p.rewardRate;
+    const rateText=Number.isFinite(rate?.annualRate)?t('rewardRate')+' '+(rate.annualRate*100).toFixed(2)+'% · Epoch '+rate.fromEpoch+'–'+rate.toEpoch:t('rewardRateUnavailable');
+    const dailyText=Number.isFinite(rate?.annualRate)?'\n'+t('rewardDaily')+' '+(Number(p.lovelace)/1e6*rate.annualRate/365).toFixed(6)+' tADA':'';
+    const help=status+'\n'+rateText+dailyText+'\n'+t('rewardBasis');
+    if(note.textContent!==help)note.textContent=help;
   }
 }
 function renderPosition() {
@@ -390,15 +398,20 @@ function renderPosition() {
     actions.append(button(t('exit'),()=>prepare({action:'exit',shop:group.shop,tier:p.tier,txHash:p.txHash,outputIndex:p.outputIndex})));
     const summary=make('div');summary.className='position-summary';summary.append(label,amount,status);
     const yieldPanel=make('div');yieldPanel.className='position-yield';
+    const yieldHeader=make('div');yieldHeader.className='position-yield-header';
     const yieldLabel=make('p',t('rewardHeading'));yieldLabel.className='position-yield-label';
+    const help=make('button','?');help.type='button';help.className='position-yield-info';
+    help.setAttribute('aria-label',t('rewardInfo'));help.setAttribute('aria-expanded','false');
+    const tooltipId='reward-info-'+p.txHash+'-'+p.outputIndex;
+    help.setAttribute('aria-describedby',tooltipId);
+    help.onclick=()=>help.setAttribute('aria-expanded',help.getAttribute('aria-expanded')==='true'?'false':'true');
+    help.onkeydown=e=>{if(e.key==='Escape'){help.setAttribute('aria-expanded','false');help.blur();}};
+    yieldHeader.append(yieldLabel,help);
     const numberLine=make('div');numberLine.className='position-yield-number';
     const value=make('span');value.className='position-yield-value';
     numberLine.append(value,make('span','tADA'));
-    const note=make('p');note.className='position-yield-note';
-    const daily=make('p',t('rewardDaily')+' · '+(Number(p.lovelace)/1e6*illustrativeAnnualRate/365).toFixed(6)+' tADA');
-    daily.className='position-yield-daily';
-    const rate=make('p',t('rewardRate'));rate.className='position-yield-rate';
-    yieldPanel.append(yieldLabel,numberLine,note,daily,rate);
+    const note=make('p');note.className='position-yield-tooltip';note.id=tooltipId;note.setAttribute('role','tooltip');
+    yieldPanel.append(yieldHeader,numberLine,note);
     rewardCounters.push({value,note,position:p});
     const footer=make('div');footer.className='position-footer';footer.append(actions);
     row.append(summary,yieldPanel,footer);

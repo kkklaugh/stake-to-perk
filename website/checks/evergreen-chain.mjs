@@ -57,6 +57,10 @@ const provider=async(url,init)=>{
     const history=historyMode==='prior'?[prior]:historyMode==='duplicate'?[current,current]:[prior,current];
     return Response.json([{stake_address:historyMode==='other-account'?'stake_test1other':stake,history}]);
   }
+  if(path==='pool_history'){
+    assert.equal(new URL(url).searchParams.get('_pool_bech32'),pool);
+    return Response.json(Array.from({length:6},(_,i)=>({epoch_no:head.epoch_no-2-i,active_stake:'1000000000',deleg_rewards:i===0?'0':'1000000'})));
+  }
   if(path==='epoch_info')return Response.json([{epoch_no:head.epoch_no-1,start_time:now-432100,end_time:now-100}]);
   if(path==='blocks')return Response.json([{epoch_no:head.epoch_no,block_height:950,hash:blockHash}]);
   throw Error('Unexpected chain query '+path);
@@ -85,7 +89,7 @@ for (const tier of tiers) {
   // Fixture ledger enrollment is still separate from actual testnet confirmation.
   const out={...row(quote.txHash,tier.lovelace,hybrid),tx_index:quote.outputIndex};
   live=[out];
-  const proof=record(quote.txHash,905,8,now-600);
+  const proof=record(quote.txHash,905,8,now-432600);
   proof.metadata={674:{msg:[version,'preprod',merchantPayment,merchantStake,tier.id]}};
   proof.outputs=[{...out,payment_addr:{bech32:hybrid}}];
   transactions.set(quote.txHash,proof);
@@ -95,6 +99,10 @@ for (const tier of tiers) {
   assert.equal(observed.positions[0].tier,tier.id);
   assert.equal(observed.activeStake,activeStake);
   assert.deepEqual(observed.rewardWindow,{startMs:(now-100)*1000,endMs:(now+431900)*1000,observedMs:now*1000});
+  assert.equal(observed.positions[0].confirmed,true);
+  const withRates=(await chain.observeMany([owner],member)).get(owner.payment);
+  assert.equal(withRates.activePoolRate.sampleCount,6);
+  assert.equal(withRates.activePoolRate.annualRate,withRates.currentPoolRate.annualRate);
   for (const mode of ['empty','prior','duplicate','other-account']) {
     historyMode=mode;
     const pending=await chain.observe(owner,member);

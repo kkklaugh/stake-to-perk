@@ -2,10 +2,12 @@ import {deserializeAddress} from '@meshsdk/core';
 import {hybridAddress,stakeAddress} from '../src/subscription.ts';
 import {assembleWalletWitness,createKoiosPreprodReads} from '../worker-beta/unsigned-preprod.ts';
 import {buildEvergreenExit,buildEvergreenJoin} from '../worker-beta/evergreen-preprod.ts';
-import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity} from './evergreen-policy.mjs';
+import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate} from './evergreen-policy.mjs';
 import {evergreenStartBlock,evergreenVolumeFromTransactions} from './evergreen-volume-core.mjs';
 
 const base = 'https://preprod.koios.rest/api/v1/';
+// Shared per fetch provider across warm serverless calls, with bounded entries.
+const poolRateCaches=new WeakMap();
 const marker = (owner,tier) => [version,network,owner.payment,owner.stake,tier];
 const pool = /^pool1[0-9a-z]{51}$/;
 const reference = (hash,txIndex) => hash+'#'+txIndex;
@@ -19,6 +21,8 @@ const paymentAt = address => {
 
 export function evergreenChain(fetcher=fetch, clock=Date.now) {
   const chain = createKoiosPreprodReads(fetcher);
+  const rateCache=poolRateCaches.get(fetcher)??new Map();
+  poolRateCaches.set(fetcher,rateCache);
   async function query(path,body) {
     const res = await fetcher(base+path,{method:body?'POST':'GET',cache:'no-store',
       headers:{accept:'application/json',...(body?{'content-type':'application/json'}:{})},
@@ -35,11 +39,29 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
         clock()/1000-row.block_time > 180 || row.block_time-clock()/1000>15) throw Error('tip');
     return {height:row.block_no,epoch:row.epoch_no,slot:row.abs_slot};
   }
-  async function registered(stake) {
+  async function delegatedPool(stake) {
     const reward = stakeAddress(stake);
     const [row,...other] = await query('account_info',{_stake_addresses:[reward]});
     if (other.length || row && row.stake_address!==reward) throw Error('account');
-    return row?.status==='registered' && pool.test(row.delegated_pool);
+    return row?.status==='registered' && pool.test(row.delegated_pool) ? row.delegated_pool:null;
+  }
+  async function registered(stake) { return Boolean(await delegatedPool(stake)); }
+  async function poolRate(poolId,epoch){
+    if(!pool.test(poolId??'')||epoch<2)return null;
+    const key=poolId+':'+epoch, now=clock();
+    const cached=rateCache.get(key);
+    if(cached&&cached.until>now)return cached.result;
+    const result=(async()=>{
+      try{
+        const q=new URLSearchParams({_pool_bech32:poolId,epoch_no:'lte.'+(epoch-2),order:'epoch_no.desc',limit:'6'});
+        const history=await query('pool_history?'+q);
+        return historicalPoolRate(history,epoch);
+      }catch{return null;}
+    })();
+    if(rateCache.size>=128)rateCache.delete(rateCache.keys().next().value);
+    rateCache.set(key,{until:now+300000,result});
+    if(!await result)rateCache.set(key,{until:now+30000,result});
+    return result;
   }
   async function verifyMerchant(owner) {
     if (!await registered(owner.stake)) return false;
@@ -119,14 +141,14 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     const boundaryEpoch = head.epoch-1;
     if (boundaryEpoch<0 || !positions.some(p=>p.epoch<boundaryEpoch)) return {};
     const reward = stakeAddress(owner.stake);
-    const [active,epochs,blocks,isRegistered] = await Promise.all([
+    const [active,epochs,blocks,currentPool] = await Promise.all([
       query('account_history',{_stake_addresses:[reward],_epoch_no:head.epoch}),
       query('epoch_info?_epoch_no='+boundaryEpoch),
       query('blocks?epoch_no=eq.'+head.epoch+'&order=block_height.asc&limit=1'),
-      registered(owner.stake)
+      delegatedPool(owner.stake)
     ]);
     const [account] = active;
-    if (!isRegistered || active.length!==1 || account?.stake_address!==reward ||
+    if (!currentPool || active.length!==1 || account?.stake_address!==reward ||
         !Array.isArray(account.history)) return {};
     const exact = account.history.filter(entry=>entry?.epoch_no===head.epoch);
     const [entry] = exact;
@@ -146,7 +168,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     const rewardWindow=index(boundary.end_time)&&boundary.end_time>boundary.start_time&&
       Number.isSafeInteger(observedMs)&&startMs<=observedMs&&observedMs<endMs
       ? {startMs,endMs,observedMs}:null;
-    return {activeEpoch:head.epoch,activeStake:entry.active_stake,rewardWindow};
+    return {activeEpoch:head.epoch,activeStake:entry.active_stake,rewardWindow,activePool:entry.pool_id,currentPool};
   }
   async function observeFrom(owner,member,before,positions) {
     for(const p of positions)p.transactionConfirmed=p.confirmed=before.height-p.block>=2;
@@ -163,6 +185,15 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     }
     return {...distribution,currentEpoch:before.epoch,positions:positions.filter(p=>p.live)};
   }
+  async function withPoolRates(owner,evidence){
+    if(!evidence.positions.length)return evidence;
+    let currentPool=evidence.currentPool;
+    try{currentPool??=await delegatedPool(owner.stake);}catch{}
+    const [currentPoolRate,activePoolRate]=await Promise.all([
+      poolRate(currentPool,evidence.currentEpoch),poolRate(evidence.activePool,evidence.currentEpoch)
+    ]);
+    return {...evidence,currentPoolRate,activePoolRate};
+  }
   return {
     tip,registered,verifyMerchant,
     async observe(owner,member){
@@ -175,7 +206,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
       const matches=owners.filter(owner=>positions.get(owner.payment)?.length);
       const results=new Map();
       for(let i=0;i<matches.length;i+=4){
-        for(const [key,value] of await Promise.all(matches.slice(i,i+4).map(async owner=>[owner.payment,await observeFrom(owner,member,before,positions.get(owner.payment))])))results.set(key,value);
+        for(const [key,value] of await Promise.all(matches.slice(i,i+4).map(async owner=>[owner.payment,await withPoolRates(owner,await observeFrom(owner,member,before,positions.get(owner.payment)))])))results.set(key,value);
       }
       return results;
     },
