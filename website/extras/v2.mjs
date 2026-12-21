@@ -118,6 +118,18 @@ const copy = {
   'same-role':['不能訂閱自己的商家。請切換到另一個帳戶。','Switch to a separate account to subscribe.'],
   'stake-registration':['商家須先完成質押註冊與委託。','The merchant needs confirmed registration and delegation.'],
   'merchant-proof':['目前付款憑證沒有可核對的委託收據。請重新委託並等鏈上確認。','A delegation receipt for this payment credential is missing. Delegate again and wait for confirmation.'],
+  'stake-query-unavailable':['Preprod 委託查詢暫時無法取得資料，已保留你的商家設定；請稍後再簽名上架。','Preprod stake lookup is temporarily unavailable. Your merchant is still registered; try publishing again shortly.'],
+  'preprod-unavailable':['Preprod 鏈上查詢暫時無法完成；請稍後再試。','Preprod chain lookup is temporarily unavailable. Try again shortly.'],
+  'directory-unavailable':['商家目錄儲存暫時無法讀寫。已註冊名稱不需重做。','Merchant directory storage is temporarily unavailable. No need to register again.'],
+  'proof':['錢包訊息簽名驗證失敗或授權已逾期。請確認目前是註冊商家的同一錢包後重試。','Message signature verification failed or authorization expired. Use the registered wallet and try again.'],
+  'expired':['簽名授權已逾期，請重新簽名。','The signature authorization expired. Please sign again.'],
+  'used':['這次授權已使用，請先確認公開目錄是否已更新。','Authorization has already been used. Check whether the directory was updated.'],
+  'busy':['商家目錄正在處理其他更新，請稍後再試。','The directory is processing another update. Try again shortly.'],
+  'directory-full':['商家目錄暫時已達容量上限。','The merchant directory is at capacity.'],
+  'origin':['請從 Dyad 的公開 Preprod 網址操作。','Use Dyad’s public Preprod URL.'],
+  'sign-cancelled':['錢包簽名已取消，沒有上架。','Wallet signature was cancelled. Nothing was published.'],
+  'sign-failed':['錢包無法產生訊息簽名。請確認錢包帳戶未切換後重試。','The wallet could not sign the message. Confirm the account has not changed and retry.'],
+  'request-timeout':['連線逾時，請先確認公開目錄是否已更新，再重試。','The connection timed out. Check the directory before trying again.'],
   'merchant-wallet':['這個質押憑證已屬於另一個已驗證的商家付款錢包。','This stake credential belongs to another verified merchant payment wallet.'],
   'no-funds':['需要已確認且只含 tADA 的付款輸出。請核對錢包或領取 Preprod 測試幣。','A confirmed plain tADA output is required. Check your wallet or fund it with Preprod test ADA.'],
   'unverified-wallet':['錢包與鏈上輸出還未同步。請等入帳後再試。','The wallet and chain are not in sync. Retry after the input confirms.'],
@@ -191,14 +203,14 @@ function tAda(lovelace) {
   return `${n/1000000n}${n%1000000n?'.'+(n%1000000n).toString().padStart(6,'0').replace(/0+$/,''):''} tADA`;
 }
 async function request(path,body) {
-  const response=await fetch(path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(24000),
+  const response=await fetch(path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(path===API+'/prove'?50000:24000),
     ...(body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});
   const result=await response.json();
   if (!response.ok) throw Object.assign(Error('request'),{code:result.code});
   if (path.startsWith(API) && (result.network!=='preprod'||result.version!==version)) throw Error('version');
   return result;
 }
-const statusKey=error=>Object.hasOwn(copy,error?.code??'')?error.code:'error';
+const statusKey=error=>Object.hasOwn(copy,error?.code??'')?error.code:['TimeoutError','AbortError'].includes(error?.name)?'request-timeout':'error';
 
 function refreshState(id,loading,disabled=false) {
   const el=$(id);
@@ -491,9 +503,25 @@ async function prove(operation,params={}) {
     const {changeAddress:address}=await session.snapshot({identityOnly:true});
     const challenge=await request(API+'/challenge',{operation,address,...params});
     if (!await recheck(active)) return;
-    const signature=await active.api.signData(address,challenge.message);
-    if (!await recheck(active)) return;
-    const result=await request(API+'/prove',{challenge:challenge.challenge,signature});
+    let signature;
+    try{signature=await active.api.signData(address,challenge.message);}
+    catch(error){throw Object.assign(Error('wallet message signature'),{code:error?.code===3?'sign-cancelled':'sign-failed'});}
+    if(!await recheck(active))return;
+    let result;
+    try{result=await request(API+'/prove',{challenge:challenge.challenge,signature});}
+    catch(error){
+      // A successful write might have outlived the browser response. Verify its exact
+      // canonical publication before asking the merchant to sign another request.
+      if(operation==='publish'&&profile?.id&&await recheck(active)){
+        try{
+          const state=await request(API);
+          const listed=state.listings.find(item=>item.id===profile.id);
+          const offers=items=>JSON.stringify(items.map(({id,perks})=>({id,perks:perks.normalize('NFC').trim()})).sort((a,b)=>a.id.localeCompare(b.id)));
+          if(listed?.name===params.name&&offers(listed.offers)===offers(params.offers))result={profile:{...listed,public:true}};
+        }catch{}
+      }
+      if(!result)throw error;
+    }
     if (!await recheck(active)) return;
     if (operation==='access') {
       const group=membershipGroups.find(g=>g.shop===params.shop);

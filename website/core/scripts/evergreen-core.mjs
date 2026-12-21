@@ -69,8 +69,14 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
     ...(shop ? [shop] : []), ...(name ? [name] : []), ...(offers ? offers.map(x=>x.id+': '+x.perks) : [])
   ].join('\n'));
   const read = async () => {
-    const record = await store.read();
-    return {...record,state:checkEvergreenState(record.state)};
+    try{
+      const record=await store.read();
+      return {...record,state:checkEvergreenState(record.state)};
+    }catch{throw Object.assign(Error('catalog read unavailable'),{code:'directory-unavailable'});}
+  };
+  const write=async(revision,state)=>{
+    try{return await store.write(revision,state);}
+    catch{throw Object.assign(Error('catalog write unavailable'),{code:'directory-unavailable'});}
   };
   const publicShop = shop => ({id:shop.id,name:shop.name,offers:shop.offers.map(offer=>({...getTier(offer.id),...offer}))});
   async function consume(claim,update) {
@@ -84,7 +90,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
       if (result.error) return reject(result.error,409);
       const shops = result.shops ?? record.state.shops;
       if (shops.length > maxOffers) return reject('directory-full',409);
-      if (await store.write(record.version,{...record.state,version,shops,consumed:[...consumed,[claim.nonce,claim.expires]]})) return result.reply;
+      if (await write(record.version,{...record.state,version,shops,consumed:[...consumed,[claim.nonce,claim.expires]]})) return result.reply;
     }
     return reject('busy',409);
   }
@@ -105,7 +111,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
       if(existing)return existing.txHash===txHash?null:'join-pending';
       if(await chain.hasPosition(owner,member))return 'already-subscribed';
       if(joins.length>=240)return 'busy';
-      if(await store.write(record.version,{...record.state,joins:[...joins,{key,txHash,until:prepared.preview.expiresAtSlot+120}]}))return null;
+      if(await write(record.version,{...record.state,joins:[...joins,{key,txHash,until:prepared.preview.expiresAtSlot+120}]}))return null;
     }
     return 'busy';
   }
@@ -170,7 +176,26 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
           });
         }
         const id = shopId(owner);
-        if (['register','publish'].includes(claim.operation) && !await chain.verifyMerchant(owner)) return reject('merchant-proof',409);
+        if(claim.operation==='register'){
+          if(!await chain.verifyMerchant(owner))return reject('merchant-proof',409);
+        }else if(claim.operation==='publish'){
+          // Registration (or legacy first publication) already cryptographically bound both
+          // payment and stake credentials. A publish still requires the registered wallet's
+          // signed challenge AND a current on-chain registered/delegated stake credential.
+          // Re-reading the historical delegation tx each time just makes publication brittle.
+          const {state}=await read();
+          const current=state.shops.find(shop=>shop.id===id);
+          if(!current)return reject('merchant-unregistered',409);
+          if(walletIdentity(current.address).stake!==owner.stake)return reject('merchant-wallet',409);
+          if(current.name!==claim.name)return reject('merchant-name-locked',409);
+          let delegated;
+          try{delegated=await chain.registered(owner.stake);}
+          catch{
+            try{delegated=await chain.registered(owner.stake);}
+            catch{console.warn('[evergreen] publish: current stake query unavailable');return reject('stake-query-unavailable',503);}
+          }
+          if(!delegated)return reject('stake-registration',409);
+        }
         return consume(claim,shops=>{
           const current = shops.find(s=>s.id===id);
           if ((current && walletIdentity(current.address).stake!==owner.stake) ||
@@ -254,7 +279,13 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
         shop:input.shop,tier:input.tier,member:input.action==='join'?walletIdentity(wallet.changeAddress):undefined,preview:{network,txHash:summary.txHash,expiresAtSlot:summary.expiresAtSlot,previewRecord}})});
     } catch (e) {
       const safe = new Set(['no-funds','same-role','unverified-wallet','wallet-size','wallet-address','no-stake','exit-output','witness-format','witness-mismatch','witness-incomplete']);
-      return safe.has(e?.code) ? reject(e.code,409) : reject('preprod-unavailable',503);
+      if(e?.code==='directory-unavailable'){
+        console.warn('[evergreen] catalog unavailable');
+        return reject('directory-unavailable',503);
+      }
+      if(safe.has(e?.code))return reject(e.code,409);
+      console.warn('[evergreen] '+(action==='prove'?'proof':action==='quote'?'quote':action==='positions'?'positions':'request')+': upstream unavailable');
+      return reject('preprod-unavailable',503);
     }
   };
 }
