@@ -360,3 +360,57 @@ body:is(.v2-marketplace-page,.v2-merchant-page) .directory-refresh[aria-busy=tru
   .merchant-portal #evergreen-merchant>.portal-primary-actions{margin-top:auto}
   .merchant-portal #evergreen-merchant>*{flex:none}
 }
+
+/* Whole-card selection, primary vs utility actions, and the V1 split-mark status overlay. */
+body.v2-marketplace-page .directory button.directory-plan-tile{
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
+  width:100%;min-height:135px;text-align:left;border:0;border-radius:16px;padding:15px 15px 29px;
+  background:#dce9dc;color:#153d2f;gap:4px;white-space:normal;
+  transition:background .2s ease,transform .2s ease,box-shadow .2s ease;
+}
+body.v2-marketplace-page .directory button.directory-plan-tile:is(:hover,:focus-visible):not(:disabled){
+  background:#c6deca;color:#153d2f;transform:translateY(-2px);box-shadow:0 8px 15px #153d2f13;
+}
+body.v2-marketplace-page .directory button.directory-plan-tile[data-selected=true]{background:#c4d9c8}
+body.v2-marketplace-page .directory button.directory-plan-tile:active:not(:disabled){transform:scale(.985)}
+body.v2-marketplace-page .directory button.directory-plan-tile:disabled{opacity:.65}
+.tier-card-title{font-size:1rem;font-weight:700}
+.tier-card-arrow{position:absolute;right:13px;top:11px;font-size:16px;color:#365b46;transition:transform .2s}
+.directory-plan-tile:hover .tier-card-arrow{transform:translate(2px,-2px)}
+body:is(.v2-marketplace-page,.v2-merchant-page) :is(#creator-entry,header nav .tools>a:not(.dyad-cta),main button:not(.dyad-cta):not(.directory-refresh):not(.directory-plan-tile),.wallet-actions button){
+  background:#424b47;color:white;border:0;border-radius:999px;min-height:38px;padding:8px 13px;text-decoration:none;
+}
+body:is(.v2-marketplace-page,.v2-merchant-page) :is(#creator-entry,header nav .tools>a:not(.dyad-cta),main button:not(.dyad-cta):not(.directory-refresh):not(.directory-plan-tile),.wallet-actions button):hover:not(:disabled){background:#303b35;color:#fff}
+body:is(.v2-marketplace-page,.v2-merchant-page) main button:not(.dyad-cta):not(.directory-refresh):not(.directory-plan-tile):disabled{background:#dfe5df;color:#526158;cursor:not-allowed}
+#position-shop{font-size:1.25rem!important;font-weight:750;color:#153d2f}
+#position-result{overflow-wrap:anywhere}
+.position-auto{font-size:.73rem!important;color:#53695d}
+#positions .evergreen-offer{gap:4px;padding:13px}
+#positions .position-amount{font-size:1.45rem;font-weight:750;color:#153d2f}
+#positions .position-status{font-size:.86rem;font-weight:600;color:#315e4b}
+#positions .evergreen-offer button{margin-top:6px}
+.v2-status-dialog{
+  border:0;border-radius:26px;background:#f7faf4;color:#153d2f;padding:32px 26px;text-align:center;
+  width:min(420px,calc(100% - 32px));max-height:calc(100dvh - 32px);box-shadow:0 24px 70px #153d2f25;
+}
+.v2-status-dialog::backdrop{background:#eef5ef99;backdrop-filter:blur(5px)}
+.v2-status-dialog h2{font-size:1.45rem;margin:0 0 9px}
+.v2-status-dialog p{font-size:.93rem;color:#405b4a;margin:0 0 20px}
+#v2-status-mark{width:132px;height:96px;margin:0 auto 24px}
+#v2-status-mark svg{display:block;width:100%;height:100%}
+#v2-status-close{border:0;background:#424b47;color:white;border-radius:999px;min-width:128px}
+#v2-status-close:hover{background:#303b35}
+.v2-status-dialog[data-pose=split] #v2-status-close{background:#153d2f}
+@media(prefers-reduced-motion:no-preference){
+  .v2-status-dialog[open]{animation:v2-status-in .2s ease-out both}
+  .v2-status-dialog[data-pose=waiting] svg{transform-origin:center;animation:v2-halves-turn 1.85s ease-in-out infinite}
+  .v2-status-dialog[data-pose=split] .left{animation:v2-open-left .54s .12s cubic-bezier(.22,.68,.28,1) both}
+  .v2-status-dialog[data-pose=split] .right{animation:v2-open-right .54s .12s cubic-bezier(.22,.68,.28,1) both}
+  .v2-status-dialog[data-pose=split] .tick{stroke-dasharray:40;animation:v2-draw-check .32s .12s ease-out both}
+}
+@keyframes v2-status-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes v2-halves-turn{0%{transform:rotate(0)}50%{transform:rotate(180deg)}100%{transform:rotate(360deg)}}
+@keyframes v2-open-left{from{transform:translateX(6px)}to{transform:none}}
+@keyframes v2-open-right{from{transform:translateX(-6px)}to{transform:none}}
+@keyframes v2-draw-check{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){body.v2-marketplace-page .directory button.directory-plan-tile{transition:none;transform:none}.tier-card-arrow{transition:none}}

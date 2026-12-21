@@ -26,6 +26,24 @@ const copy = {
   perks:['福利簡介','Perks'],
   mainnetRule:['主網規格（尚未開放）','Mainnet specification (unavailable)'],
   join:['選擇訂閱','Choose tier'],
+  statusLabel:['狀態','Status'], merchantLabel:['商家','Merchant'],
+  pendingSnapshot:['等待質押快照生效','Awaiting stake snapshot'],
+  pendingConfirmation:['交易尚在鏈上確認','Awaiting transaction confirmation'],
+  pendingEvidence:['等待鏈上質押資料核對','Awaiting on-chain stake verification'],
+  notAvailable:['檔位已停止提供或不符合資格','Tier unavailable or not eligible'],
+  updateFailed:['暫時無法取得最新鏈上狀態，會自動重試。','Latest on-chain status unavailable; retrying automatically.'],
+  autoUpdate:['狀態會自動更新','Status updates automatically'],
+  longWait:['鏈上資料查詢與確認可能需要一些時間，請耐心等候。','On-chain updates can take a little while. Please wait.'],
+  backgroundWait:['背景繼續查詢','Continue in background'],
+  subscriptionSuccess:['訂閱交易成功','Subscription confirmed'],
+  subscriptionSuccessHelp:['質押權已轉移；會員資格仍須等待快照與鏈上核對。','Staking rights have been transferred. Membership access still requires snapshot verification.'],
+  accessSuccess:['會員資格已生效','Membership is active'],
+  accessSuccessHelp:['已核對鏈上質押快照，可使用此檔位的會員權益。','The on-chain stake snapshot is verified. Your tier benefits are available.'],
+  dismiss:['完成','Done'],
+  selectedTier:['選擇的檔位','Selected tier'],
+  shopUnknown:['未選擇商家','Select a merchant'],
+  noPosition:['目前沒有會員部位','No membership position'],
+  receiptWaiting:['等待交易收錄','Waiting for transaction confirmation'],
   recheck:['重新查詢','Check again'],
   verifyAccess:['簽署訊息驗證會員資格','Sign message to verify access'],
   positionHeading:['會員部位與退出','Membership and exit'],
@@ -103,7 +121,35 @@ const link = new URL(location.href);
 let shop = merchantId.test(link.searchParams.get('merchant')) ? link.searchParams.get('merchant') : null;
 let walletState='noWallet', memberState='noWallet', creatorState='noWallet', directoryState='checking';
 let listings=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
-let feedback='',receiptChecking=false;
+let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
+let directoryRenderKey='',pendingChoice=null,selectedTier=getTier(link.searchParams.get('tier'))?.id??null;
+let freshJoin=null,freshReceipt=null,successNotice=null,waitDismissed=false,foregroundJobs=new Set();
+let lastReceiptCheck=0,lastPositionCheck=0,lastCreatorCheck=0,lastDirectoryCheck=0;
+const selectedName=()=>observed?.merchantName||listings.find(x=>x.id===shop)?.name||t('shopUnknown');
+function startWait(){const token={};if(!foregroundJobs.size&&receiptState!=='awaiting')waitDismissed=false;foregroundJobs.add(token);return token;}
+function finishWait(token){foregroundJobs.delete(token);}
+function halves(pose='waiting'){
+  const node=(name,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
+  const svg=node('svg',{viewBox:'0 0 86 62','aria-hidden':'true'});
+  const offset=pose==='split'?6:0;
+  for(const [side,x,color,sweep] of [['left',-offset,'#d4edb7',0],['right',offset,'#b5d9c6',1]]){
+    const g=node('g',{transform:'translate('+x+' 0)'});
+    g.append(node('path',{class:side,fill:color,d:'M43 0A31 31 0 0 '+sweep+' 43 62Z'}));svg.append(g);
+  }
+  if(pose!=='waiting')svg.append(node('path',{class:'tick',d:'m34 31 6 6 12-13',fill:'none',stroke:'#153d2f','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  return svg;
+}
+function renderWait(){
+  const modal=$('v2-status-dialog'), waiting=!waitDismissed&&(foregroundJobs.size>0||receiptState==='awaiting'&&freshReceipt===receipt?.txHash);
+  const pose=successNotice?'split':waiting&&!quote?'waiting':'';
+  if(!pose||$('wallet-chooser').open){if(modal.open)modal.close();return;}
+  if(modal.dataset.pose!==pose){modal.dataset.pose=pose;$('v2-status-mark').replaceChildren(halves(pose));}
+  $('v2-status-title').textContent=t(successNotice==='access'?'accessSuccess':successNotice?'subscriptionSuccess':receiptState==='awaiting'?'receiptWaiting':'checking');
+  $('v2-status-description').textContent=t(successNotice==='access'?'accessSuccessHelp':successNotice?'subscriptionSuccessHelp':'longWait');
+  $('v2-status-close').textContent=t(successNotice?'dismiss':'backgroundWait');
+  if(!modal.open)modal.showModal();
+}
+function dismissWait(){if(successNotice)successNotice=null;else waitDismissed=true;renderWait();}
 const receiptKey = () => 'dyad-evergreen:receipt:'+walletIdentity(session.current?.address)?.payment;
 
 function make(tag,text) {
@@ -140,7 +186,7 @@ function refreshState(id,loading,disabled=false) {
   el.disabled=disabled||loading;
 }
 function decorateActions() {
-  for (const el of document.querySelectorAll('main button:not(.directory-refresh),#wallet-toggle,.wallet-actions button,#creator-entry,header nav .tools > a')) {
+  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#confirm-transaction,#register-stake,#check-access')) {
     el.classList.add('dyad-cta');
     if (el.querySelector('.dyad-cta-mark')) continue;
     const mark=make('span');
@@ -174,7 +220,7 @@ function render() {
   $('evergreen-receipt').hidden=!receipt;
   if (receipt) {
     $('receipt-link').href='https://preprod.cardanoscan.io/transaction/'+receipt.txHash;
-    $('evergreen-notice').textContent=t(receiptState??'awaiting');
+    $('evergreen-notice').textContent=[receipt.shop&&(listings.find(x=>x.id===receipt.shop)?.name||((receipt.shop===shop)&&observed?.merchantName)||receipt.merchantName),receipt.tier,t(receiptState??'awaiting')].filter(Boolean).join(' · ');
     refreshState('check-receipt',receiptChecking,busy&&!receiptChecking);
   }
   if (merchantPage) {
@@ -193,13 +239,17 @@ function render() {
     renderCatalogue();
     renderPosition();
     refreshState('check-position',memberState==='checking',!shop||!session.current||busy);
-    $('check-access').disabled=!shop || !session.current || busy || observed?.state!=='eligible';
+    $('check-access').disabled=!shop || !session.current || busy || memberState!=='eligible' || observed?.state!=='eligible';
   }
   decorateActions();
+  renderWait();
 }
 
 const openShops=new Set();
 function renderCatalogue() {
+  const key=JSON.stringify([listings,language,shop,selectedTier,busy,receiptState]);
+  if(key===directoryRenderKey)return;
+  directoryRenderKey=key;
   $('shared-list').replaceChildren(...listings.map(entry=>{
     const row=make('details');
     row.className='merchant-listing';
@@ -214,27 +264,34 @@ function renderCatalogue() {
     for (const perk of entry.offers) {
       const tier=getTier(perk.id);
       if (!tier) continue;
-      const card=make('div');
+      const card=button(null,()=>choose(entry.id,tier.id));
       card.className='directory-plan-tile';
-      const amount=make('p',tAda(tier.lovelace));amount.className='directory-plan-amount';
-      const perks=make('p',perk.perks);perks.className='directory-plan-meta';
-      const actions=make('div');actions.className='directory-card-actions';
-      actions.append(button(t('join'),()=>choose(entry.id,tier.id)));
-      card.append(make('h3',tier.id),amount,perks,actions);
+      card.dataset.selected=String(entry.id===shop&&tier.id===selectedTier);
+      card.setAttribute('aria-label',entry.name+' · '+tier.id+' · '+tAda(tier.lovelace)+' · '+t('join'));
+      const amount=make('span',tAda(tier.lovelace));amount.className='directory-plan-amount';
+      const perks=make('span',perk.perks);perks.className='directory-plan-meta';
+      const heading=make('span',tier.id);heading.className='tier-card-title';
+      const arrow=make('span','↗');arrow.className='tier-card-arrow';arrow.setAttribute('aria-hidden','true');
+      card.append(heading,amount,perks,arrow);
       grid.append(card);
     }
     row.append(grid);return row;
   }));
 }
 function renderPosition() {
-  $('position-result').textContent=observed?.state
-    ? [t(observed.state),observed.tier,observed.pendingTier && t('pending')+' '+observed.pendingTier].filter(Boolean).join(' · ')
-    : t(!session.current?'noWallet':shop?memberState==='checking'?'checking':'unknown':'selectShop');
+  $('position-shop').hidden=!shop;
+  $('position-shop').textContent=shop?t('merchantLabel')+' · '+selectedName()+(selectedTier?' · '+selectedTier:''):'';
+  const state=!session.current?'noWallet':!shop?'selectShop':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':
+    observed?.state==='pending'?(observed.positions.find(p=>p.tier===observed.pendingTier)?.reason??observed.positions.find(p=>p.reason!=='eligible'&&p.reason!=='notAvailable')?.reason??'pending'):
+    observed?.state??(shop&&session.current?memberState:!session.current?'noWallet':'selectShop');
+  $('position-result').textContent=[t('statusLabel')+': '+t(state),observed?.tier].filter(Boolean).join(' · ');
   $('positions').replaceChildren(...(observed?.positions??[]).map(p=>{
     const row=make('div');
     row.className='evergreen-offer';
-    row.append(make('p',p.tier+' · '+tAda(p.lovelace)),make('code',p.txHash+'#'+p.outputIndex),
-      make('p',p.confirmed?'':t('awaiting')),
+    const label=make('p',selectedName()+' · '+p.tier);
+    const amount=make('p',tAda(p.lovelace));amount.className='position-amount';
+    const status=make('p',t('statusLabel')+': '+t(p.reason??(p.confirmed?'pending':'pendingConfirmation')));status.className='position-status';
+    row.append(label,amount,status,make('code',p.txHash+'#'+p.outputIndex),
       button(t('exit'),()=>prepare({action:'exit',txHash:p.txHash,outputIndex:p.outputIndex})));
     return row;
   }));
@@ -249,7 +306,7 @@ function applyProfile(value) {
   }
 }
 function clearWallet(state) {
-  generation++;
+  generation++;positionRequest++;foregroundJobs.clear();successNotice=null;freshJoin=null;freshReceipt=null;receiptChecking=false;creatorRequest=false;waitDismissed=false;
   session.disconnect();
   clearHostedConnection();
   walletState=state;
@@ -278,6 +335,7 @@ async function connect(providerId) {
   }
   if (!walletIdentity(session.current.address)) { clearWallet('wrong'); return; }
   walletState='connected';
+  const choice=pendingChoice;pendingChoice=null;
   try {
     const previous=JSON.parse(localStorage.getItem(receiptKey()));
     if (hash32.test(previous?.txHash) && ['join','exit','stake'].includes(previous.action) &&
@@ -291,17 +349,20 @@ async function connect(providerId) {
   } catch {}
   render();
   walletUi.connected();
-  void readCreator();
-  if (!merchantPage && shop) void readPosition();
+  void readCreator(merchantPage);
+  if (!merchantPage && shop) void readPosition(true);
   if (receipt) void checkReceipt();
+  if(choice&&!merchantPage&&!receipt)void prepare({action:'join',shop:choice.merchant,tier:choice.tier});
 }
 const walletUi=walletControls({session,connect,t,hosted:{id:walletProviderID,prepare:prepareHostedWallet},
   disconnect:()=>clearWallet('noWallet'),recheck});
 
-async function readCreator() {
-  const active=session.current;
-  if (!active) return;
-  creatorState='checking';
+async function readCreator(foreground=false) {
+  const active=session.current,token=generation;
+  if (!active||creatorRequest) return;
+  creatorRequest=true;lastCreatorCheck=Date.now();
+  const wait=foreground?startWait():null;
+  if(foreground||creatorState==='noWallet')creatorState='checking';
   render();
   try {
     const wallet=await session.snapshot({identityOnly:true});
@@ -312,45 +373,52 @@ async function readCreator() {
       creatorState=result.delegated?'delegated':result.registered?'registered':'unregistered';
     }
   } catch { if(session.current===active) creatorState='unknown'; }
-  render();
+  finally {if(token===generation)creatorRequest=false;if(wait)finishWait(wait);render();}
 }
-async function readDirectory() {
-  directoryState='checking';
+async function readDirectory(foreground=false) {
+  if(directoryRequest)return;
+  directoryRequest=true;lastDirectoryCheck=Date.now();
+  const wait=foreground?startWait():null;
+  if(foreground||!listings.length)directoryState='checking';
   render();
   try {
     const result=await request(API);
     if (!Array.isArray(result.listings)) throw Error();
     listings=result.listings;
     directoryState='ready';
-  } catch { listings=[]; directoryState='directoryError'; }
-  render();
+  } catch { directoryState='directoryError'; }
+  finally{directoryRequest=false;if(wait)finishWait(wait);render();}
 }
-async function readPosition() {
+async function readPosition(foreground=false) {
   const active=session.current,selected=shop;
   if (!active||!selected) return;
-  memberState='checking';
-  observed=null;
+  const token=++positionRequest;
+  lastPositionCheck=Date.now();
+  const wait=foreground?startWait():null;
+  if(foreground||!observed){memberState='checking';observed=null;}
   render();
   try {
     const wallet=await session.snapshot({identityOnly:true});
     const res=await request(API+'/position',{shop:selected,wallet});
-    if (selected===shop && await recheck(active)) {
-      observed=res;
-      memberState=res.state;
+    if (selected===shop && token===positionRequest && await recheck(active)) {
+      if(token!==positionRequest)return;
+      if(observed?.state==='pending'&&res.state==='eligible'&&!successNotice)successNotice='access';
+      observed=res;memberState=res.state;
     }
   } catch(e) {
-    if (session.current===active && selected===shop) memberState=e.code==='same-role'?'same-role':'unknown';
-  }
-  render();
+    if (session.current===active && selected===shop&&token===positionRequest) {observed=null;memberState=e.code==='same-role'?'same-role':'unknown';}
+  } finally{if(wait)finishWait(wait);render();}
 }
 function choose(merchant,tier) {
-  shop=merchant;
+  if(busy||receiptState==='awaiting')return;
+  if(shop!==merchant){observed=null;memberState='unknown';positionRequest++;}
+  shop=merchant;selectedTier=tier;
   const next=new URL(location.href);
   next.searchParams.set('merchant',shop);
   next.searchParams.set('tier',tier);
   window.history.replaceState(null,'',next);
   render();
-  if (!session.current) { $('wallet-toggle').click(); return; }
+  if (!session.current) { pendingChoice={merchant,tier};$('wallet-toggle').click(); return; }
   void readPosition();
   void prepare({action:'join',shop,tier});
 }
@@ -359,12 +427,14 @@ async function run(task) {
   if (busy || !active) return;
   busy=true;
   feedback='';
+  const wait=startWait();
   render();
   try {
     await task(active);
   } catch(error) {
     if (session.current===active) feedback=statusKey(error);
   } finally {
+    finishWait(wait);
     if(session.current===active) { busy=false; render(); }
   }
 }
@@ -396,7 +466,7 @@ async function prepare(input) {
       : await request(API+'/quote',{...input,wallet});
     if (!await recheck(active)) return;
     if (!hash32.test(result.txHash)||typeof result.unsignedCbor!=='string') throw Error();
-    quote={...result,action:input.action,shop:input.shop};
+    quote={...result,action:input.action,shop:input.shop,tier:input.tier};
     render();
     $('confirm-transaction').focus();
   });
@@ -412,7 +482,9 @@ async function sign() {
       : await request(API+'/assemble',{ticket:prepared.ticket,witness});
     if (result.txHash!==prepared.txHash || !await recheck(active)) return;
     const tx={txHash:result.txHash,action:prepared.action,expiresAtSlot:prepared.expiresAtSlot,
-      outputIndex:prepared.outputIndex,shop:prepared.shop};
+      outputIndex:prepared.outputIndex,shop:prepared.shop,tier:prepared.tier,merchantName:prepared.shop?listings.find(x=>x.id===prepared.shop)?.name:undefined};
+    freshReceipt=tx.txHash;
+    if(tx.action==='join')freshJoin=tx.txHash;
     localStorage.setItem(receiptKey(),JSON.stringify(tx));
     receipt=tx;
     receiptState='awaiting';
@@ -425,20 +497,22 @@ async function sign() {
   });
 }
 async function checkReceipt() {
-  const active=session.current,tx=receipt;
+  const active=session.current,tx=receipt,token=generation;
   if (!active||!tx||receiptChecking) return;
-  receiptChecking=true;render();
+  receiptChecking=true;lastReceiptCheck=Date.now();render();
   try {
     const query=tx.expiresAtSlot?'?expires='+tx.expiresAtSlot:'';
     const result=await request('/api/demo-receipt/'+tx.txHash+query);
     if (!await recheck(active)||receipt!==tx) return;
     receiptState=['included','expired'].includes(result.status)?result.status:'awaiting';
     if(receiptState==='included') {
+      freshReceipt=null;
+      if(freshJoin===tx.txHash&&tx.action==='join'){successNotice='join';freshJoin=null;}
       if(tx.action==='stake') void readCreator();
       else if(shop) void readPosition();
-    }
+    } else if(receiptState==='expired'){freshJoin=null;freshReceipt=null;}
   } catch {}
-  finally {receiptChecking=false;render();}
+  finally {if(token===generation)receiptChecking=false;render();}
 }
 $('language').onclick=()=>{
   language=1-language;
@@ -447,8 +521,21 @@ $('language').onclick=()=>{
 };
 $('confirm-transaction').onclick=sign;
 $('cancel-transaction').onclick=()=>{quote=null;render();};
-$('check-receipt').onclick=checkReceipt;
-window.addEventListener('focus',()=>{if(session.current) void recheck(session.current);});
+$('check-receipt').onclick=()=>checkReceipt();
+$('v2-status-close').onclick=dismissWait;
+$('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});
+function autoUpdate(){
+  if(document.hidden||busy||quote||$('wallet-chooser').open)return;
+  const now=Date.now();
+  if(receiptState==='awaiting'&&!receiptChecking&&now-lastReceiptCheck>=12000)void checkReceipt();
+  if(!merchantPage&&now-lastDirectoryCheck>=90000)void readDirectory();
+  if(!session.current||receiptState==='awaiting')return;
+  if(now-lastCreatorCheck>=90000)void readCreator();
+  if(!merchantPage&&shop&&now-lastPositionCheck>=45000)void readPosition();
+}
+setInterval(autoUpdate,4000);
+window.addEventListener('focus',()=>{if(session.current) void recheck(session.current);autoUpdate();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate();});
 if(merchantPage){
   for(const tier of tiers){
     const field=make('div');
@@ -476,12 +563,12 @@ if(merchantPage){
     void prove('publish',{name:$('merchant-name').value,offers});
   };
   $('load-profile').onclick=()=>prove('profile');
-  $('refresh-merchant').onclick=readCreator;
+  $('refresh-merchant').onclick=()=>readCreator(true);
   $('unlist-tiers').onclick=()=>prove('unlist');
   $('register-stake').onclick=()=>prepare({action:'stake'});
 } else {
-  $('retry').onclick=()=>{if(directoryState!=='checking') void readDirectory();};
-  $('check-position').onclick=readPosition;
+  $('retry').onclick=()=>{if(directoryState!=='checking') void readDirectory(true);};
+  $('check-position').onclick=()=>readPosition(true);
   $('check-access').onclick=()=>prove('access',{shop});
   $('recover-position').onsubmit=event=>{
     event.preventDefault();

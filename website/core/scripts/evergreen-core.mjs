@@ -93,8 +93,15 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
     if (isSelf(member,owner)) return {error:'same-role'};
     const evidence = await chain.observe(owner,member);
     const status = evaluateEligibility({offers:shop.offers,...evidence});
-    return {...status, positions:evidence.positions.map(({txHash,outputIndex,tier,lovelace,confirmed})=>({txHash,outputIndex,tier,lovelace,confirmed})),
-      observedAtEpoch:evidence.activeEpoch ?? null};
+    return {...status,merchantName:shop.name,positions:evidence.positions.map(p=>{
+      const {txHash,outputIndex,tier,lovelace,confirmed}=p;
+      const individual=evaluateEligibility({offers:shop.offers,...evidence,positions:[p]});
+      const epoch=evidence.currentEpoch ?? evidence.activeEpoch;
+      const reason=individual.state==='eligible'?'eligible':individual.state==='inactive'?'notAvailable':
+        (p.transactionConfirmed??confirmed)===false?'pendingConfirmation':
+        Number.isSafeInteger(epoch)&&Number.isSafeInteger(p.epoch)&&epoch<p.epoch+2?'pendingSnapshot':'pendingEvidence';
+      return {txHash,outputIndex,tier,lovelace,confirmed,reason};
+    }), observedAtEpoch:evidence.activeEpoch ?? null};
   }
   return async function evergreen(req) {
     const url = new URL(req.url);

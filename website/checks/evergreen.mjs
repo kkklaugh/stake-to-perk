@@ -73,8 +73,10 @@ const status=async()=>await (await http('/position',{shop,wallet:wallet(member)}
 const [plus,pro,ultra]=tiers;
 txStatus={activeEpoch:9,activeStake:'1000000000',positions:[position(plus),position(ultra)]};
 assert.equal((await status()).state,'pending');
+assert.equal((await status()).positions[0].reason,'pendingSnapshot');
 txStatus={...txStatus,activeEpoch:10,activeStake:'9000000'};
 assert.equal((await status()).state,'pending');
+assert.equal((await status()).positions[0].reason,'pendingEvidence');
 txStatus={...txStatus,activeStake:'1000000000',positions:[position(plus),position(pro),position(ultra,9)]};
 assert.deepEqual([ (await status()).tier, (await status()).pendingTier ],['sPro','sUltra']);
 assert.equal(evaluateEligibility({offers:offer,activeEpoch:11,activeStake:'9000000000',

@@ -133,7 +133,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     tip,registered,verifyMerchant,
     async observe(owner,member) {
       const [before,positions] = await Promise.all([tip(),positionsAt(owner,member)]);
-      for (const p of positions) p.confirmed=before.height-p.block>=2;
+      for (const p of positions) p.transactionConfirmed=p.confirmed=before.height-p.block>=2;
       let distribution;
       try { distribution = await snapshot(owner,positions,before); } catch { distribution={}; }
       if (distribution.activeEpoch!=null) {
@@ -144,7 +144,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
         const outpoints = new Set(current.map(row=>reference(row.input.txHash,row.input.outputIndex)));
         for (const p of positions) p.live=outpoints.has(reference(p.txHash,p.outputIndex));
       }
-      return {...distribution,positions:positions.filter(p=>p.live)};
+      return {...distribution,currentEpoch:before.epoch,positions:positions.filter(p=>p.live)};
     },
     join(wallet,owner,tier) {
       return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
