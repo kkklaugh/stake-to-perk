@@ -8,7 +8,7 @@ import {checkDirectoryState,createDirectory} from '../core/scripts/directory-cor
 const temp = mkdtempSync(join(tmpdir(),'dyad-directory-'));
 const path = join(temp,'catalog.json');
 const sample = {network:'preprod',policy:'f'.repeat(56),merchantId:'a'.repeat(56),
-  publicationTxHash:'d'.repeat(64),publicationBlock:5513979,minimum:'5000000'};
+  publicationTxHash:'d'.repeat(64),publicationBlock:5513979,minimum:'5000000',status:'active',joinable:true};
 const origin = 'https://preview.invalid';
 const wallet = owner=>'00'+owner+'b'.repeat(56);
 const keys = [generateKeyPairSync('ed25519'),generateKeyPairSync('ed25519')];
@@ -28,6 +28,7 @@ function app() {
   return createDirectory({store,secret,clock:()=>now,
     verifyProof:({signature}={},address,bytes)=>Boolean(signature && accounts.has(address) &&
       verify(null,bytes,accounts.get(address).publicKey,Buffer.from(signature,'hex'))),
+    recoverListedPlan:async entry=>({network:'preprod',plan:{publicationTxHash:entry.publicationTxHash},planPolicyId:entry.policy}),
     inspectPlan:async invite=>invite?.network==='preprod' && invite.plan ? Response.json(sample) : new Response(null,{status:409})});
 }
 function req(suffix='',input,host=origin) {
@@ -61,9 +62,17 @@ try {
   assert.match(anonymous.listings[0].merchantId,/^[a-f0-9]{32}$/);
   assert.ok(!JSON.stringify(anonymous).includes(sample.merchantId));
   assert.ok(!readFileSync(path,'utf8').includes('fixture-must-not-leave-owner'));
+  const offer=await app()(req('/offer?policy='+sample.policy));
+  assert.equal(offer.status,200);
+  const offered=await offer.json();
+  assert.equal(offered.joinable,true);
+  assert.match(offered.subscriptionPath,/^\/demo#plan=/);
+  assert.ok(!JSON.stringify(offered).includes('fixture-must-not-leave-owner'));
+  assert.equal((await app()(req('/offer?policy='+'0'.repeat(56)))).status,404);
   assert.equal((await app()(req('/update',await proof('unlist',wallet('c'.repeat(56)))))).status,404);
   const remove = await proof('unlist',owner);
   assert.equal((await app()(req('/update',remove))).status,200);
+  assert.equal((await app()(req('/offer?policy='+sample.policy))).status,404);
   assert.deepEqual((await (await app()(req())).json()).listings,[]);
   const expired = await proof('publish',owner);
   now += 90_001;

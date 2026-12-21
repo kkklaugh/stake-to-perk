@@ -39,7 +39,7 @@ async function body(req) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-export function createDirectory({store, secret, verifyProof, inspectPlan, clock=Date.now}) {
+export function createDirectory({store, secret, verifyProof, inspectPlan, recoverListedPlan, clock=Date.now}) {
   function publicEntry(entry) {
     const merchantId=createHmac('sha256',secret).update('dyad-directory-merchant:v1:'+entry.owner).digest('hex').slice(0,32);
     return {...planSummary(entry),merchantId,merchantName:entry.merchantName ?? null};
@@ -61,7 +61,7 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, clock=
   }
   function message(claim) {
     return Buffer.from([
-      'Stake to Perk shared directory', claim.action === 'publish' ? 'Publish plan summary' : 'Unlist plan',
+      'Stake to Perk shared directory', claim.action === 'publish' ? 'Publish plan for public subscription' : 'Unlist plan',
       claim.network, claim.origin, claim.policy, claim.address,
       ...(claim.merchantName===undefined ? [] : ['Merchant name: '+claim.merchantName]), claim.nonce, new Date(claim.expires).toISOString()
     ].join('\n'));
@@ -70,6 +70,25 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, clock=
   return async function directory(req) {
     const url = new URL(req.url);
     const name = url.pathname.split('/').at(-1);
+    if (req.method === 'GET' && name === 'offer') {
+      const policy=url.searchParams.get('policy')??'';
+      if(!policyPattern.test(policy)) return json({code:'bad-request'},400);
+      try{
+        const {entries}=(await store.read()).state;
+        const entry=entries.find(e=>e.policy===policy);
+        if(!entry) return json({code:'not-listed'},404);
+        const invite=entry.offer??await recoverListedPlan(entry);
+        const verified=await inspectPlan(invite);
+        if(!verified.ok) return json({code:'offer-unverified'},503);
+        const plan=await verified.json();
+        if(plan.policy!==policy||plan.merchantId!==entry.owner||plan.publicationTxHash!==entry.publicationTxHash||plan.minimum!==entry.minimum)
+          return json({code:'offer-unverified'},503);
+        // Recheck listing after the chain query so unlisting wins.
+        if(!(await store.read()).state.entries.some(e=>e.policy===policy&&e.publicationTxHash===entry.publicationTxHash)) return json({code:'not-listed'},404);
+        return json({network:'preprod',policy,status:plan.status,joinable:plan.joinable===true,
+          ...(plan.joinable===true?{subscriptionPath:'/demo#plan='+Buffer.from(JSON.stringify(invite)).toString('base64url')}: {})});
+      } catch { return json({code:'offer-unverified'},503); }
+    }
     if (req.method === 'GET' && name === 'directory') {
       try {
         const {entries} = (await store.read()).state;
@@ -109,6 +128,24 @@ export function createDirectory({store, secret, verifyProof, inspectPlan, clock=
           return json({code:'owner-mismatch'},403);
         }
         listing = {...planSummary(plan),owner};
+        // Only whitelist the ledger manifest fields for new publicly listed plans.
+        const p=input.invite?.plan;
+        if(p?.terms&&p?.seedUtxo&&p?.settings){
+          const {creator,stake,minimum,firstHeight,periodBlocks,periods}=p.terms;
+          const {txHash,outputIndex}=p.seedUtxo;
+          const {policyId,tokenName,address}=p.settings;
+          const offer={network:'preprod',planPolicyId:plan.policy,plan:{
+            terms:{creator,stake,minimum,firstHeight,periodBlocks,periods},
+            seedUtxo:{txHash,outputIndex},settings:{policyId,tokenName,address},
+            publicationTxHash:plan.publicationTxHash,stakeAddress:p.stakeAddress,publicationPool:p.publicationPool
+          }};
+          if(!policyPattern.test(creator)||!policyPattern.test(stake)||!/^[1-9][0-9]{0,12}$/.test(minimum)||
+            ![firstHeight,periodBlocks,periods,outputIndex].every(Number.isSafeInteger)||!txPattern.test(txHash)||
+            !policyPattern.test(policyId)||tokenName!=='73657474696e6773'||!/^addr_test1[a-z0-9]{20,100}$/.test(address)||
+            !/^stake_test1[a-z0-9]{20,100}$/.test(p.stakeAddress??'')||!/^pool1[a-z0-9]{20,100}$/.test(p.publicationPool??'')||
+            JSON.stringify(offer).length>2500) throw Error('invalid offer');
+          listing.offer=offer;
+        }
         if (!validEntry(listing)) throw Error('invalid-plan-summary');
       }
 

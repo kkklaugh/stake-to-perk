@@ -12,7 +12,7 @@ const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  
- if (/^\/api\/v2\/directory(?:\/(?:challenge|update))?$/.test(url.pathname)) return sharedDirectory(req);
+ if (/^\/api\/v2\/directory(?:\/(?:challenge|update|offer))?$/.test(url.pathname)) return sharedDirectory(req);
  const setup=/^\/api\/v2\/merchant\/(register|plan)$/.exec(url.pathname);
  if (setup && ['preview','production'].includes(process.env.VERCEL_ENV)) return merchantSetup(req,setup[1]);
  if(url.pathname==='/api/v2/member-position')return memberPosition(req);

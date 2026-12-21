@@ -52,7 +52,11 @@ const copy = {
   closed: ['已停止接受新訂閱', 'Closed to new subscriptions'],
   paused: ['已暫停', 'Paused'],
   publication: ['查看發布交易', 'View publication transaction'],
-  join: ['前往訂閱', 'Continue to subscription'],
+  join: ['前往訂閱', 'Subscribe'],
+  listingCount: ['個公開方案','public plans'],
+  offerChecking: ['正在核對鏈上方案…','Checking on-chain plan…'],
+  offerUnavailable: ['暫時無法核對此方案，請重新整理後再試。','Could not verify this plan. Refresh and try again.'],
+  offerClosed: ['此方案目前不接受新訂閱。','This plan is not accepting new subscriptions.'],
   savePlan: ['歸戶並保存到此裝置', 'Save to this merchant on this device'],
   savedPlan: ['已保存到此裝置', 'Saved on this device'],
   saveFailed: ['此裝置無法保存方案。','This device could not save the plan.'],
@@ -608,22 +612,70 @@ function renderPublicControls() {
     id('shared-list').replaceChildren(...[...groups.values()].map(group=>{
       const card = document.createElement('details');
       const title = document.createElement('summary');
-      title.textContent = group.name;
+      card.className='merchant-listing';
+      card.open=true;
+      const merchantName=document.createElement('strong');
+      merchantName.textContent=group.name;
+      const countLabel=document.createElement('span');
+      countLabel.className='merchant-listing-count';
+      countLabel.textContent=group.plans.length+' '+t('listingCount');
+      title.append(merchantName,countLabel);
       card.append(title);
+      const grid=document.createElement('div');
+      grid.className='directory-plan-grid';
       for (const plan of group.plans) {
-        const summary = document.createElement('p');
-        summary.textContent = t('publicPlan')+' '+plan.policy.slice(0,8)+' · '+fmt.format(Number(plan.minimum)/1e6)+' tADA · '+t('published')+' #'+plan.publicationBlock;
-        const link = document.createElement('a');
-        link.href = 'https://preprod.cardanoscan.io/transaction/'+plan.publicationTxHash;
-        link.rel = 'noreferrer';
-        link.target = '_blank';
-        link.textContent = t('publication');
-        const actions = document.createElement('div');
-        actions.className = 'directory-card-actions';
-        link.className = 'action';
-        actions.append(link);
-        card.append(summary,actions);
+        const tile=document.createElement('article');
+        tile.className='directory-plan-tile';
+        const name=document.createElement('h3');
+        name.textContent=t('publicPlan')+' '+plan.policy.slice(0,8);
+        const amount=document.createElement('p');
+        amount.className='directory-plan-amount';
+        amount.textContent=fmt.format(Number(plan.minimum)/1e6)+' tADA';
+        const minimum=document.createElement('span');
+        minimum.className='directory-plan-meta';
+        minimum.textContent=t('minimumLabel');
+        const meta=document.createElement('p');
+        meta.className='directory-plan-meta';
+        meta.textContent=t('published')+' · #'+plan.publicationBlock;
+        const link=document.createElement('a');
+        link.href='https://preprod.cardanoscan.io/transaction/'+plan.publicationTxHash;
+        link.rel='noreferrer';
+        link.target='_blank';
+        link.textContent=t('publication')+' ↗';
+        link.className='directory-explorer';
+        const actions=document.createElement('div');
+        actions.className='directory-card-actions';
+        const subscribe=document.createElement('button');
+        subscribe.type='button';
+        subscribe.className='action subscribe-plan';
+        subscribe.textContent=t('join')+' →';
+        const feedback=document.createElement('p');
+        feedback.className='directory-offer-status';
+        feedback.setAttribute('role','status');
+        subscribe.onclick=async()=>{
+          if(subscribe.disabled)return;
+          subscribe.disabled=true;
+          subscribe.setAttribute('aria-busy','true');
+          feedback.textContent=t('offerChecking');
+          try{
+            const res=await fetch('/api/v2/directory/offer?policy='+plan.policy,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(45000)});
+            if(!res.ok)throw Error();
+            const result=await res.json();
+            if(result.network!=='preprod'||result.policy!==plan.policy)throw Error();
+            if(result.joinable!==true){
+              feedback.textContent=t('offerClosed');
+              return;
+            }
+            if(!/^\/demo#plan=[A-Za-z0-9_-]{1,5000}$/.test(result.subscriptionPath??''))throw Error();
+            location.assign(result.subscriptionPath);
+          }catch{feedback.textContent=t('offerUnavailable');}
+          finally{subscribe.disabled=false;subscribe.removeAttribute('aria-busy');}
+        };
+        actions.append(link,subscribe);
+        tile.append(name,amount,minimum,meta,actions,feedback);
+        grid.append(tile);
       }
+      card.append(grid);
       return card;
     }));
   }

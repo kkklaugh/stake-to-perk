@@ -181,3 +181,26 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
   .v2-merchant-page .portal-panel-actions{position:sticky;bottom:0;background:var(--dyad-panel);padding-block:5px}
   .v2-merchant-page .portal-primary-actions{position:sticky;bottom:0;z-index:2;background:var(--dyad-panel-raised)}
 }
+
+/* Merchant overview: grouped plan cards, one clear member action. */
+.marketplace-directory .shared-list .merchant-listing{padding:18px 20px;border:0;border-radius:20px;background:#f9fcf7;margin-bottom:10px}
+.merchant-listing>summary{display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer}
+.merchant-listing>summary::-webkit-details-marker{display:none}
+.merchant-listing>summary::after{content:'⌄';margin-left:auto;font-size:1.15rem;line-height:1;transition:transform .18s}
+.merchant-listing[open]>summary::after{transform:rotate(180deg)}
+.merchant-listing>summary strong{font-size:1.16rem;color:#173b30;background:none;padding:0;font-weight:700}
+.merchant-listing-count{font-size:.78rem;color:#52695c;font-weight:500}
+.directory-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:16px}
+.directory-plan-tile{display:flex;flex-direction:column;min-width:0;background:#e7eee5;border-radius:16px;padding:17px 18px;gap:4px}
+.directory-plan-tile h3{font-size:.95rem;line-height:1.3;font-weight:650;color:#224538;margin:0}
+.directory-plan-tile .directory-plan-amount{font-size:1.6rem;font-weight:750;letter-spacing:-.04em;line-height:1.2;color:#124333;margin:7px 0 0;font-variant-numeric:tabular-nums}
+.directory-plan-tile .directory-plan-meta{font-size:.78rem;line-height:1.45;color:#53695d;margin:0}
+.directory-plan-tile .directory-card-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:14px;gap:9px}
+.directory-plan-tile .directory-explorer{font-size:.78rem;color:#315e4b;text-decoration:none;font-weight:600}
+.directory-plan-tile .directory-explorer:hover{text-decoration:underline}
+.directory-plan-tile .subscribe-plan{border:0;border-radius:999px;background:#174b38;color:#fff;padding:10px 17px;font-weight:650;cursor:pointer}
+.directory-plan-tile .subscribe-plan:hover{background:#24634b}
+.directory-plan-tile .subscribe-plan:disabled{opacity:.65;cursor:wait}
+.directory-offer-status{font-size:.8rem;color:#315646;margin:3px 0 0}
+.directory-offer-status:empty{display:none}
+@media(max-width:520px){.marketplace-directory .shared-list .merchant-listing{padding:13px}.directory-plan-tile{padding:14px}.directory-plan-grid{grid-template-columns:1fr}.directory-plan-tile .directory-card-actions{gap:6px}}
