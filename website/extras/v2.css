@@ -672,3 +672,14 @@ body.v2-shell .shell-nav .shell-links{margin:0}
 body.v2-shell .merchant-tabs button:not([aria-pressed=true]){background:transparent;color:#315b47}
 body.v2-shell .merchant-tabs button[aria-pressed=true]{background:#153d2f;color:#f4f8f0}
 body.v2-shell .merchant-tabs button:not([aria-pressed=true]):hover{background:#d7e5d7;color:#153d2f}
+
+/* Transaction hashes are no longer a content panel; retain the recovery/export
+   controls in Settings, and only show a short pending status on the workspace. */
+body.v2-shell .receipt-settings{align-items:flex-start}
+.receipt-settings-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.receipt-recovery{width:100%;font-size:.82rem;color:#315b47}
+.receipt-recovery summary{cursor:pointer;font-weight:600}
+.receipt-recovery .evergreen-field{display:grid;gap:6px;padding:10px 0 0}
+.receipt-recovery input{width:min(100%,560px);background:#e7efe4!important;overflow-wrap:anywhere}
+.receipt-recovery button{width:max-content}
+#receipt-archive-status:not(:empty){font-size:.75rem;margin-top:6px}

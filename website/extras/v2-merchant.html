@@ -83,15 +83,7 @@
 <p id="position-result" role="status"></p>
 <div id="positions"></div>
 
-<form id="recover-position">
-<details><summary data-text="recoverPosition"></summary>
-<div class="evergreen-field">
-<label for="outpoint" data-text="outpointLabel"></label>
-<input id="outpoint" type="text" maxlength="70" pattern="[a-f0-9]{64}#[0-9]{1,5}" autocomplete="off" required>
-<button type="submit" data-text="exit"></button>
-</div>
-</details>
-</form>
+
 </section>
 </div>
 <div id="merchant-workspace" class="merchant-portal shell-view" hidden><div class="merchant-tabs" role="group" aria-label="Merchant portal">
@@ -152,7 +144,20 @@
 <div class="directory tech-hero"><div class="tech-hero-copy"><h2 id="tech-heading">Own your assets.<br>Spend your yield.</h2><p data-text="techIntro"></p><a class="tech-link" href="/demo" data-text="legacy"></a></div><div class="tech-dyad" aria-hidden="true"><i></i><i></i></div></div>
 <div class="tech-cards"><article class="directory"><h3 data-text="techPrincipalTitle"></h3><p data-text="techPrincipalBody"></p></article><article class="directory"><h3 data-text="techStakeTitle"></h3><p data-text="techStakeBody"></p></article><article class="directory"><h3 data-text="techRewardTitle"></h3><p data-text="techRewardBody"></p></article></div>
 </section>
-<section id="settings-view" class="shell-view directory" hidden aria-labelledby="settings-heading"><h2 id="settings-heading" data-text="navSettings">設定</h2><div class="shell-setting"><div><h3 data-text="settingLanguage"></h3><p data-text="settingLanguageNote"></p></div><div class="shell-language"><button id="setting-zh" type="button" aria-pressed="false">繁體中文</button><button id="setting-en" type="button" aria-pressed="false">English</button></div></div><div class="shell-setting"><div><h3 data-text="settingNetwork"></h3><p data-text="walletNetworkHelp"></p></div><strong>Cardano Preprod</strong></div><div class="shell-setting"><div><h3 data-text="settingWallet"></h3><p data-text="settingWalletNote"></p></div><button id="setting-wallet" type="button" data-text="connect"></button></div></section>
+<section id="settings-view" class="shell-view directory" hidden aria-labelledby="settings-heading"><h2 id="settings-heading" data-text="navSettings">設定</h2><div class="shell-setting"><div><h3 data-text="settingLanguage"></h3><p data-text="settingLanguageNote"></p></div><div class="shell-language"><button id="setting-zh" type="button" aria-pressed="false">繁體中文</button><button id="setting-en" type="button" aria-pressed="false">English</button></div></div><div class="shell-setting"><div><h3 data-text="settingNetwork"></h3><p data-text="walletNetworkHelp"></p></div><strong>Cardano Preprod</strong></div><div class="shell-setting"><div><h3 data-text="settingWallet"></h3><p data-text="settingWalletNote"></p></div><button id="setting-wallet" type="button" data-text="connect"></button></div>
+<div class="shell-setting receipt-settings" id="receipt-settings">
+<div><h3 data-text="receiptArchive">交易紀錄</h3><p data-text="receiptArchiveNote"></p><p id="receipt-archive-status" role="status"></p></div>
+<div class="receipt-settings-actions"><button id="export-receipts" type="button" data-text="exportReceipts">匯出 JSON</button><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<div class="receipt-recovery"><form id="recover-position">
+<details><summary data-text="recoverPosition"></summary>
+<div class="evergreen-field">
+<label for="outpoint" data-text="outpointLabel"></label>
+<input id="outpoint" type="text" maxlength="70" pattern="[a-f0-9]{64}#[0-9]{1,5}" autocomplete="off" required>
+<button type="submit" data-text="exit"></button>
+</div>
+</details>
+</form></div>
+</div></section>
 <dialog id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
 <div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="review-heading-group"><p class="review-network">Cardano Preprod</p><h2 id="review-heading" data-text="reviewHeading"></h2></div></div>
 <div class="review-summary">
@@ -172,12 +177,7 @@
 </div>
 <p id="slide-sign-hint" class="slide-sign-hint" data-text="slideHint"></p>
 </dialog>
-<section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
-<div class="directory-heading"><h2 id="receipt-heading" data-text="receiptHeading"></h2><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
-<p id="evergreen-notice" role="status"></p>
-<div class="tools"><a id="receipt-link" target="_blank" rel="noreferrer" data-text="receiptLink"></a>
-</div>
-</section>
+
 <p id="evergreen-feedback" role="status"></p>
 
 </main>

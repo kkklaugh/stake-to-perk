@@ -154,11 +154,21 @@ const copy = {
   principal:['會員部位','Membership principal'],
   sign:['開啟錢包簽名','Open wallet to sign'],
   cancel:['返回','Back'],
+  receiptArchive:['交易紀錄','Transaction records'],
+  receiptArchiveNote:['此瀏覽器中目前錢包最近 1,000 筆 Dyad V2 紀錄，可匯出備份。','Export up to 1,000 recent Dyad V2 records saved in this browser for the connected wallet.'],
+  receiptArchiveEmpty:['尚無本機交易紀錄。','No locally saved transaction records yet.'],
+  receiptArchiveCount:['筆紀錄','records'],
+  exportReceipts:['匯出 JSON','Export JSON'],
+  exportFailed:['目前無法匯出交易紀錄，請稍後重試。','Unable to export transaction records. Try again.'],
+  exitSuccess:['退出訂閱成功','Membership ended'],
+  exitSuccessHelp:['鏈上交易已確認，會員資格將更新。','The transaction is confirmed and membership status will update.'],
+  stakeSuccess:['質押設定已確認','Stake setup confirmed'],
+  stakeSuccessHelp:['委託交易已收錄，可繼續商家設定。','The transaction is included. Continue your merchant setup.'],
   receiptHeading:['測試網交易收據','Testnet receipt'],
   receiptLink:['查看鏈上交易','View transaction'],
-  awaiting:['正在查詢是否已收錄。請保留收據，勿重送。','Checking confirmation. Keep the receipt and avoid submitting again.'],
+  awaiting:['正在等待鏈上確認，請勿重複送出。','Awaiting on-chain confirmation. Do not resubmit.'],
   included:['Preprod 已收錄交易。','Transaction included on Preprod.'],
-  expired:['交易已過期且查無收錄，可重新預覽。','The transaction expired without confirmation. You can start a new preview.'],
+  receiptExpired:['交易已過期且查無收錄，可重新預覽。','The transaction expired without confirmation. You can start a new preview.'],
   legacy:['原有限期會員與退出入口（V1）','Original fixed-term memberships and exit (V1)'],
   connect:['連接錢包','Connect wallet'], reconnect:['重新連接','Reconnect'],
   noWallet:['請先連接 Preprod 錢包。','Connect a Preprod wallet first.'],
@@ -246,10 +256,10 @@ function halves(pose='waiting'){
 }
 function renderWait(){
   const modal=$('v2-status-dialog'), waiting=!waitDismissed&&(foregroundJobs.size>0||receiptState==='awaiting'&&freshReceipt===receipt?.txHash);
-  const pose=successNotice==='publish'||successNotice==='register'?'merge':successNotice==='unlist'?'merge':successNotice?'split':waiting&&!quote?'waiting':'';
+  const pose=successNotice==='publish'||successNotice==='register'||successNotice==='stake'?'merge':successNotice==='unlist'?'merge':successNotice?'split':waiting&&!quote?'waiting':'';
   if(!pose||$('wallet-chooser').open){if(modal.open)modal.close();return;}
   if(modal.dataset.pose!==pose){modal.dataset.pose=pose;$('v2-status-mark').replaceChildren(halves(pose));}
-  const notice=({access:'accessSuccess',join:'subscriptionSuccess',publish:'publishSuccess',register:'registerSuccess',unlist:'unlistSuccess'})[successNotice];
+  const notice=({access:'accessSuccess',join:'subscriptionSuccess',publish:'publishSuccess',register:'registerSuccess',unlist:'unlistSuccess',exit:'exitSuccess',stake:'stakeSuccess'})[successNotice];
   $('v2-status-title').textContent=t(notice??(receiptState==='awaiting'?'receiptWaiting':'checking'));
   $('v2-status-description').textContent=t(notice?notice+'Help':'longWait');
   $('v2-status-close').textContent=t(successNotice?'dismiss':'backgroundWait');
@@ -257,6 +267,50 @@ function renderWait(){
 }
 function dismissWait(){if(successNotice)successNotice=null;else waitDismissed=true;renderWait();}
 const receiptKey = () => 'dyad-evergreen:receipt:'+walletIdentity(session.current?.address)?.payment;
+const receiptArchiveKey=()=>{const id=walletIdentity(session.current?.address);return id?'dyad-evergreen:receipt-archive:'+id.payment+':'+id.stake:null;};
+let receiptArchive=[];
+function safeReceipt(tx){
+  if(!hash32.test(tx?.txHash??'')||!['join','exit','stake'].includes(tx.action))return null;
+  const record={txHash:tx.txHash,action:tx.action};
+  if(merchantId.test(tx.shop??''))record.shop=tx.shop;
+  if(getTier(tx.tier))record.tier=tx.tier;
+  if(Number.isSafeInteger(tx.outputIndex)&&tx.outputIndex>=0)record.outputIndex=tx.outputIndex;
+  if(Number.isSafeInteger(tx.expiresAtSlot)&&tx.expiresAtSlot>=0)record.expiresAtSlot=tx.expiresAtSlot;
+  if(Number.isSafeInteger(tx.recordedAt)&&tx.recordedAt>=0)record.recordedAt=tx.recordedAt;
+  if(Number.isSafeInteger(tx.checkedAt)&&tx.checkedAt>=0)record.checkedAt=tx.checkedAt;
+  if(Number.isSafeInteger(tx.block)&&tx.block>=0)record.block=tx.block;
+  if(['included','expired','awaiting'].includes(tx.status))record.status=tx.status;
+  return record;
+}
+function loadReceiptArchive(){
+  receiptArchive=[];
+  try{
+    const key=receiptArchiveKey(),saved=key&&JSON.parse(localStorage.getItem(key));
+    if(Array.isArray(saved))receiptArchive=saved.map(safeReceipt).filter(Boolean);
+  }catch{}
+}
+function rememberReceipt(tx,status,block){
+  const clean=safeReceipt(tx);if(!clean||!receiptArchiveKey())return;
+  const prior=receiptArchive.find(row=>row.txHash===clean.txHash);
+  const next=safeReceipt({...prior,...clean,status,checkedAt:Date.now(),...(Number.isSafeInteger(block)?{block}:{})});
+  receiptArchive=[...receiptArchive.filter(row=>row.txHash!==next.txHash),next].slice(-1000);
+  try{localStorage.setItem(receiptArchiveKey(),JSON.stringify(receiptArchive));}catch{}
+}
+function renderReceiptArchive(){
+  $('export-receipts').disabled=!session.current||!receiptArchive.length;
+  $('receipt-archive-status').textContent=!session.current?t('noWallet'):receiptArchive.length?receiptArchive.length+' '+t('receiptArchiveCount'):t('receiptArchiveEmpty');
+  $('check-receipt').hidden=!receipt||receiptState!=='awaiting';
+  refreshState('check-receipt',receiptChecking,busy&&!receiptChecking);
+  $('recover-position').querySelector('button').disabled=!session.current||busy||receiptState==='awaiting';
+}
+function exportReceipts(){
+  if(!session.current||!receiptArchive.length)return;
+  try{
+    const blob=new Blob([JSON.stringify({network:'preprod',version,exportedAt:new Date().toISOString(),scope:'This browser; connected wallet; Dyad V2 only',records:receiptArchive},null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);const link=make('a');link.href=url;link.download='dyad-preprod-transactions.json';
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch{$('receipt-archive-status').textContent=t('exportFailed');}
+}
 
 function make(tag,text) {
   const element=document.createElement(tag);
@@ -308,7 +362,7 @@ function render() {
   $('language').textContent=language?'中文':'EN';
   $('language').setAttribute('aria-label',language?'繁體中文':'English');
   walletUi.render({walletState,memberState,creatorState,merchantPage:false});
-  $('evergreen-feedback').textContent=feedback?t(feedback):'';
+  $('evergreen-feedback').textContent=feedback?t(feedback):receiptState==='awaiting'?t('awaiting'):receiptState==='expired'?t('receiptExpired'):'';
 
   $('tier-mainnet').textContent=t('mainnetRule')+' · '+tiers.map(x=>x.id+' '+new Intl.NumberFormat(language?'en':'zh-TW').format(x.mainnetAda)+' ADA').join(' · ');
   const inFlight=receipt && receiptState==='awaiting';
@@ -337,12 +391,7 @@ function render() {
   $('review-feedback').textContent=feedback?t(feedback):'';
   $('slide-sign-track').querySelector('.slide-sign-label').textContent=t(busy?'walletSignPending':'slideSign');
   slideSign.update(quote?.txHash??null,Boolean(quote&&!locked));
-  $('evergreen-receipt').hidden=!receipt||receiptState!=='awaiting'&&(receipt.action==='stake'?view!=='merchant':view!=='catalog'&&view!=='subscriptions');
-  if (receipt) {
-    $('receipt-link').href='https://preprod.cardanoscan.io/transaction/'+receipt.txHash;
-    $('evergreen-notice').textContent=[receipt.shop&&(listings.find(x=>x.id===receipt.shop)?.name||((receipt.shop===shop)&&observed?.merchantName)||receipt.merchantName),receipt.tier,t(receiptState??'awaiting')].filter(Boolean).join(' · ');
-    refreshState('check-receipt',receiptChecking,busy&&!receiptChecking);
-  }
+  renderReceiptArchive();
   {
     renderRevenue();
     $('merchant-stake').textContent=t(creatorState);
@@ -591,7 +640,7 @@ function clearWallet(state) {
   clearHostedConnection();
   walletState=state;
   memberState=creatorState='noWallet';
-  merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];
+  merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];receiptArchive=[];
   profileLoading=false;revenueData=null;revenueLoading=false;revenueError=null;lastRevenueCheck=0;
   busy=false;
   feedback='';
@@ -620,6 +669,7 @@ async function connect(providerId) {
     const stored=JSON.parse(localStorage.getItem(profileStorageKey()));
     if(merchantId.test(stored?.id??'')&&typeof stored.name==='string'&&Array.isArray(stored.offers)&&typeof stored.public==='boolean')applyProfile(stored);
   }catch{}
+  loadReceiptArchive();
   const choice=pendingChoice;pendingChoice=null;
   try {
     const previous=JSON.parse(localStorage.getItem(receiptKey()));
@@ -627,6 +677,8 @@ async function connect(providerId) {
         (!previous.expiresAtSlot || Number.isSafeInteger(previous.expiresAtSlot))) {
       receipt=previous;
       receiptState='awaiting';
+      // Migrate the old single last receipt without fabricating the original date.
+      if(!receiptArchive.some(row=>row.txHash===previous.txHash))rememberReceipt(previous,'awaiting');
       if (!shop && merchantId.test(previous.shop)) shop=previous.shop;
       if (previous.action==='join' && Number.isSafeInteger(previous.outputIndex))
         $('outpoint').value=previous.txHash+'#'+previous.outputIndex;
@@ -798,13 +850,14 @@ async function sign() {
       ? {txHash:prepared.txHash,signedCbor:mergeWitness(prepared.unsignedCbor,witness,prepared.txHash)}
       : await request(API+'/assemble',{ticket:prepared.ticket,witness});
     if (result.txHash!==prepared.txHash || !await recheck(active)) return;
-    const tx={txHash:result.txHash,action:prepared.action,expiresAtSlot:prepared.expiresAtSlot,
+    const tx={txHash:result.txHash,action:prepared.action,recordedAt:Date.now(),expiresAtSlot:prepared.expiresAtSlot,
       outputIndex:prepared.outputIndex,shop:prepared.shop,tier:prepared.tier,merchantName:prepared.shop?listings.find(x=>x.id===prepared.shop)?.name:undefined};
     freshReceipt=tx.txHash;
     if(tx.action==='join')freshJoin=tx.txHash;
     localStorage.setItem(receiptKey(),JSON.stringify(tx));
     receipt=tx;
     receiptState='awaiting';
+    rememberReceipt(tx,'awaiting');
     if (tx.action==='join') $('outpoint').value=tx.txHash+'#'+tx.outputIndex;
     quote=null;
     render();
@@ -822,8 +875,11 @@ async function checkReceipt() {
     const result=await request('/api/demo-receipt/'+tx.txHash+query);
     if (!await recheck(active)||receipt!==tx) return;
     receiptState=['included','expired'].includes(result.status)?result.status:'awaiting';
+    rememberReceipt(tx,receiptState,result.block);
     if(receiptState==='included') {
+      const freshTransaction=freshReceipt===tx.txHash;
       freshReceipt=null;
+      if(freshTransaction&&tx.action!=='join')successNotice=tx.action;
       const freshCompleted=freshJoin===tx.txHash&&tx.action==='join';
       if(freshCompleted){successNotice='join';freshJoin=null;}
       if(tx.action==='stake') void readCreator();
@@ -842,6 +898,7 @@ function cancelReview(){if(!busy){quote=null;slideSign.reset();render();}}
 $('cancel-transaction').onclick=cancelReview;
 $('evergreen-review').addEventListener('cancel',event=>{event.preventDefault();cancelReview();});
 $('check-receipt').onclick=()=>checkReceipt();
+$('export-receipts').onclick=exportReceipts;
 $('v2-status-close').onclick=dismissWait;
 $('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});
 function autoUpdate(){
