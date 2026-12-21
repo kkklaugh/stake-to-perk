@@ -1,4 +1,5 @@
 import {walletControls} from '/wallet-controls.mjs';
+import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
@@ -79,11 +80,19 @@ const copy = {
   selectShop:['選擇商家與檔位後即可查詢。','Select a merchant tier to check your position.'],
   emptyDirectory:['目前沒有已公開的 V2 商家。','No V2 merchants are publicly listed yet.'],
   directoryError:['V2 目前無法核對公開目錄。稍後再試。','The V2 directory is unavailable. Check again later.'],
-  reviewHeading:['核對這筆 Preprod 交易','Review Preprod transaction'],
-  joinReview:['測試 ADA 會轉到雙憑證地址。你的付款憑證仍掌控本金，商家的憑證負責質押。','Test ADA moves to a dual-credential address. Your payment credential controls principal, and the merchant credential controls staking.'],
+  reviewHeading:['確認交易','Review transaction'],
+  joinHeading:['確認訂閱','Review subscription'],
+  exitHeading:['確認退出訂閱','Review exit'],
+  stakeHeading:['確認質押註冊','Review delegation'],
+  technicalDetails:['查看鏈上交易詳情','On-chain transaction details'],
+  slideSign:['滑動以開啟錢包簽名','Slide to open wallet'],
+  slideHint:['滑到底端後放開，或聚焦後按 Enter 開啟錢包。','Release at the end, or press Enter when focused.'],
+  walletSignPending:['等待錢包確認','Waiting for wallet confirmation'],
+  exitPrincipal:['退出部位','Position to exit'],
+  joinReview:['你的付款憑證仍掌握本金，商家取得質押權。會員權益須等待快照核對。','You retain control of the principal. The merchant receives staking rights; access awaits snapshot verification.'],
   exitReview:['從這筆雙憑證部位取回測試 ADA，扣除該筆交易費用。','Return test ADA from this dual-credential position, less the transaction fee.'],
   setupReview:['向 Preprod 註冊或委託這個商家的質押憑證。請先核對錢包顯示的憑證、質押池和費用。','Register or delegate this merchant stake credential on Preprod. Check the credential, pool and fee in your wallet.'],
-  fee:['UTxO 交易費','Transaction fee'],
+  fee:['交易手續費','Transaction fee'],
   principal:['會員部位','Membership principal'],
   sign:['開啟錢包簽名','Open wallet to sign'],
   cancel:['返回','Back'],
@@ -221,7 +230,7 @@ function refreshState(id,loading,disabled=false) {
   el.disabled=disabled||loading;
 }
 function decorateActions() {
-  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#confirm-transaction,#register-stake,.position-verify')) {
+  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#register-stake,.position-verify')) {
     el.classList.add('dyad-cta');
     if (el.querySelector('.dyad-cta-mark')) continue;
     const mark=make('span');
@@ -242,17 +251,28 @@ function render() {
   $('tier-mainnet').textContent=t('mainnetRule')+' · '+tiers.map(x=>x.id+' '+new Intl.NumberFormat(language?'en':'zh-TW').format(x.mainnetAda)+' ADA').join(' · ');
   const inFlight=receipt && receiptState==='awaiting';
   const locked=busy || Boolean(inFlight);
-  $('evergreen-review').hidden=!quote;
-  $('confirm-transaction').disabled=locked;
-  $('cancel-transaction').disabled=busy;
-  if (quote) {
+  const review=$('evergreen-review');
+  if(quote){
+    review.hidden=false;
+    if(!review.open){$('review-technical').open=false;review.showModal();}
+    $('review-heading').textContent=t(quote.action==='join'?'joinHeading':quote.action==='exit'?'exitHeading':'stakeHeading');
+    const shopName=listings.find(x=>x.id===quote.shop)?.name||membershipGroups.find(x=>x.shop===quote.shop)?.merchantName||profile?.name;
+    const context=[shopName,quote.tier].filter(Boolean).join(' · ');
+    $('review-context-row').hidden=!context;
+    $('review-context').textContent=context;
+    $('review-principal-row').hidden=quote.principalLovelace==null;
+    $('review-principal-label').textContent=t(quote.action==='exit'?'exitPrincipal':'principal');
+    $('review-principal').textContent=quote.principalLovelace==null?'':tAda(quote.principalLovelace);
+    $('review-fee').textContent=tAda(quote.feeLovelace);
     $('review-description').textContent=t(quote.action==='join'?'joinReview':quote.action==='exit'?'exitReview':'setupReview');
-    $('review-detail').textContent=[
-      quote.principalLovelace && t('principal')+' '+tAda(quote.principalLovelace),
-      t('fee')+' '+tAda(quote.feeLovelace),
-      quote.hybridAddress || quote.pool
-    ].filter(Boolean).join(' · ');
-  }
+    $('review-technical').hidden=!(quote.hybridAddress||quote.pool);
+    $('review-detail').textContent=quote.hybridAddress||quote.pool||'';
+  }else{if(review.open)review.close();review.hidden=true;}
+  $('cancel-transaction').disabled=busy;
+  $('review-feedback').hidden=!quote||!feedback;
+  $('review-feedback').textContent=feedback?t(feedback):'';
+  $('slide-sign-track').querySelector('.slide-sign-label').textContent=t(busy?'walletSignPending':'slideSign');
+  slideSign.update(quote?.txHash??null,Boolean(quote&&!locked));
   $('evergreen-receipt').hidden=!receipt;
   if (receipt) {
     $('receipt-link').href='https://preprod.cardanoscan.io/transaction/'+receipt.txHash;
@@ -342,7 +362,7 @@ function renderPosition() {
       const verify=button(t('verifyAccess'),()=>prove('access',{shop:group.shop}));
       verify.className='position-verify';actions.append(verify);
     }
-    actions.append(button(t('exit'),()=>prepare({action:'exit',shop:group.shop,txHash:p.txHash,outputIndex:p.outputIndex})));
+    actions.append(button(t('exit'),()=>prepare({action:'exit',shop:group.shop,tier:p.tier,txHash:p.txHash,outputIndex:p.outputIndex})));
     row.append(label,amount,status,make('code',p.txHash+'#'+p.outputIndex),actions);
     return row;
   })));
@@ -556,7 +576,7 @@ async function prepare(input) {
     if (!hash32.test(result.txHash)||typeof result.unsignedCbor!=='string') throw Error();
     quote={...result,action:input.action,shop:input.shop,tier:input.tier};
     render();
-    $('confirm-transaction').focus();
+    // The modal remains focus-trapped; the grip becomes enabled when preparation completes.
   });
 }
 async function sign() {
@@ -607,8 +627,10 @@ $('language').onclick=()=>{
   try { localStorage.setItem('dyad-language',language?'en':'zh'); } catch {}
   render();
 };
-$('confirm-transaction').onclick=sign;
-$('cancel-transaction').onclick=()=>{quote=null;render();};
+const slideSign=bindSlideSign($('slide-sign-track'),$('confirm-transaction'),sign);
+function cancelReview(){if(!busy){quote=null;slideSign.reset();render();}}
+$('cancel-transaction').onclick=cancelReview;
+$('evergreen-review').addEventListener('cancel',event=>{event.preventDefault();cancelReview();});
 $('check-receipt').onclick=()=>checkReceipt();
 $('v2-status-close').onclick=dismissWait;
 $('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});

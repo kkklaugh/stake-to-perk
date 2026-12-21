@@ -37,7 +37,7 @@ node --input-type=commonjs -e 'const {plan,planPolicyId}=require("../deployments
  node scripts/build.mjs
  NODE_PATH="$root/gate/node_modules:$root/google-src/node_modules:$root/../off-chain/node_modules" "$es" scripts/live-entry.mjs --bundle --platform=node --format=esm --target=es2022 --banner:js='import {createRequire as dyadBootstrapRequire} from "node:module";const require=dyadBootstrapRequire(import.meta.url);' --outfile="$root/dist/index.js"
 )
-cp core/scripts/evergreen-policy.mjs extras/surface.css extras/wallet-controls.mjs extras/v2.* extras/v2-merchant.html extras/merchant.* extras/access-demo.* member-gate-package/member-gate.* public/
+cp core/scripts/evergreen-policy.mjs extras/surface.css extras/wallet-controls.mjs extras/v2.* extras/slide-sign.mjs extras/v2-merchant.html extras/merchant.* extras/access-demo.* member-gate-package/member-gate.* public/
 node google-src/src/build.mjs .
 node wallet-merge.mjs .
 NODE_PATH="$root/gate/node_modules:$root/../off-chain/node_modules:$root/google-src/node_modules" "$es" gate/dyad-gate-release/runtime/handler.mjs --bundle --platform=node --format=esm --target=node24 --banner:js='import {createRequire} from "node:module";const require=createRequire(import.meta.url);' --outfile=server/member-gate.mjs

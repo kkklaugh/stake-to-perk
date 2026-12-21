@@ -84,12 +84,24 @@
 </form>
 </section>
 </div>
-<section id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
-<div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2 id="review-heading" data-text="reviewHeading"></h2></div>
-<p id="review-description"></p>
-<p id="review-detail"></p>
-<div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button></div>
-</section>
+<dialog id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
+<div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="review-heading-group"><p class="review-network">Cardano Preprod</p><h2 id="review-heading" data-text="reviewHeading"></h2></div></div>
+<div class="review-summary">
+<div class="review-summary-context" id="review-context-row" hidden><span data-text="merchantLabel"></span><strong id="review-context"></strong></div>
+<div class="review-summary-principal" id="review-principal-row" hidden><span id="review-principal-label" data-text="principal"></span><strong id="review-principal"></strong></div>
+<div class="review-summary-fee"><span data-text="fee"></span><strong id="review-fee"></strong></div>
+</div>
+<p id="review-description" class="review-explanation"></p>
+<details id="review-technical" class="review-technical" hidden><summary data-text="technicalDetails"></summary><p id="review-detail"></p></details>
+<p id="review-feedback" role="status" hidden></p>
+<div id="slide-sign-track" class="slide-sign" aria-describedby="slide-sign-hint">
+<div class="slide-fill" aria-hidden="true"></div>
+<span class="slide-sign-label" data-text="slideSign"></span>
+<svg class="slide-end-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<button id="confirm-transaction" class="slide-grip" type="button" data-back="slideSign" aria-label="滑動開啟錢包簽名"><span class="slide-logo" aria-hidden="true"><i></i><i></i></span></button>
+</div>
+<p id="slide-sign-hint" class="slide-sign-hint" data-text="slideHint"></p>
+</dialog>
 <section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
 <div class="directory-heading"><h2 id="receipt-heading" data-text="receiptHeading"></h2><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="evergreen-notice" role="status"></p>
