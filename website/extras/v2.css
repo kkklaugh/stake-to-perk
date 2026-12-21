@@ -763,5 +763,14 @@ body.v2-shell #island-action:hover{background:#ffffff26}
 }
 @keyframes island-appear{from{opacity:0;transform:translate(-50%,-12px) scale(.92)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 @keyframes island-pop{0%{transform:translateX(-50%) scale(.98)}55%{transform:translateX(-50%) scale(1.035)}100%{transform:translateX(-50%) scale(1)}}
-@media(max-width:760px){body.v2-shell .v2-status-island{top:calc(68px + env(safe-area-inset-top))}}
+/* Mobile keeps the status island away from navigation and reserves space at
+   the end of the scrollable content so the last action stays accessible. */
+@media(max-width:760px){
+ body.v2-shell .v2-status-island{top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px));}
+ body.v2-shell:has(.v2-status-island:not([hidden]))>main.shell-main{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+ @media(prefers-reduced-motion:no-preference){
+  .v2-status-island[data-phase=waiting]{animation:island-appear-mobile .25s cubic-bezier(.2,.75,.25,1) both}
+ }
+}
+@keyframes island-appear-mobile{from{opacity:0;transform:translate(-50%,12px) scale(.92)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 @media(prefers-reduced-motion:reduce){body.v2-shell .v2-status-island{transition:none}}
