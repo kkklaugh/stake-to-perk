@@ -4,13 +4,13 @@ import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proo
 import {inspectPlan,recoverListedPlan} from './merchant-setup.mjs';
 import {checkDirectoryState,createDirectory} from './directory-core.mjs';
 
-function privateStore(storeId,oidcToken) {
-  const path = 'dyad-preprod-catalog/catalog-v1.json';
+export function privateStore(storeId,oidcToken,{path='dyad-preprod-catalog/catalog-v1.json',
+  initial=()=>({version:1,entries:[],consumed:[]}),validate=checkDirectoryState}={}) {
   const connection = {access:'private',storeId,oidcToken};
   return {
     async read() {
       const current = await sdk.get(path,{...connection,useCache:false,abortSignal:AbortSignal.timeout(4000)});
-      if (current===null) return {state:{version:1,entries:[],consumed:[]},version:null};
+      if (current===null) return {state:initial(),version:null};
       if (current?.statusCode !== 200 || !current.stream || !current.blob?.etag) throw Error('directory-state-unavailable');
       const reader=current.stream.getReader();
       const chunks=[];
@@ -23,7 +23,7 @@ function privateStore(storeId,oidcToken) {
           if (size > 196608) throw Error('directory-state-too-large');
           chunks.push(value);
         }
-        return {state:checkDirectoryState(JSON.parse(Buffer.concat(chunks).toString())),version:current.blob.etag};
+        return {state:validate(JSON.parse(Buffer.concat(chunks).toString())),version:current.blob.etag};
       } finally {
         await reader.cancel().catch(()=>{});
         reader.releaseLock();

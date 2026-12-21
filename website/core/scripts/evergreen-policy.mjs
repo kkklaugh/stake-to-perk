@@ -1,0 +1,62 @@
+export const network = 'preprod';
+export const version = 'dyad-evergreen-v1';
+export const tiers = Object.freeze([
+  Object.freeze({id:'sPlus', lovelace:'10000000', mainnetAda:1000}),
+  Object.freeze({id:'sPro', lovelace:'50000000', mainnetAda:5000}),
+  Object.freeze({id:'sUltra', lovelace:'200000000', mainnetAda:20000})
+]);
+export const hash28 = /^[a-f0-9]{56}$/;
+export const hash32 = /^[a-f0-9]{64}$/;
+export const merchantId = /^[a-f0-9]{32}$/;
+export const decimal = /^(0|[1-9][0-9]{0,19})$/;
+export const index = n => Number.isSafeInteger(n) && n >= 0;
+export const getTier = id => tiers.find(tier => tier.id === id);
+
+export function normalizeOffers(value) {
+  if (!Array.isArray(value) || !value.length || value.length > tiers.length) return null;
+  const byId = new Map();
+  for (const item of value) {
+    if (!item || typeof item!=='object') return null;
+    const {id,perks}=item;
+    if (!getTier(id) || byId.has(id) || typeof perks !== 'string' || perks.length > 400 ||
+        /[\p{Cc}\p{Cf}]/u.test(perks)) return null;
+    const text = perks.normalize('NFC').trim();
+    if (!text || [...text].length > 200) return null;
+    byId.set(id,text);
+  }
+  return tiers.filter(tier=>byId.has(tier.id)).map(tier=>({id:tier.id,perks:byId.get(tier.id)}));
+}
+
+export function walletIdentity(address) {
+  if (typeof address !== 'string' || !/^00[a-f0-9]{112}$/.test(address)) return null;
+  return {payment:address.slice(2,58),stake:address.slice(58)};
+}
+export const isSelf = (member, shop) => member.payment === shop.payment || member.stake === shop.stake;
+const included = n => n != null && index(n);
+
+/**
+ * An exact unspent outpoint created in epoch N necessarily also existed at every intervening
+ * boundary. Its current inclusion and exact creation epoch must both come from the ledger.
+ * activeStake must be the matching creator credential's distribution in the verified active
+ * epoch, observed no earlier than N+2. Amounts from different outpoints are never combined.
+ */
+export function evaluateEligibility({offers, positions, activeEpoch, activeStake}) {
+  const enabled = new Set(offers.map(x=>x.id));
+  const live = positions.filter(p=>p.live && getTier(p.tier));
+  const eligible = [];
+  const pending = [];
+  for (const p of live) {
+    if (p.lovelace !== getTier(p.tier).lovelace) continue;
+    const target = BigInt(p.lovelace);
+    const available = tiers.filter(tier=>enabled.has(tier.id) && BigInt(tier.lovelace) <= target);
+    if (!available.length) continue;
+    const qualified = p.confirmed && included(p.epoch) && included(activeEpoch) &&
+      activeEpoch >= p.epoch + 2 && typeof activeStake === 'string' &&
+      decimal.test(activeStake) && BigInt(activeStake) >= target;
+    (qualified ? eligible : pending).push(...available.map(tier=>tier.id));
+  }
+  const highest = list => tiers.findLast(tier=>list.includes(tier.id))?.id ?? null;
+  const tier = highest(eligible);
+  const pendingTier = highest(pending.filter(id=>!tier || tiers.findIndex(t=>t.id===id)>tiers.findIndex(t=>t.id===tier)));
+  return {state: tier ? 'eligible' : pendingTier ? 'pending' : 'inactive',tier,pendingTier};
+}

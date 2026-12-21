@@ -208,3 +208,17 @@ select{border:1px solid #7d998e;border-radius:10px;background:white;color:inheri
 #plan-name-field input{width:100%;min-height:40px;border:0;border-radius:12px;background:#e0ebe1;color:var(--dyad-ink);padding:8px 12px;font:inherit}
 #plan-name-help{margin-top:4px}
 .directory-plan-tile h3{overflow-wrap:anywhere}
+
+.evergreen-offer,.evergreen-tier{padding:14px;border-radius:14px;background:var(--dyad-panel-raised)}
+.evergreen-offer+.evergreen-offer,.evergreen-tier+.evergreen-tier{margin-top:10px}
+.evergreen-offer h4{margin:0;color:var(--dyad-ink)}
+.evergreen-offer p{overflow-wrap:anywhere}
+.evergreen-tier label,.evergreen-field label{display:block}
+.setup .evergreen-tier input[type=checkbox]{width:auto;min-height:0;accent-color:var(--dyad-primary)}
+.evergreen-tier textarea,.evergreen-field input{width:100%;font:inherit;padding:10px;border:1px solid #aebfb3;border-radius:12px;color:var(--dyad-ink)}
+.evergreen-tier textarea{resize:vertical;min-height:66px}
+.evergreen-field{display:grid;gap:8px;padding-block:10px;max-width:42rem}
+#evergreen-feedback:not(:empty){padding:12px 0;color:var(--dyad-ink)}
+#evergreen-review .action{margin-top:0}
+#positions{display:grid;gap:8px;padding-block:12px}
+#positions code,#review-detail{overflow-wrap:anywhere}

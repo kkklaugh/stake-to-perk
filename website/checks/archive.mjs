@@ -17,14 +17,19 @@ const expected={
  '/access-demo':'b6487d865ba2fd8c0b11b162cd2bd576fc8d3991a6734369fd53906236aefac7'
 };
 const config=JSON.parse(readFileSync('vercel.json'));
-for(const file of ['../vercel.json','vercel.json'])
- assert.equal(JSON.parse(readFileSync(file)).git.deploymentEnabled['archive/public-site-20261217'],false);
+for(const file of ['../vercel.json','vercel.json']){
+ const settings=JSON.parse(readFileSync(file));
+ assert.equal(settings.git.deploymentEnabled['archive/public-site-20261217'],false);
+ assert.equal(settings.git.deploymentEnabled['review/v2-evergreen-preprod'],false);
+ const merchant=settings.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test('/v2/merchant/create'));
+ assert.equal(merchant.dest,'/v2-merchant.html');
+}
 for(const [path,hash] of Object.entries(expected)){
  const dest=config.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test(path)&&!r.dest.startsWith('/api/'))?.dest??path;
  const bytes=path==='/'?Buffer.from(await (await get('/')).arrayBuffer()):readFileSync('public'+dest);
  assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,path);
 }
-for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange'])
+for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/config','stake-exchange','v2/evergreen'])
  assert.equal((await get('/api/'+p)).status,503,p);
 assert.equal((await api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path=/api/v2/directory/update',{
  method:'POST',headers:{origin:'https://archive.invalid'},body:'{}'

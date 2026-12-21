@@ -13,7 +13,7 @@
       }
     },
     {
-      "src": "/v2/merchant/?",
+      "src": "/v2/merchant(?:/create)?/?",
       "dest": "/v2-merchant.html",
       "headers": {
         "Cache-Control": "no-store",
@@ -52,16 +52,6 @@
       "dest": "/demo-google.html"
     },
     {
-      "src": "/v2/merchant/create/?",
-      "headers": {
-        "cross-origin-opener-policy": "same-origin-allow-popups",
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://preprod.koios.rest; style-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-      },
-      "dest": "/demo-google.html"
-    },
-    {
       "src": "/access-demo/?",
       "dest": "/access-demo.html"
     },
@@ -80,7 +70,8 @@
   },
   "git": {
     "deploymentEnabled": {
-      "archive/public-site-20261217": false
+      "archive/public-site-20261217": false,
+      "review/v2-evergreen-preprod": false
     }
   },
   "ignoreCommand": "case \"$(git log -1 --format=%s 2>/dev/null)\" in 'Share STP Git build and routing without release [skip ci] [skip vercel]'|'') exit 0 ;; *) exit 1 ;; esac",

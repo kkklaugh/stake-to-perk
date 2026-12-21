@@ -56,72 +56,35 @@
 <div class="setup portal-sections">
 <section class="portal-panel" aria-labelledby="merchant-panel-heading">
 <h2 id="merchant-panel-heading" data-text="merchantSettings"></h2>
-<p id="registration-help" data-text="registerHelp"></p>
-<form id="merchant-profile">
-<label for="merchant-name" data-text="merchantName"></label>
-<input id="merchant-name" name="merchant-name" type="text" maxlength="80" required autocomplete="organization" aria-describedby="merchant-name-help">
-<p id="merchant-name-help" data-text="merchantNameHelp"></p>
-<button type="submit" id="register-merchant" data-text="registerAction"></button>
-</form>
-<p id="registration-result" role="status"></p>
-<div class="portal-panel-actions">
-<a class="action" href="/v2/merchant/create" id="stake-setup" hidden data-text="stakeSetup"></a>
-<a class="action" href="/v2/merchant/create" id="manage-merchant" hidden data-text="manage"></a>
-</div>
+<p id="merchant-stake" role="status"></p>
+<p data-text="stakeHelp"></p>
+<button type="button" id="register-stake" data-text="stakeSetup"></button>
+<button type="button" id="load-profile" data-text="loadProfile"></button>
 </section>
-<section class="portal-panel portal-plan-panel" aria-labelledby="plan-panel-heading">
+<section class="portal-panel" aria-labelledby="plan-panel-heading">
 <h2 id="plan-panel-heading" data-text="managePlans"></h2>
-<p id="no-saved-plan" data-text="noSavedPlan"></p>
-<div id="device-plan-control" hidden>
-<label for="device-plans" data-text="devicePlans"></label>
-<div class="portal-control-row">
-<select id="device-plans"></select>
-<button type="button" id="recheck" data-text="viewPlan"></button>
-</div>
-</div>
-<p id="review-result" class="portal-inline-status" role="status"></p>
-<div id="imported-plan" class="portal-plan-result" hidden>
-<h3 data-text="planSummary"></h3>
-<div id="plan-name-field" hidden>
-<label for="plan-name" data-text="planName"></label>
-<input type="text" id="plan-name" maxlength="60" autocomplete="off" aria-describedby="plan-name-help">
-<p id="plan-name-help" class="portal-inline-status" data-text="planNameHelp"></p>
-</div>
-<dl id="plan-facts" class="portal-plan-facts">
-<div><dt data-text="planStatusLabel"></dt><dd id="plan-state"></dd></div>
-<div><dt data-text="visibilityLabel"></dt><dd id="plan-visibility"></dd></div>
-<div><dt data-text="minimumLabel"></dt><dd id="plan-minimum"></dd></div>
-</dl>
-<div id="directory-visibility" class="portal-primary-actions">
-<button type="button" class="portal-primary" id="publish-plan" hidden data-text="publishPlan"></button>
-<a href="/v2" id="show-public-directory" class="action" hidden data-text="viewPublicDirectory"></a>
-<button type="button" id="copy-invite" hidden data-text="copyInvite"></button>
-<button type="button" id="save-plan" hidden data-text="savePlan"></button>
-</div>
-<p id="visibility-result" class="portal-inline-status" role="status"></p>
-<p id="invite-copy-result" class="portal-inline-status" role="status"></p>
-<details class="portal-disclosure portal-chain-detail">
-<summary data-text="chainDetails"></summary>
-<p id="plan-block"></p>
-<div class="tools">
-<a href="#" id="view-publication" target="_blank" rel="noreferrer" data-text="publication"></a>
-<button type="button" id="unlist-plan" hidden data-text="unlistPlan"></button>
-</div>
-</details>
-</div>
-<details class="portal-disclosure portal-recovery">
-<summary data-text="recover"></summary>
-<p data-text="recoverHelp"></p>
-<form id="invite-check">
-<label for="invite" data-text="inviteLabel"></label>
-<input id="invite" type="url" autocomplete="off" maxlength="5300">
-<div class="tools">
-<button type="submit" id="inspect" data-text="inspect"></button>
-<button type="button" id="last-plan" data-text="lastPlan"></button>
-</div>
+<p id="tier-mainnet" class="portal-inline-status"></p>
+<p data-text="planHelp"></p>
+<form id="evergreen-merchant">
+<label for="merchant-name" data-text="merchantName"></label>
+<input id="merchant-name" name="merchant-name" type="text" maxlength="80" required autocomplete="organization">
+<div id="tier-fields"></div>
+<div class="tools"><button id="publish-tiers" type="submit" data-text="publish"></button>
+<button id="unlist-tiers" type="button" data-text="unlist"></button></div>
 </form>
-</details>
-<div id="portal-directory-status" class="tools portal-directory-status" hidden><p id="shared-help" role="status"></p><button type="button" id="retry" hidden data-text="retry"></button></div>
+<p id="evergreen-feedback" role="status"></p>
 </section>
 </div>
+<section id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
+<h2 id="review-heading" data-text="reviewHeading"></h2>
+<p id="review-description"></p><p id="review-detail"></p>
+<div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button><button id="cancel-transaction" type="button" data-text="cancel"></button></div>
+</section>
+<section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
+<h2 id="receipt-heading" data-text="receiptHeading"></h2>
+<p id="evergreen-notice" role="status"></p>
+<div class="tools"><a id="receipt-link" target="_blank" rel="noreferrer" data-text="receiptLink"></a>
+<button id="check-receipt" type="button" data-text="recheck"></button></div>
+</section>
+<p><a href="/demo" data-text="legacy"></a></p>
 </main></body></html>

@@ -63,6 +63,7 @@
 </span><span class="directory-sr-only" id="retry-label" data-text="retry"></span>
 </button>
 </div>
+<p id="tier-mainnet" class="portal-inline-status"></p>
 <div class="directory-grid">
 <div class="directory-shared" tabindex="0" role="region" aria-labelledby="directory-heading">
 <p id="shared-help" role="status"></p>
@@ -70,4 +71,34 @@
 </div>
 </div>
 </section>
+<section id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
+<h2 id="position-heading" data-text="positionHeading"></h2>
+<p data-text="positionHelp"></p>
+<p id="position-result" role="status"></p>
+<div id="positions"></div>
+<div class="tools"><button id="check-position" type="button" data-text="recheck"></button><button id="check-access" type="button" data-text="verifyAccess"></button></div>
+<form id="recover-position">
+<details><summary data-text="recoverPosition"></summary>
+<div class="evergreen-field">
+<label for="outpoint" data-text="outpointLabel"></label>
+<input id="outpoint" type="text" maxlength="70" pattern="[a-f0-9]{64}#[0-9]{1,5}" autocomplete="off" required>
+<button type="submit" data-text="exit"></button>
+</div>
+</details>
+</form>
+</section>
+<section id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
+<h2 id="review-heading" data-text="reviewHeading"></h2>
+<p id="review-description"></p>
+<p id="review-detail"></p>
+<div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button><button id="cancel-transaction" type="button" data-text="cancel"></button></div>
+</section>
+<section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
+<h2 id="receipt-heading" data-text="receiptHeading"></h2>
+<p id="evergreen-notice" role="status"></p>
+<div class="tools"><a id="receipt-link" target="_blank" rel="noreferrer" data-text="receiptLink"></a>
+<button id="check-receipt" type="button" data-text="recheck"></button></div>
+</section>
+<p id="evergreen-feedback" role="status"></p>
+<p><a href="/demo" data-text="legacy"></a></p>
 </main></body></html>

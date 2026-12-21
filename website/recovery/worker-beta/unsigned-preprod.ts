@@ -305,3 +305,6 @@ export async function assembleWalletWitness(prepared:Pick<Preview,"network"|"txH
   fail("assembly-preview","Transaction body changed.");
  return {network:"preprod" as const,txHash:built.txHash,signedCbor};
 }
+
+// Shared transaction helpers are also used by the versioned evergreen builder.
+export {assertCoinOnly,chainCoin,decimal,decodeWallet,fail,hash28,hash32,integer,record,verifiedJoinInputs};

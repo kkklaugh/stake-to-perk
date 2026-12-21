@@ -1,0 +1,197 @@
+import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {evaluateEligibility, getTier, hash32, index, isSelf, merchantId, network, normalizeOffers, tiers, version, walletIdentity} from './evergreen-policy.mjs';
+
+const path = '/api/v2/evergreen';
+const statuses = {'cache-control':'no-store','x-content-type-options':'nosniff'};
+const reply = (data,status=200) => Response.json({network,version,...data},{status,headers:statuses});
+const reject = (code,status=400) => reply({code},status);
+const maxOffers = 48;
+const maxBody = 230000;
+const challengeTTL = 90000;
+
+async function jsonBody(req) {
+  if (req.headers.get('content-type')?.split(';')[0] !== 'application/json' || !req.body) throw Error('body');
+  const reader = req.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const {value,done} = await reader.read();
+    if (done) break;
+    if ((size += value.length) > maxBody) { await reader.cancel(); throw Error('body'); }
+    parts.push(value);
+  }
+  const raw = JSON.parse(Buffer.concat(parts).toString('utf8'));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('body');
+  return raw;
+}
+
+function shopName(raw) {
+  if (typeof raw !== 'string' || raw.length > 120 || !/^[\p{L}\p{M}\p{N} .,&'’()·・-]+$/u.test(raw)) return null;
+  const name = raw.normalize('NFC').trim().replace(/ +/g,' ');
+  return [...name].length <= 40 && /[\p{L}\p{N}]/u.test(name) ? name : null;
+}
+function validShop(shop) {
+  if (!shop || !merchantId.test(shop.id) || !walletIdentity(shop.address) ||
+      typeof shop.public !== 'boolean' || shopName(shop.name) !== shop.name) return false;
+  const offers = normalizeOffers(shop.offers);
+  return offers !== null && JSON.stringify(offers) === JSON.stringify(shop.offers);
+}
+export const emptyEvergreen = () => ({version,shops:[],consumed:[]});
+export function checkEvergreenState(state) {
+  if (state?.version !== version || !Array.isArray(state.shops) || state.shops.length > maxOffers ||
+      !state.shops.every(validShop) || new Set(state.shops.map(s=>s.id)).size !== state.shops.length ||
+      new Set(state.shops.map(s=>walletIdentity(s.address).payment)).size !== state.shops.length ||
+      new Set(state.shops.map(s=>walletIdentity(s.address).stake)).size !== state.shops.length ||
+      !Array.isArray(state.consumed) || state.consumed.length > 80 ||
+      !state.consumed.every(r=>Array.isArray(r) && r.length===2 && /^[A-Za-z0-9_-]{22}$/.test(r[0]) && index(r[1]))) throw Error('state');
+  return state;
+}
+
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now}) {
+  const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
+  const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
+  const seal = (purpose,payload) => {
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    return body+'.'+mac(purpose,body).toString('base64url');
+  };
+  const open = (purpose,token,origin) => {
+    if (typeof token !== 'string' || token.length > 206000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
+    const [payload,signature] = token.split('.');
+    if (!timingSafeEqual(Buffer.from(signature,'base64url'),mac(purpose,payload))) return null;
+    const data = JSON.parse(Buffer.from(payload,'base64url'));
+    return data?.origin === origin && index(data.expires) && clock() < data.expires ? data : null;
+  };
+  const message = ({operation,origin,address,expires,nonce,shop,name,offers}) => Buffer.from([
+    'Dyad '+version, network, operation, origin, address, nonce, new Date(expires).toISOString(),
+    ...(shop ? [shop] : []), ...(name ? [name] : []), ...(offers ? offers.map(x=>x.id+': '+x.perks) : [])
+  ].join('\n'));
+  const read = async () => {
+    const record = await store.read();
+    return {...record,state:checkEvergreenState(record.state)};
+  };
+  const publicShop = shop => ({id:shop.id,name:shop.name,offers:shop.offers.map(offer=>({...getTier(offer.id),...offer}))});
+  async function consume(claim,update) {
+    for (let attempt=0;attempt<3;attempt++) {
+      const record = await read();
+      if (clock() >= claim.expires) return reject('expired',409);
+      const consumed = record.state.consumed.filter(([,expires])=>expires>clock());
+      if (consumed.some(([nonce])=>nonce===claim.nonce)) return reject('used',409);
+      if (consumed.length>=80) return reject('busy',429);
+      const result = update(record.state.shops);
+      if (result.error) return reject(result.error,409);
+      const shops = result.shops ?? record.state.shops;
+      if (shops.length > maxOffers) return reject('directory-full',409);
+      if (await store.write(record.version,{version,shops,consumed:[...consumed,[claim.nonce,claim.expires]]})) return result.reply;
+    }
+    return reject('busy',409);
+  }
+
+  async function position(shop,address) {
+    const member = walletIdentity(address);
+    const owner = walletIdentity(shop.address);
+    if (!member || !owner) return {error:'wallet-address'};
+    if (isSelf(member,owner)) return {error:'same-role'};
+    const evidence = await chain.observe(owner,member);
+    const status = evaluateEligibility({offers:shop.offers,...evidence});
+    return {...status, positions:evidence.positions.map(({txHash,outputIndex,tier,lovelace,confirmed})=>({txHash,outputIndex,tier,lovelace,confirmed})),
+      observedAtEpoch:evidence.activeEpoch ?? null};
+  }
+  return async function evergreen(req) {
+    const url = new URL(req.url);
+    const action = url.pathname.slice(path.length).replace(/^\//,'') || 'directory';
+    if (req.method === 'GET' && action === 'directory') {
+      try {
+        const {state} = await read();
+        return reply({tiers,listings:state.shops.filter(shop=>shop.public).map(publicShop)});
+      } catch { return reject('directory-unavailable',503); }
+    }
+    if (req.method !== 'POST' || req.headers.get('origin') !== url.origin) return reject('origin',403);
+    let input;
+    try { input = await jsonBody(req); } catch { return reject('bad-request'); }
+    try {
+      if (action === 'challenge') {
+        const {operation,address} = input;
+        if (!['publish','unlist','profile','access'].includes(operation) || !walletIdentity(address)) return reject('bad-request');
+        const name = operation==='publish' ? shopName(input.name) : undefined;
+        const offers = operation==='publish' ? normalizeOffers(input.offers) : undefined;
+        const shop = operation==='access' ? input.shop : undefined;
+        if (operation==='publish' && (!name || !offers) || operation==='access' && !merchantId.test(shop)) return reject('bad-request');
+        const claim = {operation,address,origin:url.origin,name,offers,shop,expires:clock()+challengeTTL,nonce:randomBytes(16).toString('base64url')};
+        const text = message(claim);
+        if (text.length>1500) return reject('perks-too-long');
+        return reply({challenge:seal('challenge',claim),message:text.toString('hex')});
+      }
+      if (action === 'prove') {
+        const claim = open('challenge',input.challenge,url.origin);
+        if (!claim || !verifyProof(input.signature,claim.address,message(claim))) return reject('proof',403);
+        const owner = walletIdentity(claim.address);
+        if (claim.operation === 'access') {
+          const {state} = await read();
+          const shop = state.shops.find(s=>s.id===claim.shop);
+          if (!shop) return reject('not-found',404);
+          const result = await position(shop,claim.address);
+          if (result.error) return reject(result.error,409);
+          return consume(claim,shops=>{
+            const current = shops.find(s=>s.id===shop.id);
+            if (current && JSON.stringify(current.offers) === JSON.stringify(shop.offers)) {
+              return {reply:reply({state:result.state,tier:result.tier})};
+            }
+            return {error:'changed'};
+          });
+        }
+        const id = shopId(owner);
+        if (claim.operation==='publish' && !await chain.verifyMerchant(owner)) return reject('merchant-proof',409);
+        return consume(claim,shops=>{
+          const current = shops.find(s=>s.id===id);
+          if ((current && walletIdentity(current.address).stake!==owner.stake) ||
+              shops.some(s=>s.id!==id && walletIdentity(s.address).stake===owner.stake)) return {error:'merchant-wallet'};
+          if (claim.operation==='profile') return {reply:reply({profile:current ? {...publicShop(current),public:current.public} : null})};
+          if (!current && claim.operation==='unlist') return {error:'not-found'};
+          const record = claim.operation==='publish'
+            ? {id,address:claim.address,name:claim.name,offers:claim.offers,public:true}
+            : {...current,public:false};
+          return {shops:[...shops.filter(s=>s.id!==id),record],
+            reply:reply({profile:{...publicShop(record),public:record.public}})};
+        });
+      }
+      if (action === 'assemble') {
+        const prepared = open('transaction',input.ticket,url.origin);
+        if (!prepared || (await chain.tip()).slot>=prepared.preview.expiresAtSlot) return reject('preview-expired',409);
+        if (prepared.action==='join') {
+          const {state} = await read();
+          const shop = state.shops.find(s=>s.id===prepared.shop && s.public && s.offers.some(offer=>offer.id===prepared.tier));
+          if (!shop || !await chain.registered(walletIdentity(shop.address).stake)) return reject('not-listed',409);
+        }
+        return reply(await chain.assemble(prepared.preview,input.witness));
+      }
+      if (!['position','quote'].includes(action)) return reject('not-found',404);
+      const {wallet} = input;
+      if (wallet?.networkId!==0 || !walletIdentity(wallet.changeAddress)) return reject('wallet-address');
+      let preview;
+      if (action==='quote' && input.action==='exit') {
+        if (!hash32.test(input.txHash??'') || !index(input.outputIndex) || input.outputIndex>65535) return reject('outpoint');
+        preview = await chain.exit(wallet,input.txHash,input.outputIndex);
+      } else {
+        if (!merchantId.test(input.shop)) return reject('bad-request');
+        const {state} = await read();
+        const shop = state.shops.find(s=>s.id===input.shop);
+        if (!shop) return reject('not-found',404);
+        if (action==='position') {
+          const result = await position(shop,wallet.changeAddress);
+          return result.error ? reject(result.error,409) : reply(result);
+        }
+        if (input.action!=='join' || !shop.public || !shop.offers.some(offer=>offer.id===input.tier)) return reject('not-listed',409);
+        const owner = walletIdentity(shop.address);
+        if (isSelf(walletIdentity(wallet.changeAddress),owner)) return reject('same-role',409);
+        if (!await chain.registered(owner.stake)) return reject('stake-registration',409);
+        preview = await chain.join(wallet,owner,getTier(input.tier));
+      }
+      const {previewRecord,...summary} = preview;
+      return reply({...summary,ticket:seal('transaction',{origin:url.origin,expires:clock()+120000,action:input.action,
+        shop:input.shop,tier:input.tier,preview:{network,txHash:summary.txHash,expiresAtSlot:summary.expiresAtSlot,previewRecord}})});
+    } catch (e) {
+      const safe = new Set(['no-funds','same-role','unverified-wallet','wallet-size','wallet-address','no-stake','exit-output','witness-format','witness-mismatch','witness-incomplete']);
+      return safe.has(e?.code) ? reject(e.code,409) : reject('preprod-unavailable',503);
+    }
+  };
+}
