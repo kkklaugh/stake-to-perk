@@ -3,6 +3,7 @@ import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proo
 import {privateStore} from './shared-directory.mjs';
 import {checkEvergreenState,createEvergreen,emptyEvergreen} from './evergreen-core.mjs';
 import {evergreenChain} from './evergreen-chain.mjs';
+import {walletIdentity} from './evergreen-policy.mjs';
 
 const canonical = 'https://stake-to-perk-preprod.vercel.app';
 const catalogPath = 'dyad-evergreen-preprod/catalog-v1.json';
@@ -35,4 +36,18 @@ export async function evergreen(req) {
     const store = oidc ? privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
     return createEvergreen({store,secret:Buffer.from(key,'hex'),verifyProof:verifyWalletProof,chain:evergreenChain()})(req);
   } catch { return unavailable(); }
+}
+
+// Server-side aggregate only; merchant wallet credentials never leave this endpoint.
+export async function evergreenSubscriptionVolume(){
+  const env=process.env;
+  const id=storeId(env.DYAD_CATALOG_STORE_ID);
+  const forbidden=[env.BLOB_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID].map(storeId);
+  if(env.VERCEL_ENV!=='production'||!id||forbidden.includes(id)||env.BLOB_READ_WRITE_TOKEN)throw Error('volume store');
+  const oidc=await getVercelOidcToken();
+  if(!oidc)throw Error('volume store');
+  const store=privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState});
+  const {state}=await store.read();
+  const owners=state.shops.filter(shop=>shop.offers.length>0).map(shop=>walletIdentity(shop.address));
+  return evergreenChain().volume(owners);
 }

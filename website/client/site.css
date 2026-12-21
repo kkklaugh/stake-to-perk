@@ -152,3 +152,5 @@ html:lang(zh) .intro h1{letter-spacing:-.015em;line-height:1.2}
 }
 
 .access-entry{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}.access-entry h3{margin-top:0}.access-entry a{flex:none}
+
+.metric-breakdown{margin:0 0 9px;font-size:.78rem;font-weight:500;line-height:1.4;color:inherit;opacity:.86;font-variant-numeric:tabular-nums}.metric-breakdown[hidden]{display:none!important}

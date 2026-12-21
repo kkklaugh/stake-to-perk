@@ -1,5 +1,6 @@
 const total=document.querySelector('#balance');
 const message=document.querySelector('#state');
+const breakdown=document.querySelector('#volume-breakdown');
 const button=document.querySelector('#refresh');
 const fmt=new Intl.NumberFormat('en-US');
 let working=false;
@@ -15,7 +16,7 @@ async function refresh() {
    result={last:j.lastVerifiedAt};
   } else {
    utc(j.observedAt);
-   total.textContent=format(j.lovelace);result={time:j.observedAt,tip:j.observedTipBlock};
+   total.textContent=format(j.lovelace);result={time:j.observedAt,tip:j.observedTipBlock,legacy:j.legacyLovelace,evergreen:j.evergreenLovelace,stale:j.stale===true};
   }
  } catch {total.textContent='—';result={};}
  finally{working=false;button.disabled=false;showStatus();}
@@ -124,8 +125,13 @@ for(const attr of ['title','aria-label','content']){
  }
 }
 function showStatus(){
+ if(breakdown){
+  const parts=result&&/^\d+$/.test(result.legacy??'')&&/^\d+$/.test(result.evergreen??'');
+  breakdown.hidden=!parts;
+  if(parts)breakdown.textContent='V1 '+format(result.legacy)+' · V2 '+format(result.evergreen)+' tADA';
+ }
  if(!result)message.textContent=zh?'正在查詢 Cardano Preprod…':'Checking Cardano Preprod…';
- else if('tip' in result)message.textContent=(zh?'已核對於 ':'Checked ')+utc(result.time)+(zh?' · 節點最新區塊 #':' · node tip #')+fmt.format(result.tip);
+ else if('tip' in result)message.textContent=(result.stale?(zh?'暫時無法更新，最後核對於 ':'Update unavailable · last verified '):(zh?'已核對於 ':'Checked '))+utc(result.time)+(zh?' · 核對區塊 #':' · verified block #')+fmt.format(result.tip);
  else message.textContent=(zh?'暫時無法取得鏈上資料。':'Chain data temporarily unavailable.')+(Number.isFinite(Date.parse(result.last))?(zh?' 上次核對於 ':' Last verified ')+utc(result.last):'');
 }
 const updateGuide=guide();

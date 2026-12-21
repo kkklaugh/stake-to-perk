@@ -3,6 +3,7 @@ import {hybridAddress,stakeAddress} from '../src/subscription.ts';
 import {assembleWalletWitness,createKoiosPreprodReads} from '../worker-beta/unsigned-preprod.ts';
 import {buildEvergreenExit,buildEvergreenJoin} from '../worker-beta/evergreen-preprod.ts';
 import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity} from './evergreen-policy.mjs';
+import {evergreenStartBlock,evergreenVolumeFromTransactions} from './evergreen-volume-core.mjs';
 
 const base = 'https://preprod.koios.rest/api/v1/';
 const marker = (owner,tier) => [version,network,owner.payment,owner.stake,tier];
@@ -173,6 +174,40 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
       return results;
     },
     async hasPosition(owner,member){return (await positionsAt(owner,member)).length>0;},
+    async volume(owners){
+      const head=await tip();
+      const confirmedHeight=head.height-2;
+      const history=new Map();
+      // Stake-account history includes both live and already-spent membership outputs.
+      // This is cumulative join volume, not current balance. Repeated tx hashes across
+      // merchants are counted once and only if their native join evidence verifies.
+      const fetchAccount=async owner=>{
+        const address=stakeAddress(owner.stake);
+        for(let offset=0;offset<2000;offset+=500){
+          const params=new URLSearchParams({_stake_address:address,_after_block_height:String(evergreenStartBlock),block_height:'lte.'+confirmedHeight,order:'block_height.asc,tx_hash.asc',limit:'500',offset:String(offset)});
+          const rows=await query('account_txs?'+params);
+          for(const row of rows){
+            if(!hash32.test(row?.tx_hash??'')||!index(row.block_height)||row.block_height<evergreenStartBlock||row.block_height>confirmedHeight)throw Error('volume history');
+            if(history.has(row.tx_hash)&&history.get(row.tx_hash)!==row.block_height)throw Error('volume history changed');
+            history.set(row.tx_hash,row.block_height);
+          }
+          if(rows.length<500)return;
+        }
+        throw Error('volume history exceeds safe bound');
+      };
+      for(let i=0;i<owners.length;i+=4)await Promise.all(owners.slice(i,i+4).map(fetchAccount));
+      const hashes=[...history.keys()],transactions=[];
+      for(let i=0;i<hashes.length;i+=40){
+        const batch=hashes.slice(i,i+40),requests=[];
+        for(let j=0;j<batch.length;j+=10)requests.push(txInfo(batch.slice(j,j+10)));
+        for(const map of await Promise.all(requests))for(const tx of map.values()){
+          if(tx.block_height!==history.get(tx.tx_hash))throw Error('volume history changed');
+          transactions.push(tx);
+        }
+      }
+      if(transactions.length!==history.size)throw Error('volume transactions incomplete');
+      return {...evergreenVolumeFromTransactions(transactions,owners,{hybridAddress,stakeAddress,paymentAt},head.height),observedTipBlock:head.height,observedAt:new Date(clock()).toISOString()};
+    },
     join(wallet,owner,tier) {
       return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
     },
