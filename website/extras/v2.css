@@ -571,7 +571,7 @@ body.v2-merchant-page #merchant-revenue-view{background:#f1f5ee;gap:15px;min-hei
 
 /* One application workspace. Persistent header, left navigation and one active
    content surface; no navigation or wallet provider reload between V2 views. */
-body.v2-shell{--shell-sidebar:210px;--shell-space:clamp(16px,2.2vw,32px);background:#f4f7f0}
+body.v2-shell{--shell-sidebar:244px;--shell-space:clamp(16px,2.2vw,32px);background:#f4f7f0}
 body.v2-shell>header{grid-area:header;position:relative;z-index:20;background:#f4f7f0}
 body.v2-shell>header nav{max-width:none;width:100%;padding:12px var(--shell-space);display:flex;justify-content:space-between;align-items:center;min-height:70px}
 body.v2-shell>header nav>.tools{width:auto;justify-content:flex-end;flex-wrap:nowrap}
@@ -702,3 +702,7 @@ body.v2-shell :is(.merchant-tabs,.shell-language) button{
 }
 body.v2-shell :is(.merchant-tabs,.shell-language) button[aria-pressed=true]{color:#fff!important}
 @media(prefers-reduced-motion:reduce){body.v2-shell :is(.merchant-tabs,.shell-language)::before,body.v2-shell :is(.merchant-tabs,.shell-language) button{transition:none}}
+
+/* Keep translated sidebar labels and their icons on the same line. */
+body.v2-shell .shell-nav .shell-links a{flex-wrap:nowrap;flex-shrink:0;white-space:nowrap}
+body.v2-shell .shell-nav .shell-links a>span{white-space:nowrap;min-width:0}
