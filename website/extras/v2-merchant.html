@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>商家入口 · Dyad</title>
+<title>Dyad</title>
 <link rel="stylesheet" href="/merchant.css">
 <link rel="stylesheet" href="/v2.css">
 <script type="module" src="/v2.mjs"></script>
@@ -55,11 +55,11 @@
 <div class="intro"><div><h1 data-text="creatorEntry">商家入口</h1><p data-text="portalIntro">在 Cardano Preprod 連接商家錢包。</p></div></div>
 <div class="setup portal-sections">
 <section class="portal-panel" aria-labelledby="merchant-panel-heading">
-<h2 id="merchant-panel-heading" data-text="merchantSettings"></h2>
+<div class="directory-heading"><h2 id="merchant-panel-heading" data-text="merchantSettings"></h2><button id="refresh-merchant" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="merchant-stake" role="status"></p>
 <p data-text="stakeHelp"></p>
-<button type="button" id="register-stake" data-text="stakeSetup"></button>
-<button type="button" id="load-profile" data-text="loadProfile"></button>
+<div class="portal-panel-actions"><button type="button" id="register-stake" data-text="stakeSetup"></button>
+<button type="button" id="load-profile" data-text="loadProfile"></button></div>
 </section>
 <section class="portal-panel" aria-labelledby="plan-panel-heading">
 <h2 id="plan-panel-heading" data-text="managePlans"></h2>
@@ -69,7 +69,7 @@
 <label for="merchant-name" data-text="merchantName"></label>
 <input id="merchant-name" name="merchant-name" type="text" maxlength="80" required autocomplete="organization">
 <div id="tier-fields"></div>
-<div class="tools"><button id="publish-tiers" type="submit" data-text="publish"></button>
+<div class="tools portal-primary-actions"><button id="publish-tiers" type="submit" data-text="publish"></button>
 <button id="unlist-tiers" type="button" data-text="unlist"></button></div>
 </form>
 <p id="evergreen-feedback" role="status"></p>
@@ -81,10 +81,10 @@
 <div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button><button id="cancel-transaction" type="button" data-text="cancel"></button></div>
 </section>
 <section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
-<h2 id="receipt-heading" data-text="receiptHeading"></h2>
+<div class="directory-heading"><h2 id="receipt-heading" data-text="receiptHeading"></h2><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="evergreen-notice" role="status"></p>
 <div class="tools"><a id="receipt-link" target="_blank" rel="noreferrer" data-text="receiptLink"></a>
-<button id="check-receipt" type="button" data-text="recheck"></button></div>
+</div>
 </section>
 <p><a href="/demo" data-text="legacy"></a></p>
 </main></body></html>

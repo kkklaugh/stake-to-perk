@@ -103,7 +103,7 @@ const link = new URL(location.href);
 let shop = merchantId.test(link.searchParams.get('merchant')) ? link.searchParams.get('merchant') : null;
 let walletState='noWallet', memberState='noWallet', creatorState='noWallet', directoryState='checking';
 let listings=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
-let feedback='';
+let feedback='',receiptChecking=false;
 const receiptKey = () => 'dyad-evergreen:receipt:'+walletIdentity(session.current?.address)?.payment;
 
 function make(tag,text) {
@@ -132,9 +132,25 @@ async function request(path,body) {
 }
 const statusKey=error=>Object.hasOwn(copy,error?.code??'')?error.code:'error';
 
+function refreshState(id,loading,disabled=false) {
+  const el=$(id);
+  if (!el) return;
+  el.setAttribute('aria-busy',String(loading));
+  el.setAttribute('aria-disabled',String(loading||disabled));
+  el.disabled=disabled||loading;
+}
+function decorateActions() {
+  for (const el of document.querySelectorAll('main button:not(.directory-refresh),#wallet-toggle,.wallet-actions button,#creator-entry,header nav .tools > a')) {
+    el.classList.add('dyad-cta');
+    if (el.querySelector('.dyad-cta-mark')) continue;
+    const mark=make('span');
+    mark.className='dyad-cta-mark';mark.setAttribute('aria-hidden','true');
+    mark.append(make('i'),make('i'));el.append(mark);
+  }
+}
 function render() {
   document.documentElement.lang = language ? 'en' : 'zh-Hant';
-  document.title=t(merchantPage?'creatorEntry':'title')+' · Dyad';
+  document.title='Dyad';
   document.querySelectorAll('[data-text]').forEach(el=>{el.textContent=t(el.dataset.text);});
   $('language').textContent=language?'中文':'EN';
   $('language').setAttribute('aria-label',language?'繁體中文':'English');
@@ -159,10 +175,11 @@ function render() {
   if (receipt) {
     $('receipt-link').href='https://preprod.cardanoscan.io/transaction/'+receipt.txHash;
     $('evergreen-notice').textContent=t(receiptState??'awaiting');
-    $('check-receipt').disabled=busy;
+    refreshState('check-receipt',receiptChecking,busy&&!receiptChecking);
   }
   if (merchantPage) {
     $('merchant-stake').textContent=t(creatorState);
+    refreshState('refresh-merchant',creatorState==='checking',!session.current||locked);
     $('register-stake').textContent=t(merchantChain?.registered?'delegate':'stakeSetup');
     $('register-stake').disabled=!session.current || locked;
     $('load-profile').disabled=!session.current || locked;
@@ -172,29 +189,41 @@ function render() {
   } else {
     $('directory-status').textContent=directoryState==='ready'?'':t(directoryState);
     $('shared-help').textContent=directoryState==='ready'&&!listings.length?t('emptyDirectory'):'';
-    $('retry').setAttribute('aria-disabled',String(directoryState==='checking'));
+    refreshState('retry',directoryState==='checking');
     renderCatalogue();
     renderPosition();
-    $('check-position').disabled=!shop || !session.current || busy;
+    refreshState('check-position',memberState==='checking',!shop||!session.current||busy);
     $('check-access').disabled=!shop || !session.current || busy || observed?.state!=='eligible';
   }
+  decorateActions();
 }
 
+const openShops=new Set();
 function renderCatalogue() {
   $('shared-list').replaceChildren(...listings.map(entry=>{
     const row=make('details');
-    row.open=entry.id===shop;
-    row.append(make('summary',entry.name));
+    row.className='merchant-listing';
+    row.dataset.shop=entry.id;
+    row.open=entry.id===shop || openShops.has(entry.id);
+    const summary=make('summary');
+    const name=make('strong',entry.name);
+    const count=make('span',entry.offers.length+(language?' tiers':' 個檔位'));
+    count.className='merchant-listing-count';summary.append(name,count);row.append(summary);
+    row.ontoggle=()=>{if(row.open)openShops.add(entry.id);else openShops.delete(entry.id)};
+    const grid=make('div');grid.className='directory-plan-grid';
     for (const perk of entry.offers) {
       const tier=getTier(perk.id);
       if (!tier) continue;
       const card=make('div');
-      card.className='evergreen-offer';
-      card.append(make('h4',tier.id+' · '+tAda(tier.lovelace)),make('p',perk.perks));
-      card.append(button(t('join'),()=>choose(entry.id,tier.id)));
-      row.append(card);
+      card.className='directory-plan-tile';
+      const amount=make('p',tAda(tier.lovelace));amount.className='directory-plan-amount';
+      const perks=make('p',perk.perks);perks.className='directory-plan-meta';
+      const actions=make('div');actions.className='directory-card-actions';
+      actions.append(button(t('join'),()=>choose(entry.id,tier.id)));
+      card.append(make('h3',tier.id),amount,perks,actions);
+      grid.append(card);
     }
-    return row;
+    row.append(grid);return row;
   }));
 }
 function renderPosition() {
@@ -397,7 +426,8 @@ async function sign() {
 }
 async function checkReceipt() {
   const active=session.current,tx=receipt;
-  if (!active||!tx) return;
+  if (!active||!tx||receiptChecking) return;
+  receiptChecking=true;render();
   try {
     const query=tx.expiresAtSlot?'?expires='+tx.expiresAtSlot:'';
     const result=await request('/api/demo-receipt/'+tx.txHash+query);
@@ -408,7 +438,7 @@ async function checkReceipt() {
       else if(shop) void readPosition();
     }
   } catch {}
-  render();
+  finally {receiptChecking=false;render();}
 }
 $('language').onclick=()=>{
   language=1-language;
@@ -427,7 +457,9 @@ if(merchantPage){
     const check=make('input');
     check.type='checkbox';
     check.id='enable-'+tier.id;
-    label.append(check,' '+tier.id+' · '+tAda(tier.lovelace));
+    const tierName=make('span',tier.id);tierName.className='tier-name';
+    const tierAmount=make('span',tAda(tier.lovelace));tierAmount.className='tier-amount';
+    label.append(check,tierName,tierAmount);
     const desc=make('label');
     desc.htmlFor='perks-'+tier.id;
     desc.dataset.tierCopy='';
@@ -444,6 +476,7 @@ if(merchantPage){
     void prove('publish',{name:$('merchant-name').value,offers});
   };
   $('load-profile').onclick=()=>prove('profile');
+  $('refresh-merchant').onclick=readCreator;
   $('unlist-tiers').onclick=()=>prove('unlist');
   $('register-stake').onclick=()=>prepare({action:'stake'});
 } else {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>V2 Preprod · Dyad</title>
+<title>Dyad</title>
 <link rel="stylesheet" href="/merchant.css">
 <link rel="stylesheet" href="/v2.css">
 <script type="module" src="/v2.mjs"></script>
@@ -53,15 +53,11 @@
 </dialog>
 <main>
 <div class="intro"><div><h1 data-text="title"></h1></div></div>
+<div class="evergreen-workspace">
 <section class="directory marketplace-directory" aria-labelledby="directory-heading">
 <div class="directory-heading">
 <div><h2 id="directory-heading" data-text="directory"></h2><p id="directory-status" role="status"></p></div>
-<button type="button" id="retry" class="directory-refresh" aria-disabled="false">
-<span class="directory-refresh-icons" aria-hidden="true">
-<svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
-<span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span>
-</span><span class="directory-sr-only" id="retry-label" data-text="retry"></span>
-</button>
+<button id="retry" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="retry"></span></button>
 </div>
 <p id="tier-mainnet" class="portal-inline-status"></p>
 <div class="directory-grid">
@@ -72,11 +68,11 @@
 </div>
 </section>
 <section id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
-<h2 id="position-heading" data-text="positionHeading"></h2>
+<div class="directory-heading"><h2 id="position-heading" data-text="positionHeading"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p data-text="positionHelp"></p>
 <p id="position-result" role="status"></p>
 <div id="positions"></div>
-<div class="tools"><button id="check-position" type="button" data-text="recheck"></button><button id="check-access" type="button" data-text="verifyAccess"></button></div>
+<div class="tools"><button id="check-access" type="button" data-text="verifyAccess"></button></div>
 <form id="recover-position">
 <details><summary data-text="recoverPosition"></summary>
 <div class="evergreen-field">
@@ -87,6 +83,7 @@
 </details>
 </form>
 </section>
+</div>
 <section id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
 <h2 id="review-heading" data-text="reviewHeading"></h2>
 <p id="review-description"></p>
@@ -94,10 +91,10 @@
 <div class="tools"><button id="confirm-transaction" class="action" type="button" data-text="sign"></button><button id="cancel-transaction" type="button" data-text="cancel"></button></div>
 </section>
 <section id="evergreen-receipt" class="directory" hidden aria-labelledby="receipt-heading">
-<h2 id="receipt-heading" data-text="receiptHeading"></h2>
+<div class="directory-heading"><h2 id="receipt-heading" data-text="receiptHeading"></h2><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="evergreen-notice" role="status"></p>
 <div class="tools"><a id="receipt-link" target="_blank" rel="noreferrer" data-text="receiptLink"></a>
-<button id="check-receipt" type="button" data-text="recheck"></button></div>
+</div>
 </section>
 <p id="evergreen-feedback" role="status"></p>
 <p><a href="/demo" data-text="legacy"></a></p>
