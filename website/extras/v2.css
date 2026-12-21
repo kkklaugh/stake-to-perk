@@ -350,3 +350,13 @@ body:is(.v2-marketplace-page,.v2-merchant-page) .directory-refresh[aria-busy=tru
 .evergreen-tier label:first-child{display:grid;grid-template-columns:18px 1fr;align-items:center;column-gap:7px;row-gap:1px}
 .evergreen-tier .tier-name{font-size:.87rem;font-weight:650;color:#173b30}
 .evergreen-tier .tier-amount{grid-column:2;font-size:1.16rem;font-weight:750;letter-spacing:-.03em;color:#124333}
+/* Keep both panel action rows together at the bottom; give all three tier cards equal width. */
+.evergreen-workspace #recover-position{margin-top:0}
+@media(min-width:1200px){
+  .marketplace-directory .directory-plan-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr))}
+}
+@media(min-width:1000px) and (min-height:650px){
+  .merchant-portal #evergreen-merchant{display:flex;flex-direction:column;flex:1;min-height:0}
+  .merchant-portal #evergreen-merchant>.portal-primary-actions{margin-top:auto}
+  .merchant-portal #evergreen-merchant>*{flex:none}
+}
