@@ -10,11 +10,11 @@
 <script type="module" src="/v2.mjs"></script>
 <link rel="stylesheet" href="/surface.css">
 </head>
-<body data-page="merchant" class="v2-merchant-page">
+<body class="v2-marketplace-page v2-merchant-page v2-shell">
 <header><nav aria-label="Dyad">
 <a href="/"><i aria-hidden="true"></i>Dyad</a>
 <div class="tools">
-<a href="/v2" data-text="backDirectory">返回商家目錄</a>
+<button type="button" id="shell-menu" aria-controls="shell-nav" aria-expanded="false" data-back="menu" aria-label="選單"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
 <div id="wallet-widget" class="wallet-widget">
 <button type="button" id="wallet-toggle" aria-expanded="false" aria-haspopup="dialog" aria-controls="wallet-chooser" data-text="connect"></button>
 <div id="wallet-popover" class="wallet-popover" hidden>
@@ -51,9 +51,50 @@
 <p class="wallet-help" id="wallet-google-feedback" role="status" hidden></p>
 <p class="wallet-help" data-text="walletNetworkHelp"></p>
 </dialog>
-<main class="merchant-portal">
-<div class="intro"><div><div class="v2-title-row"><a class="v2-back" href="/v2" data-back="backDirectory" aria-label="返回商家目錄"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 data-text="creatorEntry">商家入口</h1></div></div></div>
-<div class="merchant-tabs" role="group" aria-label="Merchant portal">
+<aside id="shell-nav" class="shell-nav" aria-label="Dyad">
+<nav class="shell-links">
+<a href="/v2" data-view="catalog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM3 10l2-6h14l2 6M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-text="navCatalog">商家總覽</span></a>
+<a href="/v2?view=subscriptions" data-view="subscriptions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h16M7 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span data-text="positionHeading">我的訂閱</span></a>
+<a href="/v2?view=technology" data-view="technology"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3a9 9 0 0 0 0 18M13 3a9 9 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span data-text="navTechnology">技術介紹</span></a>
+<a href="/v2/merchant" data-view="merchant"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 5V3m8 2V3M8 11h8M8 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span data-text="creatorEntry">商家入口</span></a>
+<a href="/v2?view=settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg><span data-text="navSettings">設定</span></a>
+</nav>
+<div class="shell-nav-foot"><span class="shell-network">Cardano Preprod</span><a href="/" data-text="backHome">返回首頁</a></div>
+</aside>
+<main class="shell-main">
+<div class="intro"><div class="v2-title-row"><a class="v2-back" id="shell-back" href="/" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" data-text="navCatalog">商家總覽</h1></div></div>
+<div class="evergreen-workspace" id="browse-view">
+<section class="directory marketplace-directory" aria-labelledby="directory-heading">
+<div class="directory-heading">
+<div><h2 id="directory-heading" data-text="directory"></h2><p id="directory-status" role="status"></p></div>
+<button id="retry" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="retry"></span></button>
+</div>
+<p id="tier-mainnet" class="portal-inline-status"></p>
+<div class="directory-grid">
+<div class="directory-shared" tabindex="0" role="region" aria-labelledby="directory-heading">
+<p id="shared-help" role="status"></p>
+<div class="shared-list" id="shared-list"></div>
+</div>
+</div>
+</section>
+<section hidden id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
+<div class="directory-heading"><h2 id="position-heading" data-text="positionHeading"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<p data-text="positionHelp"></p>
+<p id="position-result" role="status"></p>
+<div id="positions"></div>
+
+<form id="recover-position">
+<details><summary data-text="recoverPosition"></summary>
+<div class="evergreen-field">
+<label for="outpoint" data-text="outpointLabel"></label>
+<input id="outpoint" type="text" maxlength="70" pattern="[a-f0-9]{64}#[0-9]{1,5}" autocomplete="off" required>
+<button type="submit" data-text="exit"></button>
+</div>
+</details>
+</form>
+</section>
+</div>
+<div id="merchant-workspace" class="merchant-portal shell-view" hidden><div class="merchant-tabs" role="group" aria-label="Merchant portal">
 <button id="merchant-settings-tab" type="button" aria-pressed="true" data-text="merchantManageTab">方案管理</button>
 <button id="merchant-revenue-tab" type="button" aria-pressed="false" data-text="merchantRevenueTab">收益管理</button>
 </div>
@@ -74,7 +115,7 @@
 </section>
 <section class="portal-panel" aria-labelledby="plan-panel-heading">
 <h2 id="plan-panel-heading" data-text="managePlans"></h2>
-<p id="tier-mainnet" class="portal-inline-status" hidden></p>
+<p id="merchant-tier-mainnet" class="portal-inline-status" hidden></p>
 <form id="evergreen-merchant">
 
 <div id="tier-fields"></div>
@@ -83,7 +124,6 @@
 <div class="tools portal-primary-actions"><button id="publish-tiers" type="submit" data-text="publish"></button>
 <button id="unlist-tiers" type="button" data-text="unlist"></button></div>
 </form>
-<p id="evergreen-feedback" role="status"></p>
 </section>
 </div>
 <section id="merchant-revenue-view" class="portal-panel merchant-revenue" hidden aria-labelledby="revenue-heading">
@@ -107,6 +147,12 @@
 </div>
 </div>
 </section>
+</div>
+<section id="technology-view" class="shell-view tech-view" hidden aria-labelledby="tech-heading">
+<div class="directory tech-hero"><div class="tech-hero-copy"><h2 id="tech-heading">Own your assets.<br>Spend your yield.</h2><p data-text="techIntro"></p><a class="tech-link" href="/demo" data-text="legacy"></a></div><div class="tech-dyad" aria-hidden="true"><i></i><i></i></div></div>
+<div class="tech-cards"><article class="directory"><h3 data-text="techPrincipalTitle"></h3><p data-text="techPrincipalBody"></p></article><article class="directory"><h3 data-text="techStakeTitle"></h3><p data-text="techStakeBody"></p></article><article class="directory"><h3 data-text="techRewardTitle"></h3><p data-text="techRewardBody"></p></article></div>
+</section>
+<section id="settings-view" class="shell-view directory" hidden aria-labelledby="settings-heading"><h2 id="settings-heading" data-text="navSettings">設定</h2><div class="shell-setting"><div><h3 data-text="settingLanguage"></h3><p data-text="settingLanguageNote"></p></div><div class="shell-language"><button id="setting-zh" type="button" aria-pressed="false">繁體中文</button><button id="setting-en" type="button" aria-pressed="false">English</button></div></div><div class="shell-setting"><div><h3 data-text="settingNetwork"></h3><p data-text="walletNetworkHelp"></p></div><strong>Cardano Preprod</strong></div><div class="shell-setting"><div><h3 data-text="settingWallet"></h3><p data-text="settingWalletNote"></p></div><button id="setting-wallet" type="button" data-text="connect"></button></div></section>
 <dialog id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
 <div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="review-heading-group"><p class="review-network">Cardano Preprod</p><h2 id="review-heading" data-text="reviewHeading"></h2></div></div>
 <div class="review-summary">
@@ -132,7 +178,8 @@
 <div class="tools"><a id="receipt-link" target="_blank" rel="noreferrer" data-text="receiptLink"></a>
 </div>
 </section>
-<p><a href="/demo" data-text="legacy"></a></p>
+<p id="evergreen-feedback" role="status"></p>
+
 </main>
 <dialog id="v2-status-dialog" class="v2-status-dialog" aria-labelledby="v2-status-title" aria-describedby="v2-status-description">
 <div id="v2-status-mark" aria-hidden="true"></div><h2 id="v2-status-title" role="status"></h2><p id="v2-status-description"></p>

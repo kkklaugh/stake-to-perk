@@ -22,7 +22,7 @@ for(const file of ['../vercel.json','vercel.json']){
  assert.equal(settings.git.deploymentEnabled['archive/public-site-20261217'],false);
  assert.equal(settings.git.deploymentEnabled['review/v2-evergreen-preprod'],false);
  const merchant=settings.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test('/v2/merchant/create'));
- assert.equal(merchant.dest,'/v2-merchant.html');
+ assert.equal(merchant.dest,'/v2.html');
 }
 for(const [path,hash] of Object.entries(expected)){
  const dest=config.routes.find(r=>r.src&&new RegExp('^'+r.src+'$').test(path)&&!r.dest.startsWith('/api/'))?.dest??path;
@@ -52,5 +52,7 @@ for (const path of ['/v2.html','/v2-merchant.html','/merchant.html','/demo-googl
  assert.match(bytes,/href="\/surface.css"/);
 }
 assert.match(readFileSync('public/demo-google.html','utf8'),/id="networkBadge"/);
+assert.equal(readFileSync('public/v2.html','utf8'),readFileSync('public/v2-merchant.html','utf8'));
+for(const path of ['public-profile','merchant-revenue','access-check'])assert.equal((await api.fetch(new Request('https://stake-to-perk-preprod.vercel.app/api/dyad?__dyad_path=/api/v2/evergreen/'+path,{method:'POST',headers:{origin:'https://stake-to-perk-preprod.vercel.app','content-type':'application/json'},body:'{}'}))).status,503);
 assert.equal(calls,0);
 console.log('Existing route hashes and shared styles checked. Unconfigured services unavailable. No network calls.');

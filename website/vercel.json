@@ -14,7 +14,7 @@
     },
     {
       "src": "/v2/merchant(?:/create)?/?",
-      "dest": "/v2-merchant.html",
+      "dest": "/v2.html",
       "headers": {
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",

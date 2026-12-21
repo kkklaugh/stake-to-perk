@@ -568,3 +568,102 @@ body.v2-merchant-page #merchant-revenue-view{background:#f1f5ee;gap:15px;min-hei
 .revenue-tier-list strong{font-size:1.08rem;font-variant-numeric:tabular-nums}
 @media(min-width:1000px) and (min-height:650px){#merchant-revenue-view{flex:1;min-height:0}.merchant-tabs{flex:none;margin-bottom:8px}}
 @media(max-width:760px){.revenue-top,.revenue-detail-grid{grid-template-columns:1fr}.revenue-card{gap:7px}}
+
+/* One application workspace. Persistent header, left navigation and one active
+   content surface; no navigation or wallet provider reload between V2 views. */
+body.v2-shell{--shell-sidebar:210px;--shell-space:clamp(16px,2.2vw,32px);background:#f4f7f0}
+body.v2-shell>header{grid-area:header;position:relative;z-index:20;background:#f4f7f0}
+body.v2-shell>header nav{max-width:none;width:100%;padding:12px var(--shell-space);display:flex;justify-content:space-between;align-items:center;min-height:70px}
+body.v2-shell>header nav>.tools{width:auto;justify-content:flex-end;flex-wrap:nowrap}
+body.v2-shell #shell-menu{display:none;min-width:42px;padding:8px;border:0;background:#e3ece1;color:#153d2f;border-radius:12px}
+#shell-menu svg{width:22px;height:22px;display:block}
+.shell-nav{grid-area:sidebar;display:flex;flex-direction:column;padding:12px 13px 20px var(--shell-space);min-width:0;gap:14px;background:#f4f7f0}
+.shell-nav .shell-links{width:100%;max-width:none;display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0}
+.shell-nav .shell-links a{display:flex;align-items:center;gap:11px;padding:12px 12px;border-radius:13px;min-height:46px;color:#405f50;text-decoration:none;font-weight:600;font-size:.92rem;white-space:normal;transition:background-color .2s,color .2s,transform .2s}
+.shell-links a:hover{background:#e4ece1;color:#173d2f}
+.shell-links a[aria-current=page]{background:#153d2f;color:#f4f8f0}
+.shell-links a:active{transform:scale(.985)}
+.shell-links svg{width:20px;height:20px;flex:none}
+.shell-nav-foot{display:grid;margin-top:auto;gap:8px;padding:10px 12px;color:#557163;font-size:.76rem}
+.shell-nav-foot a{color:#456654;text-decoration:none;font-weight:600}
+body.v2-shell>main.shell-main{grid-area:body;width:100%;max-width:none;min-width:0;min-height:0;margin:0;padding:0 var(--shell-space) 18px 0}
+body.v2-shell .intro{padding:0;margin:8px 0 12px}
+body.v2-shell .intro h1{font-size:clamp(1.55rem,2.4vw,2.15rem)}
+body.v2-shell .evergreen-workspace{grid-template-columns:minmax(0,1fr);gap:0;width:100%;min-height:0}
+body.v2-shell .evergreen-workspace .directory{max-height:none}
+body.v2-shell #positions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));align-content:start;gap:12px}
+body.v2-shell #positions .evergreen-offer{margin:0}
+body.v2-shell #positions .position-footer{margin-top:auto}
+body.v2-shell #merchant-workspace{min-height:0;display:flex;flex-direction:column;gap:0}
+body.v2-shell #merchant-workspace .merchant-tabs{margin-top:0}
+body.v2-shell #merchant-settings-view{width:100%;min-height:0}
+body.v2-shell #merchant-settings-view .portal-panel{min-height:0}
+body.v2-shell #merchant-revenue-view{width:100%;min-height:0}
+body.v2-shell #merchant-tier-mainnet{display:none!important}
+.shell-view{min-width:0;min-height:0}
+.tech-view{display:grid;grid-template-rows:minmax(200px,1fr) auto;gap:14px}
+body.v2-shell .tech-hero{background:#153d2f;color:#f0f7e9;display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:220px}
+.tech-hero h2{font-size:clamp(2rem,4vw,3.9rem);letter-spacing:-.065em;line-height:1.1;margin:0 0 14px}
+body.v2-shell .tech-hero p{color:#d4e8d8;line-height:1.55;max-width:40ch}
+.tech-link{display:inline-flex;margin-top:14px;padding:10px 17px;border-radius:999px;background:#d4edb7;color:#153d2f;text-decoration:none;font-weight:650}
+.tech-dyad{display:flex;flex:none;width:clamp(86px,13vw,170px);aspect-ratio:1}
+.tech-dyad i{width:50%;height:100%;transition:transform .5s ease}
+.tech-dyad i:first-child{border-radius:100% 0 0 100%/50% 0 0 50%;background:#d4edb7}
+.tech-dyad i:last-child{border-radius:0 100% 100% 0/0 50% 50% 0;background:#83bba4}
+.tech-hero:hover .tech-dyad i:first-child{transform:translateX(-8px)}
+.tech-hero:hover .tech-dyad i:last-child{transform:translateX(8px)}
+.tech-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tech-cards .directory h3{margin:0 0 8px;font-size:1.04rem;color:#153d2f}
+.tech-cards .directory p{font-size:.85rem;line-height:1.5;margin:0}
+#settings-view{display:flex;flex-direction:column;gap:16px}
+#settings-view h2{margin:0;font-size:1.35rem}
+.shell-setting{border:0;border-radius:16px;background:#f9fcf7;padding:17px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.shell-setting h3{font-size:.98rem;margin:0 0 4px}
+.shell-setting p{font-size:.8rem;line-height:1.45;margin:0;max-width:45ch}
+.shell-language{display:flex;background:#e3ece1;border-radius:999px;padding:3px}
+body.v2-shell .shell-language button{background:transparent;color:#315b47;border:0;min-height:34px;padding:5px 13px;border-radius:999px}
+body.v2-shell .shell-language button[aria-pressed=true]{background:#153d2f;color:white}
+body.v2-shell #evergreen-feedback{flex:none;margin:4px 0 0;padding:0}
+body.v2-shell #evergreen-receipt:not([hidden]){flex:none;padding:10px 16px;margin-top:10px}
+@media(min-width:1000px) and (min-height:650px){
+ body.v2-shell{display:grid;grid-template-areas:"header header" "sidebar body";grid-template-columns:var(--shell-sidebar) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100dvh;overflow:hidden}
+ body.v2-shell>main.shell-main{display:flex;flex-direction:column;overflow:hidden}
+ body.v2-shell #merchant-workspace,body.v2-shell #technology-view,body.v2-shell #settings-view{flex:1;overflow:auto;overscroll-behavior:contain}
+ body.v2-shell #merchant-settings-view{flex:1;grid-template-rows:minmax(0,1fr);overflow:hidden}
+ body.v2-shell #merchant-revenue-view{flex:1}
+ body.v2-shell .evergreen-workspace{flex:1;grid-template-rows:minmax(0,1fr);overflow:hidden}
+ body.v2-shell #settings-view{justify-content:flex-start}
+}
+@media(max-width:999px),(max-height:649px){
+ body.v2-shell{display:flex;flex-direction:column;min-height:100dvh;height:auto;overflow:visible}
+ body.v2-shell>main.shell-main{padding:0 var(--shell-space) 22px}
+ body.v2-shell .shell-nav{padding:3px var(--shell-space) 10px}
+ body.v2-shell .shell-nav .shell-links{flex-direction:row;overflow-x:auto;gap:5px;scrollbar-width:thin}
+ body.v2-shell .shell-links a{white-space:nowrap;min-height:40px;padding:9px 11px}
+ body.v2-shell .shell-nav-foot{display:none}
+ body.v2-shell #merchant-settings-view{grid-template-columns:1fr}
+ body.v2-shell #merchant-revenue-view{overflow:visible}
+}
+@media(max-width:640px){
+ body.v2-shell>header nav{min-height:65px;padding:10px 14px}
+ body.v2-shell #shell-menu{display:grid;place-items:center}
+ body.v2-shell .shell-nav{display:none}
+ body.v2-shell .shell-nav.is-open{display:flex}
+ body.v2-shell .shell-nav .shell-links{flex-direction:column;overflow:visible}
+ body.v2-shell #wallet-toggle{max-width:44vw}
+ body.v2-shell #language{min-width:33px;padding:7px}
+ body.v2-shell .tech-hero{min-height:180px;gap:10px}
+ .tech-cards{grid-template-columns:1fr}
+ .tech-dyad{width:65px}
+ .tech-view{grid-template-rows:auto auto}
+}
+@media(prefers-reduced-motion:reduce){.shell-links a,.tech-dyad i{transition:none}}
+/* Rebalance typography inside the shared shell, preserving the existing cards. */
+body.v2-shell #merchant-revenue-view :is(.revenue-card>strong,.revenue-tier-list strong),body.v2-shell .shell-setting>strong{
+ background:none;color:inherit;padding:0;border-radius:0
+}
+body.v2-shell #merchant-revenue-view .revenue-facts :is(dt,dd){font-size:.78rem;color:inherit}
+body.v2-shell #merchant-revenue-view .revenue-facts>div{display:flex}
+body.v2-shell .shell-nav .shell-links{min-height:0;justify-content:flex-start}
+body.v2-shell .shell-links a{justify-content:flex-start}
+body.v2-shell #merchant-workspace .activation-setting{display:flex}

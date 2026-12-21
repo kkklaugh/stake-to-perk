@@ -6,6 +6,23 @@ import {mergeWitness} from '/parity/merge-witness.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
+  navCatalog:['商家總覽','Marketplace'],
+  navTechnology:['技術介紹','Technology'],
+  navSettings:['設定','Settings'],
+  menu:['選單','Menu'],
+  settingLanguage:['顯示語言','Display language'],
+  settingLanguageNote:['整個 Dyad 工作區使用相同的語言。','Language is shared throughout the Dyad workspace.'],
+  settingNetwork:['目前網路','Network'],
+  settingWallet:['錢包管理','Wallet management'],
+  settingWalletNote:['同一個錢包可以同時是商家和會員。','One wallet can be both a merchant and a member.'],
+  manageWallet:['管理錢包','Manage wallet'],
+  techIntro:['將付款權與質押權分離，讓會員用未來的質押獎勵換取服務。','Separate payment and staking credentials to access services with future staking rewards.'],
+  techPrincipalTitle:['本金自主掌控','Keep control of principal'],
+  techPrincipalBody:['ADA 的付款憑證仍然屬於會員。','The member retains the payment credential and control of their ADA.'],
+  techStakeTitle:['質押權交給商家','Share staking rights'],
+  techStakeBody:['雙憑證地址將質押權交給商家的質押憑證。','A dual-credential address directs staking rights to the merchant credential.'],
+  techRewardTitle:['涓流收益','Streaming rewards'],
+  techRewardBody:['鏈上訂閱確認即可取得資格；質押收益依 Cardano 快照及入帳週期發放。','Membership opens after verification; rewards follow Cardano snapshot and payout cycles.'],
   title:['V2 Preprod 商家目錄','V2 Preprod marketplace'],
   directory:['商家與會員檔位','Merchants and tiers'],
   creatorEntry:['商家入口','Merchant portal'],
@@ -197,7 +214,9 @@ const copy = {
 const API='/api/v2/evergreen';
 const $=id=>document.getElementById(id);
 const session = new WalletSession();
-const merchantPage = document.body.dataset.page==='merchant';
+const views=['catalog','subscriptions','technology','merchant','settings'];
+function viewFromUrl(url){return /^\/v2(?:\/merchant(?:\/create)?|[-]merchant\.html)\/?$/.test(url.pathname)?'merchant':views.includes(url.searchParams.get('view'))?url.searchParams.get('view'):'catalog';}
+let view=viewFromUrl(new URL(location.href)),merchantPage=view==='merchant';
 let language = navigator.language.startsWith('zh') ? 0 : 1;
 try { const stored=localStorage.getItem('dyad-language'); if(stored) language=stored==='en'?1:0; } catch {}
 const t = key => copy[key]?.[language] ?? copy.error[language];
@@ -208,6 +227,7 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let directoryRenderKey='',pendingChoice=null,selectedTier=getTier(link.searchParams.get('tier'))?.id??null;
 let freshJoin=null,freshReceipt=null,successNotice=null,waitDismissed=false,foregroundJobs=new Set();
+let profileLoading=false;
 let revenueData=null,revenueLoading=false,revenueError=null,lastRevenueCheck=0,revenueTab=false;
 let lastReceiptCheck=0,lastPositionCheck=0,lastCreatorCheck=0,lastDirectoryCheck=0;
 const selectedName=()=>observed?.merchantName||listings.find(x=>x.id===shop)?.name||t('shopUnknown');
@@ -317,13 +337,13 @@ function render() {
   $('review-feedback').textContent=feedback?t(feedback):'';
   $('slide-sign-track').querySelector('.slide-sign-label').textContent=t(busy?'walletSignPending':'slideSign');
   slideSign.update(quote?.txHash??null,Boolean(quote&&!locked));
-  $('evergreen-receipt').hidden=!receipt;
+  $('evergreen-receipt').hidden=!receipt||receiptState!=='awaiting'&&(receipt.action==='stake'?view!=='merchant':view!=='catalog'&&view!=='subscriptions');
   if (receipt) {
     $('receipt-link').href='https://preprod.cardanoscan.io/transaction/'+receipt.txHash;
     $('evergreen-notice').textContent=[receipt.shop&&(listings.find(x=>x.id===receipt.shop)?.name||((receipt.shop===shop)&&observed?.merchantName)||receipt.merchantName),receipt.tier,t(receiptState??'awaiting')].filter(Boolean).join(' · ');
     refreshState('check-receipt',receiptChecking,busy&&!receiptChecking);
   }
-  if (merchantPage) {
+  {
     renderRevenue();
     $('merchant-stake').textContent=t(creatorState);
     refreshState('refresh-merchant',creatorState==='checking',!session.current||locked);
@@ -333,17 +353,18 @@ function render() {
     $('merchant-name-value').textContent=profile?.name??'';
     $('merchant-name-label').htmlFor=profile?'':'merchant-name';
     $('merchant-name-hint').textContent=t(profile?'merchantNameLocked':'merchantNameInput');
-    $('merchant-registration-state').textContent=t(profile?'merchantRegistered':'merchantUnregistered');
+    $('merchant-registration-state').textContent=t(profile?'merchantRegistered':profileLoading?'checking':'merchantUnregistered');
     $('merchant-stake-help').hidden=Boolean(profile&&merchantChain?.delegated);
     $('register-stake').textContent=t(!profile&&merchantChain?.delegated?'registerMerchant':merchantChain?.registered?'delegate':'stakeSetup');
     $('register-stake').hidden=Boolean(profile&&merchantChain?.delegated);
-    $('register-stake').disabled=!session.current || locked||(!merchantChain&&creatorState==='checking');
-    $('load-profile').disabled=!session.current || locked;
-    $('publish-tiers').disabled=!profile||!merchantChain?.delegated || locked;
-    $('unlist-tiers').disabled=!profile?.public || locked;
-    for(const el of $('tier-fields').querySelectorAll('input,textarea'))el.disabled=!profile||locked;
+    $('register-stake').disabled=!session.current || locked||profileLoading||(!merchantChain&&creatorState==='checking');
+    $('load-profile').disabled=!session.current || locked||profileLoading;
+    $('publish-tiers').disabled=!profile||!merchantChain?.delegated || locked||profileLoading;
+    $('unlist-tiers').disabled=!profile?.public || locked||profileLoading;
+    for(const el of $('tier-fields').querySelectorAll('input,textarea'))el.disabled=!profile||locked||profileLoading;
     for (const el of document.querySelectorAll('[data-tier-copy]')) el.textContent=t('perks');
-  } else {
+  }
+  {
     $('directory-status').textContent=directoryState==='ready'?'':t(directoryState);
     $('shared-help').textContent=directoryState==='ready'&&!listings.length?t('emptyDirectory'):'';
     refreshState('retry',directoryState==='checking');
@@ -351,10 +372,62 @@ function render() {
     renderPosition();
     refreshState('check-position',memberState==='checking',!session.current||busy);
   }
+  renderShell();
   decorateActions();
   renderWait();
 }
 
+const viewTitles={catalog:'navCatalog',subscriptions:'positionHeading',technology:'navTechnology',merchant:'creatorEntry',settings:'navSettings'};
+function renderShell(){
+  $('shell-title').dataset.text=viewTitles[view];$('shell-title').textContent=t(viewTitles[view]);
+  $('browse-view').hidden=!['catalog','subscriptions'].includes(view);
+  document.querySelector('.marketplace-directory').hidden=view!=='catalog';
+  $('evergreen-subscribe').hidden=view!=='subscriptions';
+  $('merchant-workspace').hidden=view!=='merchant';
+  $('technology-view').hidden=view!=='technology';
+  $('settings-view').hidden=view!=='settings';
+  for(const a of document.querySelectorAll('[data-view]')){
+    if(a.dataset.view===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  }
+  $('shell-back').href=view==='catalog'?'/':'/v2';
+  $('shell-back').dataset.back=view==='catalog'?'backHome':'backDirectory';
+  $('shell-back').setAttribute('aria-label',t($('shell-back').dataset.back));
+  $('setting-zh').setAttribute('aria-pressed',String(!language));
+  $('setting-en').setAttribute('aria-pressed',String(Boolean(language)));
+  $('setting-wallet').textContent=t(session.current?'manageWallet':'connect');
+}
+function setView(next,{push=true}={}){
+  if(!views.includes(next))return;
+  if(next!==view){
+    view=next;merchantPage=view==='merchant';feedback='';
+    if(push){
+      const path=next==='merchant'?'/v2/merchant':next==='catalog'?'/v2':'/v2?view='+next;
+      history.pushState(null,'',path);
+    }
+    $('shell-nav').classList.remove('is-open');$('shell-menu').setAttribute('aria-expanded','false');
+    render();
+    if(view==='catalog'&&Date.now()-lastDirectoryCheck>=90000)void readDirectory();
+    if(view==='subscriptions'&&session.current&&Date.now()-lastPositionCheck>=45000)void readPosition(true);
+    if(view==='merchant'&&session.current){
+      if(Date.now()-lastCreatorCheck>=90000)void readCreator();
+      if(revenueTab&&Date.now()-lastRevenueCheck>=60000)void readRevenue();
+    }
+  }
+}
+async function syncPublicProfile(active){
+  const token=generation;
+  if(!active||profileLoading)return;
+  profileLoading=true;render();
+  try{
+    const wallet=await session.snapshot({identityOnly:true});
+    const result=await request(API+'/public-profile',{wallet});
+    if(await recheck(active,token)){
+      if(result.profile)applyProfile(result.profile,true);
+      else if(profile?.public)applyProfile({...profile,public:false},true);
+    }
+  }catch{} // unlisted/private profiles still require the existing explicit proof
+  finally{if(token===generation){profileLoading=false;render();}}
+}
 const openShops=new Set();
 function renderCatalogue() {
   const key=JSON.stringify([listings,language,shop,selectedTier,busy,receiptState,membershipGroups.map(g=>[g.shop,g.positions.map(p=>p.tier)])]);
@@ -459,7 +532,6 @@ function updateRevenueCounter(){
   $('revenue-stream-note').textContent=t(d.unknownLovelace!=='0'?'rewardUnavailable':amount==='0'?'rewardWaiting':stale?'rewardStale':'revenueEstimateNote');
 }
 function renderRevenue(){
-  if(!merchantPage)return;
   $('merchant-settings-tab').setAttribute('aria-pressed',String(!revenueTab));
   $('merchant-revenue-tab').setAttribute('aria-pressed',String(revenueTab));
   $('merchant-settings-view').hidden=revenueTab;
@@ -518,10 +590,10 @@ function clearWallet(state) {
   walletState=state;
   memberState=creatorState='noWallet';
   merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];
-  revenueData=null;revenueLoading=false;revenueError=null;lastRevenueCheck=0;
+  profileLoading=false;revenueData=null;revenueLoading=false;revenueError=null;lastRevenueCheck=0;
   busy=false;
   feedback='';
-  if (merchantPage) applyProfile(null);
+  applyProfile(null);
   render();
 }
 async function recheck(active,generationAtStart=generation) {
@@ -542,7 +614,7 @@ async function connect(providerId) {
   }
   if (!walletIdentity(session.current.address)) { clearWallet('wrong'); return; }
   walletState='connected';
-  if(merchantPage)try{
+  try{
     const stored=JSON.parse(localStorage.getItem(profileStorageKey()));
     if(merchantId.test(stored?.id??'')&&typeof stored.name==='string'&&Array.isArray(stored.offers)&&typeof stored.public==='boolean')applyProfile(stored);
   }catch{}
@@ -553,8 +625,8 @@ async function connect(providerId) {
         (!previous.expiresAtSlot || Number.isSafeInteger(previous.expiresAtSlot))) {
       receipt=previous;
       receiptState='awaiting';
-      if (!merchantPage && !shop && merchantId.test(previous.shop)) shop=previous.shop;
-      if (!merchantPage && previous.action==='join' && Number.isSafeInteger(previous.outputIndex))
+      if (!shop && merchantId.test(previous.shop)) shop=previous.shop;
+      if (previous.action==='join' && Number.isSafeInteger(previous.outputIndex))
         $('outpoint').value=previous.txHash+'#'+previous.outputIndex;
     }
   } catch {}
@@ -562,7 +634,8 @@ async function connect(providerId) {
   walletUi.connected();
   void readCreator(merchantPage);
   if(merchantPage&&revenueTab)void readRevenue();
-  if (!merchantPage) void readPosition(true);
+  void readPosition(view==='subscriptions');
+  void syncPublicProfile(session.current);
   if (receipt) void checkReceipt();
   if(choice&&!merchantPage&&!receipt)void prepare({action:'join',shop:choice.merchant,tier:choice.tier});
 }
@@ -603,7 +676,7 @@ async function readDirectory(foreground=false) {
 }
 async function readPosition(foreground=false) {
   const active=session.current;
-  if(!active||merchantPage)return;
+  if(!active)return;
   const token=++positionRequest;
   lastPositionCheck=Date.now();
   const wait=foreground?startWait():null;
@@ -696,7 +769,7 @@ async function prove(operation,params={}) {
     }
     applyProfile(result.profile,true);
     feedback=!result.profile?'noProfile':operation==='register'?'merchantRegistered':result.profile.public?'listed':'unlisted';
-    if(operation==='publish'||operation==='register'||operation==='unlist')successNotice=operation;
+    if(operation==='publish'||operation==='register'||operation==='unlist'){successNotice=operation;if(operation!=='register')void readDirectory();}
   });
 }
 async function prepare(input) {
@@ -730,7 +803,7 @@ async function sign() {
     localStorage.setItem(receiptKey(),JSON.stringify(tx));
     receipt=tx;
     receiptState='awaiting';
-    if (!merchantPage && tx.action==='join') $('outpoint').value=tx.txHash+'#'+tx.outputIndex;
+    if (tx.action==='join') $('outpoint').value=tx.txHash+'#'+tx.outputIndex;
     quote=null;
     render();
     try { await active.api.submitTx(result.signedCbor); }
@@ -749,9 +822,10 @@ async function checkReceipt() {
     receiptState=['included','expired'].includes(result.status)?result.status:'awaiting';
     if(receiptState==='included') {
       freshReceipt=null;
-      if(freshJoin===tx.txHash&&tx.action==='join'){successNotice='join';freshJoin=null;}
+      const freshCompleted=freshJoin===tx.txHash&&tx.action==='join';
+      if(freshCompleted){successNotice='join';freshJoin=null;}
       if(tx.action==='stake') void readCreator();
-      else if(!merchantPage) void readPosition();
+      else {void readPosition();if(freshCompleted&&view==='catalog')setView('subscriptions',{push:true});}
     } else if(receiptState==='expired'){freshJoin=null;freshReceipt=null;}
   } catch {}
   finally {if(token===generation)receiptChecking=false;render();}
@@ -772,17 +846,17 @@ function autoUpdate(){
   if(document.hidden||busy||quote||$('wallet-chooser').open)return;
   const now=Date.now();
   if(receiptState==='awaiting'&&!receiptChecking&&now-lastReceiptCheck>=12000)void checkReceipt();
-  if(!merchantPage&&now-lastDirectoryCheck>=90000)void readDirectory();
+  if(view==='catalog'&&now-lastDirectoryCheck>=90000)void readDirectory();
   if(!session.current||receiptState==='awaiting')return;
   if(now-lastCreatorCheck>=90000)void readCreator();
-  if(!merchantPage&&now-lastPositionCheck>=45000)void readPosition();
+  if(now-lastPositionCheck>=45000)void readPosition();
   if(merchantPage&&revenueTab&&now-lastRevenueCheck>=90000)void readRevenue();
 }
 setInterval(autoUpdate,4000);
 setInterval(updateRewardCounters,1000);
 window.addEventListener('focus',()=>{if(session.current) void recheck(session.current);autoUpdate();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate();});
-if(merchantPage){
+{
   $('merchant-settings-tab').onclick=()=>{revenueTab=false;renderRevenue();};
   $('merchant-revenue-tab').onclick=()=>{revenueTab=true;renderRevenue();if(Date.now()-lastRevenueCheck>=60000)void readRevenue();};
   $('refresh-revenue').onclick=()=>readRevenue();
@@ -824,7 +898,8 @@ if(merchantPage){
     }
     void prepare({action:'stake'});
   };
-} else {
+}
+{
   $('retry').onclick=()=>{if(directoryState!=='checking') void readDirectory(true);};
   $('check-position').onclick=()=>readPosition(true);
   $('recover-position').onsubmit=event=>{
@@ -834,6 +909,16 @@ if(merchantPage){
   };
   void readDirectory();
 }
+for(const a of document.querySelectorAll('[data-view]'))a.addEventListener('click',event=>{
+  if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();setView(a.dataset.view);
+});
+$('shell-back').addEventListener('click',event=>{if(view!=='catalog'&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();setView('catalog');}});
+$('shell-menu').onclick=()=>{const open=$('shell-nav').classList.toggle('is-open');$('shell-menu').setAttribute('aria-expanded',String(open));};
+window.addEventListener('popstate',()=>setView(viewFromUrl(new URL(location.href)),{push:false}));
+$('setting-zh').onclick=()=>{if(language)$('language').click();};
+$('setting-en').onclick=()=>{if(!language)$('language').click();};
+$('setting-wallet').onclick=()=>$('wallet-toggle').click();
 render();
 
-if(merchantPage){document.querySelector('.activation-info').onclick=()=>{$('activation-help').hidden=!$('activation-help').hidden;};}
+{document.querySelector('.activation-info').onclick=()=>{$('activation-help').hidden=!$('activation-help').hidden;};}
