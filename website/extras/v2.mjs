@@ -359,6 +359,7 @@ function render() {
     $('register-stake').hidden=Boolean(profile&&merchantChain?.delegated);
     $('register-stake').disabled=!session.current || locked||profileLoading||(!merchantChain&&creatorState==='checking');
     $('load-profile').disabled=!session.current || locked||profileLoading;
+    $('activation-fee').disabled=!profile||locked||profileLoading;
     $('publish-tiers').disabled=!profile||!merchantChain?.delegated || locked||profileLoading;
     $('unlist-tiers').disabled=!profile?.public || locked||profileLoading;
     for(const el of $('tier-fields').querySelectorAll('input,textarea'))el.disabled=!profile||locked||profileLoading;
@@ -392,6 +393,7 @@ function renderShell(){
   $('shell-back').href=view==='catalog'?'/':'/v2';
   $('shell-back').dataset.back=view==='catalog'?'backHome':'backDirectory';
   $('shell-back').setAttribute('aria-label',t($('shell-back').dataset.back));
+  $('shell-back').title=t($('shell-back').dataset.back);
   $('setting-zh').setAttribute('aria-pressed',String(!language));
   $('setting-en').setAttribute('aria-pressed',String(Boolean(language)));
   $('setting-wallet').textContent=t(session.current?'manageWallet':'connect');

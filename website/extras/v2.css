@@ -667,3 +667,8 @@ body.v2-shell #merchant-revenue-view .revenue-facts>div{display:flex}
 body.v2-shell .shell-nav .shell-links{min-height:0;justify-content:flex-start}
 body.v2-shell .shell-links a{justify-content:flex-start}
 body.v2-shell #merchant-workspace .activation-setting{display:flex}
+/* Pin menu directly under the brand instead of inheriting the legacy nav auto-margin. */
+body.v2-shell .shell-nav .shell-links{margin:0}
+body.v2-shell .merchant-tabs button:not([aria-pressed=true]){background:transparent;color:#315b47}
+body.v2-shell .merchant-tabs button[aria-pressed=true]{background:#153d2f;color:#f4f8f0}
+body.v2-shell .merchant-tabs button:not([aria-pressed=true]):hover{background:#d7e5d7;color:#153d2f}
