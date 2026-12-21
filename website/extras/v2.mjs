@@ -439,7 +439,8 @@ function renderShell(){
   for(const a of document.querySelectorAll('[data-view]')){
     if(a.dataset.view===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   }
-  $('shell-back').href=view==='catalog'?'/':'/v2';
+  $('shell-back').hidden=view==='catalog';
+  $('shell-back').href='/v2';
   $('shell-back').dataset.back=view==='catalog'?'backHome':'backDirectory';
   $('shell-back').setAttribute('aria-label',t($('shell-back').dataset.back));
   $('shell-back').title=t($('shell-back').dataset.back);
