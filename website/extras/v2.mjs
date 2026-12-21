@@ -10,6 +10,27 @@ const copy = {
   directory:['商家與會員檔位','Merchants and tiers'],
   creatorEntry:['商家入口','Merchant portal'],
   backDirectory:['返回商家目錄','Back to marketplace'],
+  merchantManageTab:['方案管理','Manage plans'],
+  merchantRevenueTab:['收益管理','Revenue'],
+  revenueConnect:['連接已註冊的商家錢包，即可查看鏈上收益。','Connect a registered merchant wallet to view revenue.'],
+  revenueEmpty:['此錢包尚未註冊商家。','This wallet is not registered as a merchant.'],
+  revenueAvailable:['可提領質押獎勵','Available staking rewards'],
+  revenueAccountNote:['整個質押帳戶，包含非 Dyad 收益；由錢包提領。','Full stake account, including non-Dyad rewards. Withdraw in your wallet.'],
+  revenueActivation:['啟用費已入帳','Activation fees received'],
+  revenueActivationNote:['V2 已核對的直接付款累計','Verified cumulative V2 direct payments'],
+  revenueStake:['目前質押與會員','Current stake and members'],
+  revenueActive:['已生效質押','Verified active stake'],revenuePending:['等待快照','Awaiting snapshot'],revenueUnknown:['待鏈上核對','Awaiting verification'],
+  revenueApr:['質押池歷史年化','Pool historical APR'],
+  revenueTiers:['各檔位會員','Members by tier'],
+  revenueLifetime:['歷史確認訂閱（筆）','Confirmed joins (all time)'],
+  revenueTierNote:['每個付款憑證只計一次，重複部位採最高檔位。','Unique payment credentials; duplicates use highest tier.'],
+  revenueSettlement:['入帳與提領紀錄','Reward accounting'],
+  revenueEarned:['帳戶累計獎勵','Account lifetime rewards'],
+  revenueWithdrawn:['帳戶累計提領','Account lifetime withdrawals'],
+  revenueSettlementNote:['以上為鏈上帳戶總額。Dyad 訂閱專屬獎勵需按歷史快照核對後月結，不與預估涓流相加。','On-chain account totals. Dyad-only reward attribution requires historical snapshot reconciliation; not added to streaming estimates.'],
+  revenueMemberUnit:['位會員','members'],
+  revenueUpdated:['更新','Updated'],
+  revenueEstimateNote:['只估算目前仍持有且已核對生效的部位，本期非實際入帳。','Estimate for verified active positions still held; not a credited reward.'],
   merchantSettings:['商家錢包','Merchant wallet'],
   portalIntro:['商家只需選擇開放的檔位與各檔福利。','Choose which tiers to offer and describe their perks.'],
   managePlans:['三檔會員設定','Membership tiers'],
@@ -187,6 +208,7 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let directoryRenderKey='',pendingChoice=null,selectedTier=getTier(link.searchParams.get('tier'))?.id??null;
 let freshJoin=null,freshReceipt=null,successNotice=null,waitDismissed=false,foregroundJobs=new Set();
+let revenueData=null,revenueLoading=false,revenueError=null,lastRevenueCheck=0,revenueTab=false;
 let lastReceiptCheck=0,lastPositionCheck=0,lastCreatorCheck=0,lastDirectoryCheck=0;
 const selectedName=()=>observed?.merchantName||listings.find(x=>x.id===shop)?.name||t('shopUnknown');
 function startWait(){const token={};if(!foregroundJobs.size&&receiptState!=='awaiting')waitDismissed=false;foregroundJobs.add(token);return token;}
@@ -233,7 +255,7 @@ function tAda(lovelace) {
   return `${n/1000000n}${n%1000000n?'.'+(n%1000000n).toString().padStart(6,'0').replace(/0+$/,''):''} tADA`;
 }
 async function request(path,body) {
-  const response=await fetch(path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(path===API+'/prove'?50000:24000),
+  const response=await fetch(path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout([API+'/prove',API+'/merchant-revenue'].includes(path)?50000:24000),
     ...(body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});
   const result=await response.json();
   if (!response.ok) throw Object.assign(Error('request'),{code:result.code});
@@ -250,7 +272,7 @@ function refreshState(id,loading,disabled=false) {
   el.disabled=disabled||loading;
 }
 function decorateActions() {
-  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#register-stake,.position-verify')) {
+  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#register-stake')) {
     el.classList.add('dyad-cta');
     if (el.querySelector('.dyad-cta-mark')) continue;
     const mark=make('span');
@@ -302,6 +324,7 @@ function render() {
     refreshState('check-receipt',receiptChecking,busy&&!receiptChecking);
   }
   if (merchantPage) {
+    renderRevenue();
     $('merchant-stake').textContent=t(creatorState);
     refreshState('refresh-merchant',creatorState==='checking',!session.current||locked);
     $('merchant-name').hidden=Boolean(profile);
@@ -403,10 +426,6 @@ function renderPosition() {
     const amount=make('p',tAda(p.lovelace));amount.className='position-amount';
     const status=make('p',t('statusLabel')+': '+t(p.reason==='eligible'&&!p.rewardActive?'activeWaitingReward':p.reason??(p.confirmed?'pending':'pendingConfirmation')));status.className='position-status';
     const actions=make('div');actions.className='position-actions';
-    if(group.state==='eligible'&&p.reason==='eligible'){
-      const verify=button(t('verifyAccess'),()=>prove('access',{shop:group.shop}));
-      verify.className='position-verify';actions.append(verify);
-    }
     actions.append(button(t('exit'),()=>prepare({action:'exit',shop:group.shop,tier:p.tier,txHash:p.txHash,outputIndex:p.outputIndex})));
     const summary=make('div');summary.className='position-summary';summary.append(label,amount,status);
     const yieldPanel=make('div');yieldPanel.className='position-yield';
@@ -431,6 +450,54 @@ function renderPosition() {
   })));
   updateRewardCounters();
 }
+function updateRevenueCounter(){
+  if(!merchantPage||!revenueTab||!revenueData)return;
+  const d=revenueData,now=Date.now(),amount=d.activeLovelace;
+  const est=d.unknownLovelace!=='0'?null:amount==='0'?0:estimateEpochReward(amount,d.rewardWindow,now,d.activePoolRate?.annualRate);
+  $('revenue-stream').textContent=est===null?'—':est.toFixed(9)+' tADA';
+  const stale=d.rewardWindow&&now>=Math.min(d.rewardWindow.endMs,d.rewardWindow.observedMs+120000);
+  $('revenue-stream-note').textContent=t(d.unknownLovelace!=='0'?'rewardUnavailable':amount==='0'?'rewardWaiting':stale?'rewardStale':'revenueEstimateNote');
+}
+function renderRevenue(){
+  if(!merchantPage)return;
+  $('merchant-settings-tab').setAttribute('aria-pressed',String(!revenueTab));
+  $('merchant-revenue-tab').setAttribute('aria-pressed',String(revenueTab));
+  $('merchant-settings-view').hidden=revenueTab;
+  $('merchant-revenue-view').hidden=!revenueTab;
+  refreshState('refresh-revenue',revenueLoading,!session.current);
+  const d=revenueData;
+  $('revenue-data').hidden=!d;
+  $('revenue-status').textContent=!session.current?t('revenueConnect'):revenueLoading?t('checking'):revenueError?t(revenueError):'';
+  $('revenue-updated').textContent=d?t('revenueUpdated')+' · '+new Date(d.observedAt).toLocaleString(language?'en-US':'zh-TW',{hour:'2-digit',minute:'2-digit'})+' · Epoch '+d.epoch:'';
+  if(!d)return;
+  for(const [id,key] of Object.entries({available:'accountAvailableLovelace',activation:'activationLovelace',principal:'principalLovelace',active:'activeLovelace',pending:'pendingLovelace',unknown:'unknownLovelace',earned:'accountRewardsLovelace',withdrawn:'accountWithdrawnLovelace'}))
+    $('revenue-'+id).textContent=tAda(d[key]);
+  $('revenue-members').textContent=d.memberCount+' '+t('revenueMemberUnit');
+  $('revenue-joins').textContent=d.joinCount;
+  $('revenue-apr').textContent=Number.isFinite(d.currentPoolRate?.annualRate)?(d.currentPoolRate.annualRate*100).toFixed(2)+'%':'—';
+  const total=Number(d.principalLovelace);
+  let x=0;for(const key of ['active','pending','unknown']){const share=total?100*Number(d[key+'Lovelace'])/total:0;const segment=$('revenue-bar-'+key);segment.setAttribute('x',String(x));segment.setAttribute('width',String(share));x+=share;}
+  $('revenue-tiers').replaceChildren(...d.tiers.map(item=>{
+    const row=make('div');row.append(make('span',item.id),make('strong',String(item.members)));return row;
+  }));
+  updateRevenueCounter();
+}
+async function readRevenue(){
+  const active=session.current,token=generation;
+  if(!active||revenueLoading||!revenueTab)return;
+  revenueLoading=true;lastRevenueCheck=Date.now();revenueError=null;renderRevenue();
+  try{
+    const wallet=await session.snapshot({identityOnly:true});
+    const result=await request(API+'/merchant-revenue',{wallet});
+    if(!await recheck(active,token))return;
+    const d=result.revenue;
+    if(!d||!Number.isSafeInteger(d.memberCount)||!Array.isArray(d.tiers)||
+      !['principalLovelace','activeLovelace','pendingLovelace','unknownLovelace','activationLovelace','accountRewardsLovelace','accountWithdrawnLovelace','accountAvailableLovelace'].every(k=>/^[0-9]+$/.test(d[k])))throw Error('revenue');
+    revenueData=d;
+  }catch(e){
+    if(token===generation){revenueError=e?.code==='merchant-unregistered'?'revenueEmpty':'updateFailed';if(revenueError==='revenueEmpty')revenueData=null;}
+  }finally{if(token===generation){revenueLoading=false;renderRevenue();}}
+}
 function profileStorageKey(){const id=walletIdentity(session.current?.address);return id?'dyad-evergreen:merchant:'+id.payment+':'+id.stake:null;}
 function applyProfile(value,persist=false) {
   profile=value;
@@ -451,6 +518,7 @@ function clearWallet(state) {
   walletState=state;
   memberState=creatorState='noWallet';
   merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];
+  revenueData=null;revenueLoading=false;revenueError=null;lastRevenueCheck=0;
   busy=false;
   feedback='';
   if (merchantPage) applyProfile(null);
@@ -493,6 +561,7 @@ async function connect(providerId) {
   render();
   walletUi.connected();
   void readCreator(merchantPage);
+  if(merchantPage&&revenueTab)void readRevenue();
   if (!merchantPage) void readPosition(true);
   if (receipt) void checkReceipt();
   if(choice&&!merchantPage&&!receipt)void prepare({action:'join',shop:choice.merchant,tier:choice.tier});
@@ -707,12 +776,17 @@ function autoUpdate(){
   if(!session.current||receiptState==='awaiting')return;
   if(now-lastCreatorCheck>=90000)void readCreator();
   if(!merchantPage&&now-lastPositionCheck>=45000)void readPosition();
+  if(merchantPage&&revenueTab&&now-lastRevenueCheck>=90000)void readRevenue();
 }
 setInterval(autoUpdate,4000);
 setInterval(updateRewardCounters,1000);
 window.addEventListener('focus',()=>{if(session.current) void recheck(session.current);autoUpdate();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate();});
 if(merchantPage){
+  $('merchant-settings-tab').onclick=()=>{revenueTab=false;renderRevenue();};
+  $('merchant-revenue-tab').onclick=()=>{revenueTab=true;renderRevenue();if(Date.now()-lastRevenueCheck>=60000)void readRevenue();};
+  $('refresh-revenue').onclick=()=>readRevenue();
+  setInterval(updateRevenueCounter,1000);
   for(const tier of tiers){
     const field=make('div');
     field.className='evergreen-tier';

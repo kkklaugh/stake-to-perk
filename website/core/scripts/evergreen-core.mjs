@@ -240,6 +240,17 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
         const tier=result.state==='eligible'&&tiers.findIndex(t=>t.id===result.tier)>=tiers.findIndex(t=>t.id===claim.tier)?claim.tier:null;
         return reply({state:tier?'eligible':result.state==='pending'?'pending':'inactive',tier});
       }
+      if(action==='merchant-revenue'){
+        // Only aggregate publicly observable Preprod ledger data. Require the
+        // exact registered payment + stake pairing; no identities/private offers
+        // or arbitrary wallet lookup are returned, and no wallet signing is needed.
+        const owner=walletIdentity(input.wallet?.changeAddress);
+        if(!owner||input.wallet?.networkId!==0)return reject('wallet-address');
+        const {state}=await read();
+        const shop=state.shops.find(s=>s.id===shopId(owner)&&walletIdentity(s.address).stake===owner.stake);
+        if(!shop)return reject('merchant-unregistered',404);
+        return reply({revenue:await chain.merchantRevenue(owner)});
+      }
       if(action==='positions'){
         const member=walletIdentity(input.wallet?.changeAddress);
         if(!member||input.wallet?.networkId!==0)return reject('wallet-address');

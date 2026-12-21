@@ -134,6 +134,7 @@ const secret=Buffer.alloc(32,7);
 const paidChain=evergreenChain(provider,()=>now*1000,secret);
 const memberAddress=walletIdentity(base);
 const merchantAddress=cst.serializeAddress({pubKeyHash:merchantPayment,stakeCredentialHash:merchantStake},0);
+let feeReceipt;
 for(const mode of ['free','waived','charged']){
   if(mode==='charged')poolDelegRewards='10000000';
   else poolDelegRewards='1000000';
@@ -167,8 +168,40 @@ for(const mode of ['free','waived','charged']){
     assert.equal(evidence.positions[0].instantVerified,false);
     feeOutput.value=q.activationLovelace;
   }
+  if(mode==='charged')feeReceipt=structuredClone(proof);
   proof.metadata[674].msg=[...msg.slice(0,9),'00'.repeat(32)];
   assert.equal((await feeChain.observe(owner,memberAddress)).positions[0].instantVerified,false);
   live=[];
 }
 console.log('Actual CBOR builder: free, waived, payable direct fee, exact principal, member witness, tampered fee and marker, immediate evidence verified.');
+
+// Merchant accounting: a spent paid join still contributes its receipt, not principal.
+// Two current tiers belonging to one member count once at the highest tier.
+const firstHash='91'.repeat(32),secondHash='92'.repeat(32);
+const first=record(firstHash,5553710,8,now-432600),second=record(secondHash,5553711,10,now);
+first.metadata={674:{msg:[version,'preprod',merchantPayment,merchantStake,'sPlus']}};
+second.metadata={674:{msg:[version,'preprod',merchantPayment,merchantStake,'sPro']}};
+first.outputs=[{...row(firstHash,'10000000',hybrid),payment_addr:{bech32:hybrid}}];
+second.outputs=[{...row(secondHash,'50000000',hybrid),payment_addr:{bech32:hybrid}}];
+feeReceipt.block_height=5553712;
+head={...head,block_no:5553800};
+transactions=new Map([first,second,feeReceipt].map(tx=>[tx.tx_hash,tx]));
+const dashboardProvider=async(url,init)=>{
+ const path=new URL(url).pathname.split('/').at(-1);
+ if(path==='account_info')return Response.json([{stake_address:stake,status:'registered',delegated_pool:pool,rewards:'5000000',withdrawals:'2000000',rewards_available:'3000000'}]);
+ if(path==='account_txs')return Response.json([...transactions.values()].map(tx=>({tx_hash:tx.tx_hash,block_height:tx.block_height})));
+ if(path==='account_utxos')return Response.json([first,second].map(tx=>({...tx.outputs[0],stake_address:stake})));
+ return provider(url,init);
+};
+const dashboard=await evergreenChain(dashboardProvider,()=>now*1000,secret).merchantRevenue(owner);
+assert.equal(dashboard.memberCount,1);
+assert.equal(dashboard.positionCount,2);
+assert.equal(dashboard.joinCount,3);
+assert.deepEqual(dashboard.tiers.map(t=>t.members),[0,1,0]);
+assert.equal(dashboard.principalLovelace,'60000000');
+assert.equal(dashboard.activeLovelace,'10000000');
+assert.equal(dashboard.pendingLovelace,'50000000');
+assert.equal(dashboard.activationLovelace,feeReceipt.metadata[674].msg[8]);
+assert.equal(dashboard.accountAvailableLovelace,'3000000');
+assert.doesNotMatch(JSON.stringify(dashboard),new RegExp(memberPayment));
+console.log('Merchant dashboard: verified activation from spent join, active and pending distinction, duplicate members, full account balance and no identifiers passed.');

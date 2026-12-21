@@ -540,3 +540,31 @@ body:is(.v2-marketplace-page,.v2-merchant-page) #positions .position-yield-info:
 .activation-info{padding:0;width:20px;height:20px;border:0;border-radius:50%;background:#dce9df;color:#153d2f;font-size:12px;min-height:0}
 .activation-help{font-size:.75rem;line-height:1.35;margin:.2rem 0 .5rem;color:#315646}
 .review-summary-fee[hidden]{display:none}
+
+/* Merchant revenue overview: switch views instead of stretching the setup page. */
+.merchant-tabs{display:flex;align-items:center;gap:4px;padding:4px;background:#e5ece4;border-radius:999px;width:max-content;margin:4px 0 12px}
+body.v2-merchant-page .merchant-tabs button{border:0;min-height:38px;padding:7px 20px;border-radius:999px;background:transparent;color:#39584a;font-weight:650;box-shadow:none}
+body.v2-merchant-page .merchant-tabs button[aria-pressed=true]{background:#153d2f;color:#f7faf4}
+#merchant-settings-view[hidden],#merchant-revenue-view[hidden],#revenue-data[hidden]{display:none!important}
+body.v2-merchant-page #merchant-revenue-view{background:#f1f5ee;gap:15px;min-height:0;overflow:auto}
+#merchant-revenue-view .directory-heading{align-items:center}
+#merchant-revenue-view .revenue-caption{font-size:.76rem;color:#536e5d}
+#revenue-data{display:grid;gap:13px}
+.revenue-top,.revenue-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+#merchant-revenue-view .revenue-card{background:#e4eee1;border-radius:19px;padding:17px;min-width:0;display:flex;flex-direction:column;gap:8px;border:0;margin:0;color:#173d2f}
+#merchant-revenue-view .revenue-card.revenue-primary{background:#153d2f;color:#f7faf1}
+.revenue-card>span,.revenue-card h3{font-size:.87rem;font-weight:650}
+.revenue-card>strong{font-size:clamp(1.25rem,2vw,2rem);font-weight:740;letter-spacing:-.045em;line-height:1.22;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.revenue-card small{font-size:.72rem;line-height:1.5;color:inherit;opacity:.82;margin-top:auto}
+.revenue-card-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.revenue-card-heading span{font-size:.75rem;font-weight:620}
+.revenue-bar{width:100%;height:7px;background:#d0ddd0;border-radius:99px;overflow:hidden}
+#revenue-bar-active{fill:#215c46}#revenue-bar-pending{fill:#9cbf80}#revenue-bar-unknown{fill:#94a29a}
+.revenue-facts{display:grid;gap:9px;margin:0;font-size:.78rem}
+.revenue-facts>div,.revenue-tier-list>div{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.revenue-facts dd{margin:0;font-weight:650;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.revenue-tier-list{display:grid;gap:7px}
+.revenue-tier-list>div{padding:8px 10px;border-radius:10px;background:#f2f7ef;font-size:.83rem}
+.revenue-tier-list strong{font-size:1.08rem;font-variant-numeric:tabular-nums}
+@media(min-width:1000px) and (min-height:650px){#merchant-revenue-view{flex:1;min-height:0}.merchant-tabs{flex:none;margin-bottom:8px}}
+@media(max-width:760px){.revenue-top,.revenue-detail-grid{grid-template-columns:1fr}.revenue-card{gap:7px}}

@@ -31,7 +31,7 @@ const store={
 };
 const txId='89'.repeat(32);
 const holder=async(address,message)=>({address,message:message.toString('hex')});
-const chain={tip,registered:async()=>{if(stakeQueryFailures>0){stakeQueryFailures--;throw Error("temporary provider outage");}return currentlyDelegated;},verifyMerchant:async()=>delegationVerified,observe:async()=>structuredClone(txStatus),
+const chain={tip,merchantRevenue:async owner=>{assert.equal(owner.payment,'11'.repeat(28));assert.equal(owner.stake,'22'.repeat(28));return {memberCount:3,principalLovelace:'150000000',accountAvailableLovelace:'70743390'};},registered:async()=>{if(stakeQueryFailures>0){stakeQueryFailures--;throw Error("temporary provider outage");}return currentlyDelegated;},verifyMerchant:async()=>delegationVerified,observe:async()=>structuredClone(txStatus),
   hasPosition:async(o)=>Boolean((o.payment==='55'.repeat(28)?otherStatus:txStatus).positions.length),
   observeMany:async(owners)=>new Map(owners.map(o=>[o.payment,structuredClone(o.payment==='55'.repeat(28)?otherStatus:txStatus)])),
   join:async(_w,_o,tier)=>({action:'join',network:'preprod',txHash:tiers.indexOf(tier).toString().repeat(64),expiresAtSlot:slot+1,unsignedCbor:'00',
@@ -91,6 +91,12 @@ const {listings}=await (await http()).json();
 assert.equal(listings.length,1);
 assert.doesNotMatch(JSON.stringify(listings),/11111111|22222222|invite|publication|expires/);
 const [{id:shop,offers}]=listings;
+assert.equal((await http('/merchant-revenue',{wallet:wallet(member)})).status,404);
+assert.equal((await http('/merchant-revenue',{wallet:wallet('00'+'11'.repeat(28)+'aa'.repeat(28))})).status,404);
+assert.equal((await http('/merchant-revenue',{wallet:wallet(owner)},'https://other.invalid')).status,403);
+const revenue=await (await http('/merchant-revenue',{wallet:wallet(owner)})).json();
+assert.equal(revenue.revenue.memberCount,3);
+assert.doesNotMatch(JSON.stringify(revenue),/11111111|22222222/);
 assert.deepEqual(offers.map(x=>[x.lovelace,x.mainnetAda]),[['10000000',1000],['50000000',5000],['200000000',20000]]);
 for (const tier of tiers) {
   const quote=await (await http('/quote',{action:'join',shop,tier:tier.id,wallet:wallet(member)})).json();

@@ -53,7 +53,11 @@
 </dialog>
 <main class="merchant-portal">
 <div class="intro"><div><div class="v2-title-row"><a class="v2-back" href="/v2" data-back="backDirectory" aria-label="返回商家目錄"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 data-text="creatorEntry">商家入口</h1></div></div></div>
-<div class="setup portal-sections">
+<div class="merchant-tabs" role="group" aria-label="Merchant portal">
+<button id="merchant-settings-tab" type="button" aria-pressed="true" data-text="merchantManageTab">方案管理</button>
+<button id="merchant-revenue-tab" type="button" aria-pressed="false" data-text="merchantRevenueTab">收益管理</button>
+</div>
+<div class="setup portal-sections" id="merchant-settings-view">
 <section class="portal-panel" aria-labelledby="merchant-panel-heading">
 <div class="directory-heading"><h2 id="merchant-panel-heading" data-text="merchantSettings"></h2><button id="refresh-merchant" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="merchant-stake" role="status"></p>
@@ -82,6 +86,27 @@
 <p id="evergreen-feedback" role="status"></p>
 </section>
 </div>
+<section id="merchant-revenue-view" class="portal-panel merchant-revenue" hidden aria-labelledby="revenue-heading">
+<div class="directory-heading"><div><h2 id="revenue-heading" data-text="merchantRevenueTab">收益管理</h2><p id="revenue-updated" class="revenue-caption"></p></div>
+<button id="refresh-revenue" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<p id="revenue-status" role="status" class="revenue-caption"></p>
+<div id="revenue-data" hidden>
+<div class="revenue-top">
+<article class="revenue-card revenue-primary"><span data-text="revenueAvailable">可提領質押獎勵</span><strong id="revenue-available">—</strong><small data-text="revenueAccountNote">整個質押帳戶，包含非 Dyad 收益；由錢包提領。</small></article>
+<article class="revenue-card"><span data-text="rewardHeading">預估涓流費用</span><strong id="revenue-stream">—</strong><small id="revenue-stream-note"></small></article>
+<article class="revenue-card"><span data-text="revenueActivation">啟用費已入帳</span><strong id="revenue-activation">—</strong><small data-text="revenueActivationNote">已核對的 V2 實際付款</small></article>
+</div>
+<div class="revenue-detail-grid">
+<section class="revenue-card"><div class="revenue-card-heading"><h3 data-text="revenueStake">目前質押與會員</h3><span id="revenue-members"></span></div>
+<strong id="revenue-principal">—</strong>
+<svg class="revenue-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect id="revenue-bar-active" x="0" y="0" height="6" width="0"/><rect id="revenue-bar-pending" x="0" y="0" height="6" width="0"/><rect id="revenue-bar-unknown" x="0" y="0" height="6" width="0"/></svg>
+<dl class="revenue-facts"><div><dt data-text="revenueActive">已生效質押</dt><dd id="revenue-active"></dd></div><div><dt data-text="revenuePending">等待快照</dt><dd id="revenue-pending"></dd></div><div><dt data-text="revenueUnknown">待鏈上核對</dt><dd id="revenue-unknown"></dd></div><div><dt data-text="revenueApr">質押池歷史年化</dt><dd id="revenue-apr"></dd></div></dl>
+</section>
+<section class="revenue-card"><h3 data-text="revenueTiers">各檔位會員</h3><div id="revenue-tiers" class="revenue-tier-list"></div><dl class="revenue-facts"><div><dt data-text="revenueLifetime">歷史確認訂閱（筆）</dt><dd id="revenue-joins"></dd></div></dl><small data-text="revenueTierNote">每個付款憑證只計一次，重複部位採最高檔位。</small></section>
+<section class="revenue-card"><h3 data-text="revenueSettlement">入帳與提領紀錄</h3><dl class="revenue-facts"><div><dt data-text="revenueEarned">帳戶累計獎勵</dt><dd id="revenue-earned"></dd></div><div><dt data-text="revenueWithdrawn">帳戶累計提領</dt><dd id="revenue-withdrawn"></dd></div></dl><small data-text="revenueSettlementNote">以上為鏈上帳戶總額。Dyad 訂閱專屬獎勵需按歷史快照核對後月結，不與預估涓流相加。</small></section>
+</div>
+</div>
+</section>
 <dialog id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
 <div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="review-heading-group"><p class="review-network">Cardano Preprod</p><h2 id="review-heading" data-text="reviewHeading"></h2></div></div>
 <div class="review-summary">

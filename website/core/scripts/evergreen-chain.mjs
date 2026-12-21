@@ -3,12 +3,13 @@ import {deserializeAddress} from '@meshsdk/core';
 import {hybridAddress,stakeAddress} from '../src/subscription.ts';
 import {assembleWalletWitness,createKoiosPreprodReads} from '../worker-beta/unsigned-preprod.ts';
 import {buildEvergreenExit,buildEvergreenJoin} from '../worker-beta/evergreen-preprod.ts';
-import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate,activationQuote} from './evergreen-policy.mjs';
+import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate,activationQuote,tiers,evaluateEligibility} from './evergreen-policy.mjs';
 import {evergreenStartBlock,evergreenVolumeFromTransactions} from './evergreen-volume-core.mjs';
 
 const base = 'https://preprod.koios.rest/api/v1/';
 // Shared per fetch provider across warm serverless calls, with bounded entries.
 const poolRateCaches=new WeakMap();
+const merchantRevenueCaches=new WeakMap();
 const marker = (owner,tier) => [version,network,owner.payment,owner.stake,tier];
 const pool = /^pool1[0-9a-z]{51}$/;
 const reference = (hash,txIndex) => hash+'#'+txIndex;
@@ -25,6 +26,8 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
   const chain = createKoiosPreprodReads(fetcher);
   const rateCache=poolRateCaches.get(fetcher)??new Map();
   poolRateCaches.set(fetcher,rateCache);
+  const revenueCache=merchantRevenueCaches.get(fetcher)??new Map();
+  merchantRevenueCaches.set(fetcher,revenueCache);
   async function query(path,body) {
     const res = await fetcher(base+path,{method:body?'POST':'GET',cache:'no-store',
       headers:{accept:'application/json',...(body?{'content-type':'application/json'}:{})},
@@ -213,8 +216,112 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
     ]);
     return {...evidence,currentPoolRate,activePoolRate};
   }
+  // Read only public ledger aggregates. No member credentials or merchant wallet
+  // history leave the API. Count exact confirmed V2 joins, including spent joins
+  // for activation receipts, then reconcile current live outputs separately.
+  async function merchantRevenue(owner){
+    const head=await tip(),reward=stakeAddress(owner.stake),confirmedHeight=head.height-2;
+    const [accounts,liveRows,history]=await Promise.all([
+      query('account_info',{_stake_addresses:[reward]}),
+      (async()=>{
+        const result=[];
+        for(let offset=0;offset<2000;offset+=500){
+          const rows=await query('account_utxos?limit=500&offset='+offset+'&order=tx_hash.asc,tx_index.asc',{_stake_addresses:[reward],_extended:true});
+          result.push(...rows);
+          if(rows.length<500)return result;
+        }
+        throw Error('merchant outputs exceed bound');
+      })(),
+      (async()=>{
+        const result=new Map();
+        for(let offset=0;offset<2000;offset+=500){
+          const params=new URLSearchParams({_stake_address:reward,_after_block_height:String(evergreenStartBlock),block_height:'lte.'+confirmedHeight,order:'block_height.asc,tx_hash.asc',limit:'500',offset:String(offset)});
+          const rows=await query('account_txs?'+params);
+          for(const row of rows){
+            if(!hash32.test(row?.tx_hash??'')||!index(row.block_height)||row.block_height<evergreenStartBlock||row.block_height>confirmedHeight||result.has(row.tx_hash))throw Error('merchant history');
+            result.set(row.tx_hash,row.block_height);
+          }
+          if(rows.length<500)return result;
+        }
+        throw Error('merchant history exceeds bound');
+      })()
+    ]);
+    const account=accounts[0];
+    if(accounts.length!==1||account.stake_address!==reward||
+      !['rewards','withdrawals','rewards_available'].every(k=>decimal.test(account[k]??'')))throw Error('merchant account');
+    const live=new Map();
+    for(const row of liveRows){
+      if(!hash32.test(row?.tx_hash??'')||!index(row.tx_index)||row.stake_address!==reward||
+        row.is_spent!==false||!decimal.test(row.value??'')||live.has(reference(row.tx_hash,row.tx_index)))throw Error('merchant outputs');
+      live.set(reference(row.tx_hash,row.tx_index),row);
+    }
+    const hashes=[...history.keys()],positions=[];
+    let activation=0n,joins=0;
+    for(let i=0;i<hashes.length;i+=40){
+      const batch=hashes.slice(i,i+40),requests=[];
+      for(let j=0;j<batch.length;j+=10)requests.push(txInfo(batch.slice(j,j+10)));
+      const txs=new Map((await Promise.all(requests)).flatMap(m=>[...m]));
+      if(txs.size!==batch.length)throw Error('merchant history incomplete');
+      for(const [hash,tx] of txs){
+        if(tx.block_height!==history.get(hash))throw Error('merchant history changed');
+        const mark=tx.metadata?.['674']?.msg;
+        if(!Array.isArray(mark)||mark[2]!==owner.payment||mark[3]!==owner.stake||tx.assets_minted?.length)continue;
+        const payment=paymentAt(tx.inputs?.[0]?.payment_addr?.bech32);
+        if(!hash28.test(payment??'')||tx.inputs.some(r=>r.stake_addr===reward))continue;
+        const member={payment},address=hybridAddress(payment,owner.stake);
+        const output=tx.outputs?.find(r=>r.payment_addr?.bech32===address);
+        if(!output||!index(output.tx_index))continue;
+        const p=parsePosition(tx,output.tx_index,member,owner);
+        if(!p)continue;
+        joins++;
+        if(p.instantVerified)activation+=BigInt(p.activationLovelace);
+        const row=live.get(reference(hash,p.outputIndex));
+        if(row){
+          if(row.address!==address||row.value!==p.lovelace)throw Error('merchant output mismatch');
+          positions.push({...p,payment,live:true,confirmed:true});
+        }
+      }
+    }
+    // If the snapshot index is temporarily unavailable, retain confirmed funds
+    // and show mature positions as awaiting verification, not zero rewards.
+    let distribution={};try{distribution=await snapshot(owner,positions,head);}catch{}
+    const currentPool=account.status==='registered'&&pool.test(account.delegated_pool)?account.delegated_pool:null;
+    const [currentPoolRate,activePoolRate,after]=await Promise.all([
+      poolRate(currentPool,head.epoch),poolRate(distribution.activePool,head.epoch),tip()
+    ]);
+    if(after.epoch!==head.epoch||after.height<head.height)throw Error('merchant chain changed');
+    let active=0n,pending=0n,unknown=0n,total=0n;
+    const members=new Map();
+    for(const p of positions){
+      const amount=BigInt(p.lovelace);total+=amount;
+      if(evaluateEligibility({...distribution,offers:[{id:p.tier}],positions:[p]}).state==='eligible')active+=amount;
+      else if(head.epoch<p.epoch+2)pending+=amount;
+      else unknown+=amount;
+      const prev=members.get(p.payment);
+      if(!prev||BigInt(getTier(prev).lovelace)<amount)members.set(p.payment,p.tier);
+    }
+    if(active && (!decimal.test(distribution.activeStake??'')||active>BigInt(distribution.activeStake))){
+      unknown+=active;active=0n;
+    }
+    return {epoch:head.epoch,observedAt:clock(),memberCount:members.size,positionCount:positions.length,joinCount:joins,
+      tiers:tiers.map(t=>({id:t.id,members:[...members.values()].filter(id=>id===t.id).length})),
+      principalLovelace:String(total),activeLovelace:String(active),pendingLovelace:String(pending),unknownLovelace:String(unknown),
+      activationLovelace:String(activation),accountRewardsLovelace:account.rewards,accountWithdrawnLovelace:account.withdrawals,
+      accountAvailableLovelace:account.rewards_available,currentPoolRate,activePoolRate,
+      rewardWindow:distribution.rewardWindow??null,
+      stakeStatus:account.status==='registered'?(currentPool?'delegated':'registered'):'unregistered'};
+  }
   return {
     tip,registered,verifyMerchant,
+    async merchantRevenue(owner){
+      const key=owner.payment+':'+owner.stake,now=clock();
+      const cached=revenueCache.get(key);
+      if(cached&&cached.until>now)return cached.result;
+      const result=merchantRevenue(owner);
+      if(revenueCache.size>=64)revenueCache.delete(revenueCache.keys().next().value);
+      revenueCache.set(key,{until:now+60000,result});
+      try{return await result;}catch(e){if(revenueCache.get(key)?.result===result)revenueCache.delete(key);throw e;}
+    },
     async observe(owner,member){
       const [before,positions]=await Promise.all([tip(),positionsAt(owner,member)]);
       return observeFrom(owner,member,before,positions);

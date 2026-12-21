@@ -22,3 +22,9 @@
 - The current reward timer starts only with verified active stake; an exit revokes access independently of the rewards pipeline.
 - Legacy V1 is unchanged; existing V2 members retain exit capability. Public testnet only.
 - The real first reward and per-member monthly report must be validated against chain data before claiming full financial settlement.
+
+## Merchant revenue management (V2)
+
+The merchant portal has a separate revenue view. The read-only endpoint matches the registered payment/stake pair and returns only aggregation of public ledger data, never member identities. It counts confirmed native V2 join receipts from bounded stake-account history; only exact currently unspent V2 positions contribute to the live principal and unique member counts. A member with several outputs is counted once at their highest tier. Current verified active stake, not-yet-active stake and unverifiable mature stake are separate. Historical direct activation payments must pass the authenticated receipt and exact merchant output checks, even after that output was spent.
+
+The dashboard separately shows the stake account's actual available rewards, cumulative credits and withdrawals (including any non-Dyad rewards), verified cumulative V2 activation fees, and the estimated current epoch streaming fee from currently live verified active positions. The estimate does not include spent positions from the same snapshot and is not the final chain payout. No transfer is initiated by the panel. Merchant withdrawal remains in the wallet. Exclusive Dyad reward attribution by historical snapshot and monthly reconciliation remain to be verified against actual credited epochs. The member's portfolio no longer asks for a message signature just to show subscription status; the access proof API remains available for the protected service's actual access check.
