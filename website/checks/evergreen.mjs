@@ -4,13 +4,15 @@ import {evaluateEligibility,tiers,version} from '../core/scripts/evergreen-polic
 
 const owner='00'+'11'.repeat(28)+'22'.repeat(28);
 const member='00'+'33'.repeat(28)+'44'.repeat(28);
+const otherOwner='00'+'55'.repeat(28)+'66'.repeat(28);
 const origin='https://fixture.invalid';
 const offer=tiers.map(({id})=>({id,perks:id+' test perks'}));
-const tip=()=>({epoch:10,slot:500,height:100});
+let slot=500;
+const tip=()=>({epoch:10,slot,height:100});
 const position=(tier,epoch=8)=>({tier:tier.id,lovelace:tier.lovelace,live:true,confirmed:true,epoch,txHash:'09'.repeat(32),outputIndex:0});
 let history=emptyEvergreen(),revision=null,clock=50000;
 const successfulVersions=[];
-let txStatus={activeEpoch:null,activeStake:null,positions:[]},delegationVerified=true;
+let txStatus={activeEpoch:null,activeStake:null,positions:[]},otherStatus=structuredClone(txStatus),delegationVerified=true;
 const store={
   async read(){return {state:structuredClone(history),version:revision};},
   async write(version,state){
@@ -24,9 +26,11 @@ const store={
 const txId='89'.repeat(32);
 const holder=async(address,message)=>({address,message:message.toString('hex')});
 const chain={tip,registered:async()=>true,verifyMerchant:async()=>delegationVerified,observe:async()=>structuredClone(txStatus),
-  join:async(_w,_o,tier)=>({action:'join',network:'preprod',txHash:txId,expiresAtSlot:501,unsignedCbor:'00',
+  hasPosition:async(o)=>Boolean((o.payment==='55'.repeat(28)?otherStatus:txStatus).positions.length),
+  observeMany:async(owners)=>new Map(owners.map(o=>[o.payment,structuredClone(o.payment==='55'.repeat(28)?otherStatus:txStatus)])),
+  join:async(_w,_o,tier)=>({action:'join',network:'preprod',txHash:tiers.indexOf(tier).toString().repeat(64),expiresAtSlot:slot+1,unsignedCbor:'00',
     principalLovelace:tier.lovelace,previewRecord:{fixture:true}}),
-  exit:async(_w,hash,out)=>({action:'exit',network:'preprod',txHash:hash,expiresAtSlot:501,unsignedCbor:'00',
+  exit:async(_w,hash,out)=>({action:'exit',network:'preprod',txHash:hash,expiresAtSlot:slot+1,unsignedCbor:'00',
     previewRecord:{out}}),
   assemble:async(preview,witness)=>{
     assert.equal(witness,'synthetic-witness');
@@ -76,7 +80,14 @@ for (const tier of tiers) {
   const quote=await (await http('/quote',{action:'join',shop,tier:tier.id,wallet:wallet(member)})).json();
   assert.equal(quote.principalLovelace,tier.lovelace);
   assert.equal((await http('/assemble',{ticket:quote.ticket,witness:'synthetic-witness'})).status,200);
+  assert.equal((await (await http('/quote',{action:'join',shop,tier:'sPro',wallet:wallet(member)})).json()).code,'join-pending');
+  slot+=122;
 }
+const q1=await (await http('/quote',{action:'join',shop,tier:'sPlus',wallet:wallet(member)})).json();
+const q2=await (await http('/quote',{action:'join',shop,tier:'sPro',wallet:wallet(member)})).json();
+const racing=await Promise.all([q1,q2].map(q=>http('/assemble',{ticket:q.ticket,witness:'synthetic-witness'})));
+assert.deepEqual(racing.map(r=>r.status).sort(),[200,409]);
+slot+=122;
 assert.equal((await (await http('/quote',{action:'join',shop,tier:'sPlus',wallet:wallet(owner)})).json()).code,'same-role');
 assert.equal((await (await http('/quote',{action:'join',shop,tier:'sPlus',wallet:wallet('00'+'aa'.repeat(28)+'22'.repeat(28))})).json()).code,'same-role');
 
@@ -85,6 +96,9 @@ const [plus,pro,ultra]=tiers;
 txStatus={activeEpoch:9,activeStake:'1000000000',positions:[position(plus),position(ultra)]};
 assert.equal((await status()).state,'pending');
 assert.equal((await status()).positions[0].reason,'pendingSnapshot');
+assert.equal((await (await http('/quote',{action:'join',shop,tier:'sPro',wallet:wallet(member)})).json()).code,'already-subscribed');
+assert.equal((await (await http('/positions',{wallet:wallet(member)})).json()).groups[0].merchantName,'Dyad');
+assert.equal((await (await http('/positions',{wallet:wallet(owner)})).json()).groups.length,0);
 txStatus={...txStatus,activeEpoch:10,activeStake:'9000000'};
 assert.equal((await status()).state,'pending');
 assert.equal((await status()).positions[0].reason,'pendingEvidence');
@@ -104,9 +118,14 @@ assert.equal((await (await proof(await challenge('access',member,{shop}),member)
 txStatus={...txStatus,positions:[position(ultra,10)]};
 assert.equal((await status()).state,'pending');
 
+await proof(await challenge('register',otherOwner,{name:'Second shop'}),otherOwner);
+await proof(await challenge('publish',otherOwner,{name:'Second shop',offers:offer}),otherOwner);
+otherStatus={activeEpoch:9,activeStake:'1000000000',positions:[position(pro)]};
+assert.deepEqual((await (await http('/positions',{wallet:wallet(member)})).json()).groups.map(g=>g.merchantName).sort(),['Dyad','Second shop']);
 const unlist=await challenge('unlist',owner);
 assert.equal((await proof(unlist,owner)).status,200);
-assert.deepEqual((await (await http()).json()).listings,[]);
+assert.equal((await (await http()).json()).listings.length,1);
+assert.deepEqual((await (await http('/positions',{wallet:wallet(member)})).json()).groups.map(g=>g.merchantName).sort(),['Dyad','Second shop']);
 assert.equal((await (await proof(await challenge('register',owner,{name:'Other'}),owner)).json()).code,'already-registered');
 assert.equal((await (await proof(await challenge('publish',owner,{name:'Other',offers:offer}),owner)).json()).code,'merchant-name-locked');
 assert.equal((await http('/quote',{action:'join',shop,tier:'sPlus',wallet:wallet(member)})).status,409);
@@ -117,7 +136,7 @@ const expired=await challenge('profile',owner);
 clock+=90001;
 assert.equal((await proof(expired,owner)).status,403);
 assert.equal(history.version,version);
-assert.equal(history.shops.length,1);
+assert.equal(history.shops.length,2);
 assert.equal(successfulVersions.filter(v=>v===null).length,1);
 assert(successfulVersions.slice(1).every(Number.isSafeInteger));
 console.log('Evergreen API fixtures: all tiers, proof, catalog, unlist, exit, actual snapshot gate inputs, downgrade/rejoin and replay passed.');

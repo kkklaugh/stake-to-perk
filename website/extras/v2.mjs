@@ -62,7 +62,12 @@ const copy = {
   receiptWaiting:['等待交易收錄','Waiting for transaction confirmation'],
   recheck:['重新查詢','Check again'],
   verifyAccess:['簽署訊息驗證會員資格','Sign message to verify access'],
-  positionHeading:['會員部位與退出','Membership and exit'],
+  positionHeading:['我的訂閱','My subscriptions'],
+  'already-subscribed':['你已訂閱此商家。若要變更檔位，請先退出現有訂閱。','You already subscribe to this merchant. Exit the current membership before changing tiers.'],
+  'join-pending':['此商家已有待確認的訂閱交易，請稍候。','A subscription transaction is still pending for this merchant. Please wait.'],
+  subscribed:['已訂閱','Subscribed'],
+  noMemberships:['目前沒有訂閱部位。','You have no subscription positions.'],
+  membershipCount:['個商家','merchants'],
   positionHelp:['本金仍由你的付款憑證控制。通過實際質押快照查核後才會生效，質押獎勵較晚入帳。','Your payment credential controls the principal. Access starts after the staking snapshot is verified. Staking rewards arrive later.'],
   recoverPosition:['使用加入交易找回退出入口','Recover an exit from a join transaction'],
   outpointLabel:['加入交易雜湊與輸出編號（hash#index）','Join transaction and output (hash#index)'],
@@ -136,7 +141,7 @@ const t = key => copy[key]?.[language] ?? copy.error[language];
 const link = new URL(location.href);
 let shop = merchantId.test(link.searchParams.get('merchant')) ? link.searchParams.get('merchant') : null;
 let walletState='noWallet', memberState='noWallet', creatorState='noWallet', directoryState='checking';
-let listings=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
+let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let directoryRenderKey='',pendingChoice=null,selectedTier=getTier(link.searchParams.get('tier'))?.id??null;
 let freshJoin=null,freshReceipt=null,successNotice=null,waitDismissed=false,foregroundJobs=new Set();
@@ -203,7 +208,7 @@ function refreshState(id,loading,disabled=false) {
   el.disabled=disabled||loading;
 }
 function decorateActions() {
-  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#confirm-transaction,#register-stake,#check-access')) {
+  for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#confirm-transaction,#register-stake,.position-verify')) {
     el.classList.add('dyad-cta');
     if (el.querySelector('.dyad-cta-mark')) continue;
     const mark=make('span');
@@ -266,8 +271,7 @@ function render() {
     refreshState('retry',directoryState==='checking');
     renderCatalogue();
     renderPosition();
-    refreshState('check-position',memberState==='checking',!shop||!session.current||busy);
-    $('check-access').disabled=!shop || !session.current || busy || memberState!=='eligible' || observed?.state!=='eligible';
+    refreshState('check-position',memberState==='checking',!session.current||busy);
   }
   decorateActions();
   renderWait();
@@ -275,7 +279,7 @@ function render() {
 
 const openShops=new Set();
 function renderCatalogue() {
-  const key=JSON.stringify([listings,language,shop,selectedTier,busy,receiptState]);
+  const key=JSON.stringify([listings,language,shop,selectedTier,busy,receiptState,membershipGroups.map(g=>[g.shop,g.positions.map(p=>p.tier)])]);
   if(key===directoryRenderKey)return;
   directoryRenderKey=key;
   $('shared-list').replaceChildren(...listings.map(entry=>{
@@ -294,35 +298,41 @@ function renderCatalogue() {
       if (!tier) continue;
       const card=button(null,()=>choose(entry.id,tier.id));
       card.className='directory-plan-tile';
-      card.dataset.selected=String(entry.id===shop&&tier.id===selectedTier);
-      card.setAttribute('aria-label',entry.name+' · '+tier.id+' · '+tAda(tier.lovelace)+' · '+t('join'));
+      const membership=membershipGroups.find(g=>g.shop===entry.id);
+      const current=membership?.positions.some(p=>p.tier===tier.id);
+      card.dataset.selected=String(Boolean(current)||entry.id===shop&&tier.id===selectedTier);
+      card.dataset.subscribed=String(Boolean(current));
+      card.dataset.unavailable=String(Boolean(membership&&!current));
+      card.setAttribute('aria-label',entry.name+' · '+tier.id+' · '+tAda(tier.lovelace)+' · '+t(membership?'already-subscribed':'join'));
       const amount=make('span',tAda(tier.lovelace));amount.className='directory-plan-amount';
       const perks=make('span',perk.perks);perks.className='directory-plan-meta';
       const heading=make('span',tier.id);heading.className='tier-card-title';
       const arrow=make('span','↗');arrow.className='tier-card-arrow';arrow.setAttribute('aria-hidden','true');
       card.append(heading,amount,perks,arrow);
+      if(current){const status=make('span',t('subscribed'));status.className='tier-card-subscribed';card.append(status);}
       grid.append(card);
     }
     row.append(grid);return row;
   }));
 }
 function renderPosition() {
-  const state=!session.current?'noWallet':!shop?'selectShop':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':
-    observed?.state==='pending'?(observed.positions.find(p=>p.tier===observed.pendingTier)?.reason??observed.positions.find(p=>p.reason!=='eligible'&&p.reason!=='notAvailable')?.reason??'pending'):
-    observed?.state??(shop&&session.current?memberState:!session.current?'noWallet':'selectShop');
-  // Each actual position already includes its merchant and status. Show only empty/error states above.
-  $('position-result').hidden=Boolean(observed?.positions?.length)&&memberState!=='unknown'&&memberState!=='checking';
-  $('position-result').textContent=t(state);
-  $('positions').replaceChildren(...(observed?.positions??[]).map(p=>{
-    const row=make('div');
-    row.className='evergreen-offer';
-    const label=make('p',selectedName()+' · '+p.tier);
+  const state=!session.current?'noWallet':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':membershipGroups.length?'':'noMemberships';
+  $('position-result').hidden=!state;
+  $('position-result').textContent=state?t(state):'';
+  $('positions').replaceChildren(...membershipGroups.flatMap(group=>group.positions.map(p=>{
+    const row=make('div');row.className='evergreen-offer';
+    const label=make('p',group.merchantName+' · '+p.tier);
     const amount=make('p',tAda(p.lovelace));amount.className='position-amount';
     const status=make('p',t('statusLabel')+': '+t(p.reason??(p.confirmed?'pending':'pendingConfirmation')));status.className='position-status';
-    row.append(label,amount,status,make('code',p.txHash+'#'+p.outputIndex),
-      button(t('exit'),()=>prepare({action:'exit',txHash:p.txHash,outputIndex:p.outputIndex})));
+    const actions=make('div');actions.className='position-actions';
+    if(group.state==='eligible'&&p.reason==='eligible'){
+      const verify=button(t('verifyAccess'),()=>prove('access',{shop:group.shop}));
+      verify.className='position-verify';actions.append(verify);
+    }
+    actions.append(button(t('exit'),()=>prepare({action:'exit',shop:group.shop,txHash:p.txHash,outputIndex:p.outputIndex})));
+    row.append(label,amount,status,make('code',p.txHash+'#'+p.outputIndex),actions);
     return row;
-  }));
+  })));
 }
 function profileStorageKey(){const id=walletIdentity(session.current?.address);return id?'dyad-evergreen:merchant:'+id.payment+':'+id.stake:null;}
 function applyProfile(value,persist=false) {
@@ -342,7 +352,7 @@ function clearWallet(state) {
   clearHostedConnection();
   walletState=state;
   memberState=creatorState='noWallet';
-  merchantChain=observed=quote=receipt=receiptState=null;
+  merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];
   busy=false;
   feedback='';
   if (merchantPage) applyProfile(null);
@@ -385,7 +395,7 @@ async function connect(providerId) {
   render();
   walletUi.connected();
   void readCreator(merchantPage);
-  if (!merchantPage && shop) void readPosition(true);
+  if (!merchantPage) void readPosition(true);
   if (receipt) void checkReceipt();
   if(choice&&!merchantPage&&!receipt)void prepare({action:'join',shop:choice.merchant,tier:choice.tier});
 }
@@ -425,36 +435,39 @@ async function readDirectory(foreground=false) {
   finally{directoryRequest=false;if(wait)finishWait(wait);render();}
 }
 async function readPosition(foreground=false) {
-  const active=session.current,selected=shop;
-  if (!active||!selected) return;
+  const active=session.current;
+  if(!active||merchantPage)return;
   const token=++positionRequest;
   lastPositionCheck=Date.now();
   const wait=foreground?startWait():null;
-  if(foreground||!observed){memberState='checking';observed=null;}
+  if(foreground||!membershipGroups.length)memberState='checking';
   render();
-  try {
+  try{
     const wallet=await session.snapshot({identityOnly:true});
-    const res=await request(API+'/position',{shop:selected,wallet});
-    if (selected===shop && token===positionRequest && await recheck(active)) {
+    const res=await request(API+'/positions',{wallet});
+    if(!Array.isArray(res.groups))throw Error('membership groups');
+    if(token===positionRequest&&await recheck(active)){
       if(token!==positionRequest)return;
-      if(observed?.state==='pending'&&res.state==='eligible'&&!successNotice)successNotice='access';
-      observed=res;memberState=res.state;
+      if(!successNotice&&res.groups.some(g=>g.state==='eligible'&&membershipGroups.some(old=>old.shop===g.shop&&old.state==='pending')))successNotice='access';
+      membershipGroups=res.groups;
+      observed=membershipGroups.find(g=>g.shop===shop)??null;
+      memberState=membershipGroups.some(g=>g.state==='eligible')?'eligible':membershipGroups.length?'pending':'inactive';
     }
-  } catch(e) {
-    if (session.current===active && selected===shop&&token===positionRequest) {observed=null;memberState=e.code==='same-role'?'same-role':'unknown';}
-  } finally{if(wait)finishWait(wait);render();}
+  }catch(e){
+    if(session.current===active&&token===positionRequest){membershipGroups=[];observed=null;memberState='unknown';}
+  }finally{if(wait)finishWait(wait);render();}
 }
 function choose(merchant,tier) {
   if(busy||receiptState==='awaiting')return;
-  if(shop!==merchant){observed=null;memberState='unknown';positionRequest++;}
-  shop=merchant;selectedTier=tier;
+  feedback='';shop=merchant;selectedTier=tier;
+  observed=membershipGroups.find(g=>g.shop===merchant)??null;
   const next=new URL(location.href);
   next.searchParams.set('merchant',shop);
   next.searchParams.set('tier',tier);
   window.history.replaceState(null,'',next);
   render();
   if (!session.current) { pendingChoice={merchant,tier};$('wallet-toggle').click(); return; }
-  void readPosition();
+  if(observed?.positions.length){feedback='already-subscribed';render();return;}
   void prepare({action:'join',shop,tier});
 }
 async function run(task) {
@@ -483,9 +496,10 @@ async function prove(operation,params={}) {
     const result=await request(API+'/prove',{challenge:challenge.challenge,signature});
     if (!await recheck(active)) return;
     if (operation==='access') {
-      if (observed) observed={...observed,tier:result.tier??null,state:result.state};
-      memberState=result.state;
+      const group=membershipGroups.find(g=>g.shop===params.shop);
+      if(group){group.tier=result.tier??null;group.state=result.state;}
       feedback=result.state;
+      void readPosition();
       return;
     }
     applyProfile(result.profile,true);
@@ -545,7 +559,7 @@ async function checkReceipt() {
       freshReceipt=null;
       if(freshJoin===tx.txHash&&tx.action==='join'){successNotice='join';freshJoin=null;}
       if(tx.action==='stake') void readCreator();
-      else if(shop) void readPosition();
+      else if(!merchantPage) void readPosition();
     } else if(receiptState==='expired'){freshJoin=null;freshReceipt=null;}
   } catch {}
   finally {if(token===generation)receiptChecking=false;render();}
@@ -567,7 +581,7 @@ function autoUpdate(){
   if(!merchantPage&&now-lastDirectoryCheck>=90000)void readDirectory();
   if(!session.current||receiptState==='awaiting')return;
   if(now-lastCreatorCheck>=90000)void readCreator();
-  if(!merchantPage&&shop&&now-lastPositionCheck>=45000)void readPosition();
+  if(!merchantPage&&now-lastPositionCheck>=45000)void readPosition();
 }
 setInterval(autoUpdate,4000);
 window.addEventListener('focus',()=>{if(session.current) void recheck(session.current);autoUpdate();});
@@ -613,7 +627,6 @@ if(merchantPage){
 } else {
   $('retry').onclick=()=>{if(directoryState!=='checking') void readDirectory(true);};
   $('check-position').onclick=()=>readPosition(true);
-  $('check-access').onclick=()=>prove('access',{shop});
   $('recover-position').onsubmit=event=>{
     event.preventDefault();
     const [txHash,outputIndex]=$('outpoint').value.trim().split('#');

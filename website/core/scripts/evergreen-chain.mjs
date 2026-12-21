@@ -83,24 +83,36 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     if (output.tx_hash!==tx.tx_hash || output.tx_index!==outputIndex || output.value!==lovelace || !plain(output)) return null;
     return {txHash:tx.tx_hash,outputIndex,tier:mark[4],lovelace,epoch:tx.epoch_no,owner,block:tx.block_height,createdAt:tx.tx_timestamp};
   }
-  async function positionsAt(owner,member) {
-    const hybrid = hybridAddress(member.payment,owner.stake);
-    const rows = await query('address_utxos?limit=25',{_addresses:[hybrid],_extended:true});
-    // A full page may be truncated. Never infer a balance from it.
-    if (rows.length>=25) throw Error('live outputs exceed bound');
-    const live = new Map();
-    for (const row of rows) {
-      const {tx_hash,tx_index,value,address} = row;
-      if (!hash32.test(tx_hash) || !index(tx_index) || !decimal.test(value) ||
-          address!==hybrid || row.is_spent!==false || live.has(reference(tx_hash,tx_index))) throw Error('live output');
-      if (plain(row) && ['10000000','50000000','200000000'].includes(value)) live.set(reference(tx_hash,tx_index),row);
+  // Query several hybrid addresses at once; no full-catalog N+1 indexer polling.
+  async function positionsMany(owners,member) {
+    const grouped=new Map(owners.map(owner=>[owner.payment,[]]));
+    const addresses=new Map(owners.map(owner=>[hybridAddress(member.payment,owner.stake),owner]));
+    const all=[...addresses.keys()];
+    for(let i=0;i<all.length;i+=10){
+      const batch=all.slice(i,i+10), limit=batch.length*25;
+      const rows=await query('address_utxos?limit='+limit,{_addresses:batch,_extended:true});
+      if(rows.length>=limit)throw Error('live outputs exceed bound');
+      const live=new Map(),counts=new Map();
+      for(const row of rows){
+        const {tx_hash,tx_index,value,address}=row;
+        if(!hash32.test(tx_hash)||!index(tx_index)||!decimal.test(value)||!batch.includes(address)||
+          row.is_spent!==false||live.has(reference(tx_hash,tx_index)))throw Error('live output');
+        counts.set(address,(counts.get(address)??0)+1);
+        if(counts.get(address)>=25)throw Error('live outputs exceed bound');
+        if(plain(row)&&['10000000','50000000','200000000'].includes(value))live.set(reference(tx_hash,tx_index),row);
+      }
+      const hashes=[...new Set([...live.values()].map(row=>row.tx_hash))];
+      const txs=new Map();
+      for(let j=0;j<hashes.length;j+=25)for(const [hash,tx] of await txInfo(hashes.slice(j,j+25)))txs.set(hash,tx);
+      if(txs.size!==hashes.length)throw Error('incomplete transactions');
+      for(const row of live.values()){
+        const owner=addresses.get(row.address),pos=parsePosition(txs.get(row.tx_hash),row.tx_index,member,owner);
+        if(pos)grouped.get(owner.payment).push({...pos,live:true});
+      }
     }
-    const hashes = [...new Set([...live.values()].map(row=>row.tx_hash))];
-    const txs = await txInfo(hashes);
-    if (txs.size!==hashes.length) throw Error('incomplete transactions');
-    return [...live.values()].map(row=>parsePosition(txs.get(row.tx_hash),row.tx_index,member,owner))
-      .filter(Boolean).map(position=>({...position,live:true}));
+    return grouped;
   }
+  async function positionsAt(owner,member){return (await positionsMany([owner],member)).get(owner.payment);}
   async function snapshot(owner,positions,head) {
     // The current active distribution is the set snapshot; its boundary was one epoch before.
     const boundaryEpoch = head.epoch-1;
@@ -129,23 +141,38 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     for (const p of positions) if (p.epoch>=boundaryEpoch || p.createdAt>=boundary.start_time) p.confirmed=false;
     return {activeEpoch:head.epoch,activeStake:entry.active_stake};
   }
+  async function observeFrom(owner,member,before,positions) {
+    for(const p of positions)p.transactionConfirmed=p.confirmed=before.height-p.block>=2;
+    let distribution;
+    try{distribution=await snapshot(owner,positions,before);}catch{distribution={};}
+    if(distribution.activeEpoch!=null){
+      const address=hybridAddress(member.payment,owner.stake);
+      const [after,live]=await Promise.all([tip(),chain.utxos([address])]);
+      if(after.epoch!==before.epoch||after.height<before.height)distribution={};
+      const current=live.get(address);
+      if(!current)throw Error('live set');
+      const outpoints=new Set(current.map(row=>reference(row.input.txHash,row.input.outputIndex)));
+      for(const p of positions)p.live=outpoints.has(reference(p.txHash,p.outputIndex));
+    }
+    return {...distribution,currentEpoch:before.epoch,positions:positions.filter(p=>p.live)};
+  }
   return {
     tip,registered,verifyMerchant,
-    async observe(owner,member) {
-      const [before,positions] = await Promise.all([tip(),positionsAt(owner,member)]);
-      for (const p of positions) p.transactionConfirmed=p.confirmed=before.height-p.block>=2;
-      let distribution;
-      try { distribution = await snapshot(owner,positions,before); } catch { distribution={}; }
-      if (distribution.activeEpoch!=null) {
-        const [after,live] = await Promise.all([tip(),chain.utxos([hybridAddress(member.payment,owner.stake)])]);
-        if (after.epoch!==before.epoch || after.height<before.height) distribution={};
-        const current = live.get(hybridAddress(member.payment,owner.stake));
-        if (!current) throw Error('live set');
-        const outpoints = new Set(current.map(row=>reference(row.input.txHash,row.input.outputIndex)));
-        for (const p of positions) p.live=outpoints.has(reference(p.txHash,p.outputIndex));
-      }
-      return {...distribution,currentEpoch:before.epoch,positions:positions.filter(p=>p.live)};
+    async observe(owner,member){
+      const [before,positions]=await Promise.all([tip(),positionsAt(owner,member)]);
+      return observeFrom(owner,member,before,positions);
     },
+    async observeMany(owners,member){
+      if(!owners.length)return new Map();
+      const [before,positions]=await Promise.all([tip(),positionsMany(owners,member)]);
+      const matches=owners.filter(owner=>positions.get(owner.payment)?.length);
+      const results=new Map();
+      for(let i=0;i<matches.length;i+=4){
+        for(const [key,value] of await Promise.all(matches.slice(i,i+4).map(async owner=>[owner.payment,await observeFrom(owner,member,before,positions.get(owner.payment))])))results.set(key,value);
+      }
+      return results;
+    },
+    async hasPosition(owner,member){return (await positionsAt(owner,member)).length>0;},
     join(wallet,owner,tier) {
       return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
     },
