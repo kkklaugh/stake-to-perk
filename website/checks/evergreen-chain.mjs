@@ -24,7 +24,7 @@ const row=(hash,value,address)=>({tx_hash:hash,tx_index:0,value:String(value),ad
 const funding=row(oldHash,300000000,ordinary);
 const cborInput=cbor.encode([[Buffer.from(oldHash,'hex'),0],[Buffer.from(base,'hex'),300000000]]).toString('hex');
 let head={block_no:1000,epoch_no:10,abs_slot:500000,block_time:now,hash:blockHash};
-let live=[],transactions=new Map(),activeStake='1000000000',activeReadable=true;
+let live=[],transactions=new Map(),activeStake='1000000000',activeReadable=true,historyMode='current';
 const record=(hash,block,epoch,created)=>({tx_hash:hash,block_height:block,epoch_no:epoch,block_hash:blockHash,tx_timestamp:created,
   inputs:[{...funding,payment_addr:{bech32:ordinary}}],outputs:[],collateral_inputs:[],plutus_contracts:[]});
 const protocol={epoch_no:10,min_fee_a:44,min_fee_b:155381,coins_per_utxo_size:4310,max_tx_size:16384,max_val_size:5000,
@@ -48,7 +48,15 @@ const provider=async(url,init)=>{
   if(path==='tx_info')return Response.json(input._tx_hashes.map(h=>transactions.get(h)).filter(Boolean));
   if(path==='account_info')return Response.json([{stake_address:stake,status:'registered',delegated_pool:pool}]);
   if(path==='account_updates')return Response.json([{stake_address:stake,updates:[{action_type:'delegation_pool',tx_hash:certHash,absolute_slot:50}]}]);
-  if(path==='account_stake_history')return activeReadable?Response.json([{stake_address:stake,epoch_no:head.epoch_no,pool_id:pool,active_stake:activeStake}]):new Response(null,{status:503});
+  if(path==='account_history'){
+    assert.deepEqual(input,{_stake_addresses:[stake],_epoch_no:head.epoch_no});
+    if(!activeReadable)return new Response(null,{status:503});
+    if(historyMode==='empty')return Response.json([]);
+    const prior={epoch_no:head.epoch_no-1,pool_id:pool,active_stake:'999999999999'};
+    const current={epoch_no:head.epoch_no,pool_id:pool,active_stake:activeStake};
+    const history=historyMode==='prior'?[prior]:historyMode==='duplicate'?[current,current]:[prior,current];
+    return Response.json([{stake_address:historyMode==='other-account'?'stake_test1other':stake,history}]);
+  }
   if(path==='epoch_info')return Response.json([{epoch_no:head.epoch_no-1,start_time:now-500}]);
   if(path==='blocks')return Response.json([{epoch_no:head.epoch_no,block_height:950,hash:blockHash}]);
   throw Error('Unexpected chain query '+path);
@@ -85,6 +93,14 @@ for (const tier of tiers) {
   assert.equal(observed.activeEpoch,10);
   assert.equal(observed.positions.length,1);
   assert.equal(observed.positions[0].tier,tier.id);
+  assert.equal(observed.activeStake,activeStake);
+  for (const mode of ['empty','prior','duplicate','other-account']) {
+    historyMode=mode;
+    const pending=await chain.observe(owner,member);
+    assert.equal(pending.activeEpoch,undefined,mode);
+    assert.equal(pending.positions.length,1,mode);
+  }
+  historyMode='current';
   proof.epoch_no=9;
   assert.equal((await chain.observe(owner,member)).activeEpoch,undefined);
   proof.epoch_no=8;

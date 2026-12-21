@@ -107,16 +107,20 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     if (boundaryEpoch<0 || !positions.some(p=>p.epoch<boundaryEpoch)) return {};
     const reward = stakeAddress(owner.stake);
     const [active,epochs,blocks,isRegistered] = await Promise.all([
-      query('account_stake_history?epoch_no=eq.'+head.epoch,{_stake_addresses:[reward],_epoch_no:head.epoch}),
+      query('account_history',{_stake_addresses:[reward],_epoch_no:head.epoch}),
       query('epoch_info?_epoch_no='+boundaryEpoch),
       query('blocks?epoch_no=eq.'+head.epoch+'&order=block_height.asc&limit=1'),
       registered(owner.stake)
     ]);
-    const [entry] = active;
+    const [account] = active;
+    if (!isRegistered || active.length!==1 || account?.stake_address!==reward ||
+        !Array.isArray(account.history)) return {};
+    const exact = account.history.filter(entry=>entry?.epoch_no===head.epoch);
+    const [entry] = exact;
     const [boundary] = epochs;
     const [first] = blocks;
-    if (!isRegistered || active.length!==1 || entry.stake_address!==reward || entry.epoch_no!==head.epoch ||
-        !decimal.test(entry.active_stake) || !pool.test(entry.pool_id ?? entry.pool_id_bech32) ||
+    if (exact.length!==1 || typeof entry.active_stake!=='string' || !decimal.test(entry.active_stake) ||
+        !pool.test(entry.pool_id) ||
         epochs.length!==1 || boundary.epoch_no!==boundaryEpoch || !index(boundary.start_time) ||
         blocks.length!==1 || first.epoch_no!==head.epoch || !hash32.test(first.hash) ||
         !index(first.block_height) || head.height-first.block_height<2) return {};

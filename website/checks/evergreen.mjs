@@ -8,14 +8,16 @@ const origin='https://fixture.invalid';
 const offer=tiers.map(({id})=>({id,perks:id+' test perks'}));
 const tip=()=>({epoch:10,slot:500,height:100});
 const position=(tier,epoch=8)=>({tier:tier.id,lovelace:tier.lovelace,live:true,confirmed:true,epoch,txHash:'09'.repeat(32),outputIndex:0});
-let history=emptyEvergreen(),revision=0,clock=50000;
+let history=emptyEvergreen(),revision=null,clock=50000;
+const successfulVersions=[];
 let txStatus={activeEpoch:null,activeStake:null,positions:[]},delegationVerified=true;
 const store={
   async read(){return {state:structuredClone(history),version:revision};},
   async write(version,state){
     if(version!==revision)return false;
     history=checkEvergreenState(structuredClone(state));
-    revision++;
+    successfulVersions.push(version);
+    revision=(revision??0)+1;
     return true;
   }
 };
@@ -50,7 +52,9 @@ assert.equal((await proof(publishing,member)).status,403);
 delegationVerified=false;
 assert.equal((await (await proof(publishing,owner)).json()).code,'merchant-proof');
 delegationVerified=true;
-assert.equal((await proof(publishing,owner)).status,200);
+const simultaneous=await Promise.all([proof(publishing,owner),proof(publishing,owner)]);
+assert.deepEqual(simultaneous.map(r=>r.status).sort(),[200,409]);
+assert.deepEqual(successfulVersions,[null]);
 assert.equal((await (await proof(publishing,owner)).json()).code,'used');
 const {listings}=await (await http()).json();
 assert.equal(listings.length,1);
@@ -99,4 +103,6 @@ clock+=90001;
 assert.equal((await proof(expired,owner)).status,403);
 assert.equal(history.version,version);
 assert.equal(history.shops.length,1);
+assert.equal(successfulVersions.filter(v=>v===null).length,1);
+assert(successfulVersions.slice(1).every(Number.isSafeInteger));
 console.log('Evergreen API fixtures: all tiers, proof, catalog, unlist, exit, actual snapshot gate inputs, downgrade/rejoin and replay passed.');

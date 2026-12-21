@@ -45,7 +45,9 @@ insufficient output does not qualify, and each new outpoint must pass its
 own snapshot check. The resolver returns the single highest available tier.
 It does not add unrelated outputs together or award overlapping tiers. If an
 upgrade is a second position, both outputs remain visible and independently
-withdrawable. The V2 access check verifies payment-key ownership and current
+withdrawable. Koios `/account_history` must return exactly one current-epoch row inside the
+matching stake address’s `history` list. Historical rows cannot grant access.
+The V2 access check verifies payment-key ownership and current
 qualification with a one-time challenge. V1 content and entitlement redemption
 remain on their existing routes.
 
@@ -54,17 +56,20 @@ reward or payout. Cardano rewards can arrive epochs after a stake snapshot.
 
 ## Isolated evaluation
 
-The review branch suppresses Vercel auto-deployment. For an approved,
-isolated Git Preview, use its own OIDC-only Blob store and Preview-only
-`DYAD_EVERGREEN_PREVIEW_STORE_ID` and
-`DYAD_EVERGREEN_PREVIEW_SECRET` (32-byte hex secret). The catalog namespace
-is `dyad-evergreen-preprod/catalog-v1.json`. Initialize it with
-`{"version":"dyad-evergreen-v1","shops":[],"consumed":[]}` in the isolated store.
-The application requires an existing ETag for compare-and-swap writes. V1, gate and generic Blob store
-IDs are rejected. A future deployment at the canonical Preprod site uses
-separate `DYAD_EVERGREEN_STORE_ID` and `DYAD_EVERGREEN_SECRET`; the design
-has no Mainnet transaction configuration. Without configured storage the
-catalog and eligibility service return unavailable.
+The review branch suppresses Vercel auto-deployment. Production at the
+canonical Preprod origin reuses the existing OIDC-only
+`DYAD_CATALOG_STORE_ID`, with a separate `DYAD_EVERGREEN_SECRET`
+(32-byte hex, distinct from the legacy HMAC key). V2 uses only
+`dyad-evergreen-preprod/catalog-v1.json`. An absent path reads as empty.
+The first successful signed write uses `allowOverwrite:false`; later writes
+use `ifMatch` with the observed ETag. The V1 catalog remains in its own path.
+
+For an approved, isolated Git Preview, configure its own OIDC-only Blob store,
+`DYAD_EVERGREEN_PREVIEW_STORE_ID` and `DYAD_EVERGREEN_PREVIEW_SECRET`.
+Provide the nonsecret canonical `DYAD_CATALOG_STORE_ID` in Preview solely as
+an exclusion check. Missing or overlapping store IDs disable V2 catalog
+operations. Preview cannot write through the canonical origin. The design
+has no Mainnet transaction configuration.
 
 The browser starts at `/v2` and `/v2/merchant`. Test with two independent
 Preprod accounts. Keep the member position through its first verified
