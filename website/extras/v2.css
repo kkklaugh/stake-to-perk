@@ -725,3 +725,43 @@ body.v2-shell #positions .position-yield:has(.position-yield-info:is(:focus-visi
  body.v2-shell #activation-help,body.v2-shell #activation-help[hidden],body.v2-shell #positions .position-yield-tooltip{transition:none}
  @supports selector(details::details-content){body.v2-shell details::details-content{transition:none}}
 }
+
+/* The minimized background state remains attached to one stable position.
+   It grows into the same Dyad completion mark rather than opening a new modal. */
+body.v2-shell .v2-status-island{
+ position:fixed;z-index:25;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);
+ width:min(285px,calc(100vw - 30px));min-height:58px;
+ display:grid;grid-template-columns:43px minmax(0,1fr) 28px;gap:9px;align-items:center;
+ padding:8px 12px;border-radius:999px;background:#183b30;color:#eff7ed;
+ box-shadow:0 7px 22px #173d3026;isolation:isolate;
+ transition:width .36s cubic-bezier(.22,.8,.25,1),min-height .36s cubic-bezier(.22,.8,.25,1),border-radius .36s ease,background-color .25s ease
+}
+body.v2-shell .v2-status-island[hidden]{display:none!important}
+body.v2-shell .v2-status-island[data-phase=done]{
+ width:min(415px,calc(100vw - 30px));min-height:80px;border-radius:24px;background:#153d2f;
+ grid-template-columns:43px minmax(0,1fr) 28px
+}
+body.v2-shell .v2-status-island[data-pose=error]{background:#454a40}
+#island-mark{width:43px;height:33px;display:grid;place-items:center;flex:none}
+#island-mark svg{width:100%;height:100%;display:block}
+body.v2-shell .island-copy{display:grid;gap:2px;min-width:0}
+body.v2-shell #island-title{color:#f3f8ef;background:transparent;padding:0;border:0;border-radius:0;font-size:.85rem;font-weight:680;line-height:1.3}
+body.v2-shell #island-description{color:#d1e3d4;font-size:.7rem;line-height:1.4;margin:0;overflow-wrap:anywhere}
+body.v2-shell #island-action{border:0;min-height:28px;width:28px;height:28px;padding:0;border-radius:50%;display:grid;place-items:center;line-height:1;
+ background:#ffffff15;color:#f3f8ef;font-size:1.04rem;box-shadow:none}
+body.v2-shell #island-action:hover{background:#ffffff26}
+@media(prefers-reduced-motion:no-preference){
+ .v2-status-island[data-phase=waiting]{animation:island-appear .25s cubic-bezier(.2,.75,.25,1) both}
+ .v2-status-island[data-pose=waiting] svg{transform-origin:center;animation:v2-halves-turn 1.85s ease-in-out infinite}
+ .v2-status-island[data-phase=done]{animation:island-pop .42s cubic-bezier(.22,.8,.25,1) both}
+ .v2-status-island[data-pose=split] .left{animation:v2-open-left .54s .1s cubic-bezier(.22,.68,.28,1) both}
+ .v2-status-island[data-pose=split] .right{animation:v2-open-right .54s .1s cubic-bezier(.22,.68,.28,1) both}
+ .v2-status-island[data-pose=merge] .left{animation:v2-merge-left .38s ease-out both}
+ .v2-status-island[data-pose=merge] .right{animation:v2-merge-right .38s ease-out both}
+ .v2-status-island[data-phase=done] .tick{stroke-dasharray:40;animation:v2-draw-check .32s .12s ease-out both}
+ .v2-status-island[data-phase=done] .island-copy{animation:v2-status-in .24s .08s ease-out both}
+}
+@keyframes island-appear{from{opacity:0;transform:translate(-50%,-12px) scale(.92)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes island-pop{0%{transform:translateX(-50%) scale(.98)}55%{transform:translateX(-50%) scale(1.035)}100%{transform:translateX(-50%) scale(1)}}
+@media(max-width:760px){body.v2-shell .v2-status-island{top:calc(68px + env(safe-area-inset-top))}}
+@media(prefers-reduced-motion:reduce){body.v2-shell .v2-status-island{transition:none}}

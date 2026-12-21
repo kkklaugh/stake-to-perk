@@ -109,6 +109,15 @@ const copy = {
   shopUnknown:['未選擇商家','Select a merchant'],
   noPosition:['目前沒有會員部位','No membership position'],
   receiptWaiting:['等待交易收錄','Waiting for transaction confirmation'],
+  islandWaiting:['背景處理中','Working in background'],
+  islandChecking:['正在自動更新狀態','Updating automatically'],
+  islandFinished:['背景處理已結束','Background task finished'],
+  islandFinishedHelp:['可查看最新狀態。','Check the latest status.'],
+  islandError:['請查看更新狀態','Check update status'],
+  islandErrorHelp:['可稍後重試，請勿重複送出交易。','Try again when ready. Do not resubmit a pending transaction.'],
+  islandExpand:['開啟等待狀態','Show progress'],
+  islandExpired:['交易已逾期','Transaction expired'],
+  islandExpiredHelp:['未確認收錄，可重新預覽交易。','Not confirmed; prepare a new preview.'],
   recheck:['重新查詢','Check again'],
   verifyAccess:['簽署訊息驗證會員資格','Sign message to verify access'],
   rewardHeading:['預估涓流費用','Estimated streaming fee'],
@@ -237,11 +246,12 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let directoryRenderKey='',pendingChoice=null,selectedTier=getTier(link.searchParams.get('tier'))?.id??null;
 let freshJoin=null,freshReceipt=null,successNotice=null,waitDismissed=false,foregroundJobs=new Set();
+let islandPhase='',islandKind='',islandKey='',islandTimer=null,islandNoticeOwner=null,manualWaitOpen=false;
 let profileLoading=false;
 let revenueData=null,revenueLoading=false,revenueError=null,lastRevenueCheck=0,revenueTab=false;
 let lastReceiptCheck=0,lastPositionCheck=0,lastCreatorCheck=0,lastDirectoryCheck=0;
 const selectedName=()=>observed?.merchantName||listings.find(x=>x.id===shop)?.name||t('shopUnknown');
-function startWait(){const token={};if(!foregroundJobs.size&&receiptState!=='awaiting')waitDismissed=false;foregroundJobs.add(token);return token;}
+function startWait(){const token={};if(!foregroundJobs.size&&receiptState!=='awaiting'){waitDismissed=false;manualWaitOpen=false;if(islandPhase==='done'){successNotice=null;resetIsland();}}foregroundJobs.add(token);return token;}
 function finishWait(token){foregroundJobs.delete(token);}
 function halves(pose='waiting'){
   const node=(name,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
@@ -251,21 +261,91 @@ function halves(pose='waiting'){
     const g=node('g',{transform:'translate('+x+' 0)'});
     g.append(node('path',{class:side,fill:color,d:'M43 0A31 31 0 0 '+sweep+' 43 62Z'}));svg.append(g);
   }
-  if(pose!=='waiting')svg.append(node('path',{class:'tick',d:'m34 31 6 6 12-13',fill:'none',stroke:'#153d2f','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  if(pose==='error')svg.append(node('path',{class:'tick',d:'m36 25 14 14m0-14L36 39',fill:'none',stroke:'#153d2f','stroke-width':3,'stroke-linecap':'round'}));
+  else if(pose!=='waiting')svg.append(node('path',{class:'tick',d:'m34 31 6 6 12-13',fill:'none',stroke:'#153d2f','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'}));
   return svg;
 }
+const notices={access:'accessSuccess',join:'subscriptionSuccess',publish:'publishSuccess',register:'registerSuccess',unlist:'unlistSuccess',exit:'exitSuccess',stake:'stakeSuccess'};
+const noticePose=notice=>['publish','register','unlist','stake'].includes(notice)?'merge':'split';
+function resetIsland(){
+  clearTimeout(islandTimer);islandTimer=null;islandPhase='';islandKind='';islandKey='';islandNoticeOwner=null;
+  const node=$('v2-status-island');node.hidden=true;delete node.dataset.phase;delete node.dataset.pose;
+}
+function dismissIsland(){
+  if(islandPhase==='done'){
+    if(successNotice===islandNoticeOwner)successNotice=null;
+    resetIsland();renderWait();
+  }else if(islandPhase==='waiting'){
+    waitDismissed=false;manualWaitOpen=true;resetIsland();renderWait();
+  }
+}
+function paintIsland(phase,pose,title,description){
+  const node=$('v2-status-island'),key=phase+':'+pose;
+  node.hidden=false;node.dataset.titleKey=title;node.dataset.descriptionKey=description;
+  if(islandKey!==key){islandKey=key;node.dataset.phase=phase;node.dataset.pose=pose;$('island-mark').replaceChildren(halves(pose));}
+  const titleCopy=t(title),descriptionCopy=t(description);
+  if($('island-title').textContent!==titleCopy)$('island-title').textContent=titleCopy;
+  if($('island-description').textContent!==descriptionCopy)$('island-description').textContent=descriptionCopy;
+  const button=$('island-action');
+  button.setAttribute('aria-label',t(phase==='waiting'?'islandExpand':'dismiss'));
+  button.title=t(phase==='waiting'?'islandExpand':'dismiss');
+  button.textContent=phase==='waiting'?'⌄':'×';
+}
+function showIslandDone(pose,title,description){
+  if(islandPhase==='done')return;
+  islandPhase='done';islandNoticeOwner=successNotice;
+  paintIsland('done',pose,title,description);
+  // Keep the completion surface visible independently of background polling.
+  islandTimer=setTimeout(()=>{if(islandPhase==='done')dismissIsland();},4600);
+}
+function renderBackgroundIsland(workPending){
+  // Quote and wallet authorization dialogs remain the foreground focus surfaces.
+  if(quote){if(islandPhase)resetIsland();return false;}
+  if(islandPhase==='done'){
+    // Translate in place without restarting the completion animation.
+    const node=$('v2-status-island');
+    paintIsland('done',node.dataset.pose,node.dataset.titleKey,node.dataset.descriptionKey);
+    return true;
+  }
+  const recoveredReceipt=receiptState==='awaiting'&&!freshReceipt&&!foregroundJobs.size&&!manualWaitOpen;
+  if(islandPhase==='waiting'){
+    if(successNotice){
+      const name=notices[successNotice];showIslandDone(noticePose(successNotice),name,name+'Help');return true;
+    }
+    if(!workPending){
+      if(islandKind==='receipt'&&receiptState==='included'){
+        const name=notices[receipt?.action]??'islandFinished';showIslandDone(noticePose(receipt?.action),name,name+'Help');
+      }else if(islandKind==='receipt'&&receiptState==='expired'){
+        showIslandDone('error','islandExpired','islandExpiredHelp');
+      }else{
+        const failed=feedback&&(!['listed','unlisted','merchantRegistered','eligible','inactive','noProfile'].includes(feedback))||
+          (view==='catalog'&&directoryState==='directoryError')||(view==='subscriptions'&&memberState==='unknown')||(view==='merchant'&&creatorState==='unknown');
+        showIslandDone(failed?'error':'merge',failed?'islandError':'islandFinished',failed?'islandErrorHelp':'islandFinishedHelp');
+      }
+      return true;
+    }
+  }
+  if(workPending&&(waitDismissed||recoveredReceipt||islandPhase==='waiting')){
+    islandPhase='waiting';islandKind=receiptState==='awaiting'?'receipt':'background';
+    paintIsland('waiting','waiting',islandKind==='receipt'?'receiptWaiting':'islandWaiting','islandChecking');
+    return true;
+  }
+  return false;
+}
 function renderWait(){
-  const modal=$('v2-status-dialog'), waiting=!waitDismissed&&(foregroundJobs.size>0||receiptState==='awaiting'&&freshReceipt===receipt?.txHash);
-  const pose=successNotice==='publish'||successNotice==='register'||successNotice==='stake'?'merge':successNotice==='unlist'?'merge':successNotice?'split':waiting&&!quote?'waiting':'';
+  const modal=$('v2-status-dialog'),workPending=foregroundJobs.size>0||receiptState==='awaiting';
+  if(renderBackgroundIsland(workPending)){if(modal.open)modal.close();return;}
+  const waiting=!waitDismissed&&(foregroundJobs.size>0||receiptState==='awaiting'&&(freshReceipt===receipt?.txHash||manualWaitOpen));
+  const pose=successNotice?noticePose(successNotice):waiting&&!quote?'waiting':'';
   if(!pose||$('wallet-chooser').open){if(modal.open)modal.close();return;}
   if(modal.dataset.pose!==pose){modal.dataset.pose=pose;$('v2-status-mark').replaceChildren(halves(pose));}
-  const notice=({access:'accessSuccess',join:'subscriptionSuccess',publish:'publishSuccess',register:'registerSuccess',unlist:'unlistSuccess',exit:'exitSuccess',stake:'stakeSuccess'})[successNotice];
+  const notice=notices[successNotice];
   $('v2-status-title').textContent=t(notice??(receiptState==='awaiting'?'receiptWaiting':'checking'));
   $('v2-status-description').textContent=t(notice?notice+'Help':'longWait');
   $('v2-status-close').textContent=t(successNotice?'dismiss':'backgroundWait');
   if(!modal.open)modal.showModal();
 }
-function dismissWait(){if(successNotice)successNotice=null;else waitDismissed=true;renderWait();}
+function dismissWait(){manualWaitOpen=false;if(successNotice)successNotice=null;else waitDismissed=true;renderWait();}
 const receiptKey = () => 'dyad-evergreen:receipt:'+walletIdentity(session.current?.address)?.payment;
 const receiptArchiveKey=()=>{const id=walletIdentity(session.current?.address);return id?'dyad-evergreen:receipt-archive:'+id.payment+':'+id.stake:null;};
 let receiptArchive=[];
@@ -362,7 +442,7 @@ function render() {
   $('language').textContent=language?'中文':'EN';
   $('language').setAttribute('aria-label',language?'繁體中文':'English');
   walletUi.render({walletState,memberState,creatorState,merchantPage:false});
-  $('evergreen-feedback').textContent=feedback?t(feedback):receiptState==='awaiting'?t('awaiting'):receiptState==='expired'?t('receiptExpired'):'';
+  $('evergreen-feedback').textContent=feedback?t(feedback):receiptState==='awaiting'?'':receiptState==='expired'?t('receiptExpired'):'';
 
   $('tier-mainnet').textContent=t('mainnetRule')+' · '+tiers.map(x=>x.id+' '+new Intl.NumberFormat(language?'en':'zh-TW').format(x.mainnetAda)+' ADA').join(' · ');
   const inFlight=receipt && receiptState==='awaiting';
@@ -686,7 +766,7 @@ function applyProfile(value,persist=false) {
   }
 }
 function clearWallet(state) {
-  generation++;positionRequest++;foregroundJobs.clear();successNotice=null;freshJoin=null;freshReceipt=null;receiptChecking=false;creatorRequest=false;waitDismissed=false;
+  generation++;positionRequest++;foregroundJobs.clear();successNotice=null;freshJoin=null;freshReceipt=null;receiptChecking=false;creatorRequest=false;waitDismissed=false;manualWaitOpen=false;resetIsland();
   session.disconnect();
   clearHostedConnection();
   walletState=state;
@@ -951,6 +1031,7 @@ $('evergreen-review').addEventListener('cancel',event=>{event.preventDefault();c
 $('check-receipt').onclick=()=>checkReceipt();
 $('export-receipts').onclick=exportReceipts;
 $('v2-status-close').onclick=dismissWait;
+$('island-action').onclick=dismissIsland;
 $('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});
 function autoUpdate(){
   if(document.hidden||busy||quote||$('wallet-chooser').open)return;
