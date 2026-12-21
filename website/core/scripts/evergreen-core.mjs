@@ -135,7 +135,9 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
       const reason=individual.state==='eligible'?'eligible':individual.state==='inactive'?'notAvailable':
         (p.transactionConfirmed??confirmed)===false?'pendingConfirmation':
         Number.isSafeInteger(epoch)&&Number.isSafeInteger(p.epoch)&&epoch<p.epoch+2?'pendingSnapshot':'pendingEvidence';
-      return {txHash,outputIndex,tier,lovelace,confirmed,reason};
+      // Reward attribution is distinct from whether a merchant still offers this tier.
+      const activeReward=evaluateEligibility({...evidence,offers:[{id:tier}],positions:[p]}).state==='eligible';
+      return {txHash,outputIndex,tier,lovelace,confirmed,reason,rewardActive:activeReward,rewardWindow:activeReward?evidence.rewardWindow??null:null};
     }), observedAtEpoch:evidence.activeEpoch ?? null};
   }
   return async function evergreen(req) {

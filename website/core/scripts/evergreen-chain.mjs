@@ -140,7 +140,13 @@ export function evergreenChain(fetcher=fetch, clock=Date.now) {
     // Each exact, currently unspent outpoint existed before the verified boundary
     // only if its canonical creation epoch and time both precede it.
     for (const p of positions) if (p.epoch>=boundaryEpoch || p.createdAt>=boundary.start_time) p.confirmed=false;
-    return {activeEpoch:head.epoch,activeStake:entry.active_stake};
+    const observedMs=clock();
+    const startMs=boundary.end_time*1000;
+    const endMs=startMs+(boundary.end_time-boundary.start_time)*1000;
+    const rewardWindow=index(boundary.end_time)&&boundary.end_time>boundary.start_time&&
+      Number.isSafeInteger(observedMs)&&startMs<=observedMs&&observedMs<endMs
+      ? {startMs,endMs,observedMs}:null;
+    return {activeEpoch:head.epoch,activeStake:entry.active_stake,rewardWindow};
   }
   async function observeFrom(owner,member,before,positions) {
     for(const p of positions)p.transactionConfirmed=p.confirmed=before.height-p.block>=2;

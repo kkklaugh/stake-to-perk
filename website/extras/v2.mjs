@@ -3,7 +3,7 @@ import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
-import {getTier,hash32,merchantId,tiers,version,walletIdentity} from '/evergreen-policy.mjs';
+import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward,illustrativeAnnualRate} from '/evergreen-policy.mjs';
 
 const copy = {
   title:['V2 Preprod 商家目錄','V2 Preprod marketplace'],
@@ -63,6 +63,14 @@ const copy = {
   receiptWaiting:['等待交易收錄','Waiting for transaction confirmation'],
   recheck:['重新查詢','Check again'],
   verifyAccess:['簽署訊息驗證會員資格','Sign message to verify access'],
+  rewardHeading:['本期預估轉讓給商家','Estimated creator yield this epoch'],
+  rewardRate:['試算年化 2.5%・每期重計・非實際入帳','Illustrative 2.5% annual rate · resets each epoch · not actual rewards'],
+  rewardWaiting:['質押尚未核對生效，暫不累計','Accrual starts after the stake snapshot is verified'],
+  rewardDaily:['生效後每日試算','Estimated daily yield once active'],
+  rewardTechnical:['鏈上交易詳情','On-chain transaction'],
+  rewardUnavailable:['暫時無法取得本期起點','Current epoch start unavailable'],
+  rewardStale:['等待更新鏈上狀態，暫停計數','Waiting for chain refresh · counter paused'],
+  rewardActive:['依本期經核對的質押部位估算','Estimated from verified active stake for this epoch'],
   positionHeading:['我的訂閱','My subscriptions'],
   'already-subscribed':['你已訂閱此商家。若要變更檔位，請先退出現有訂閱。','You already subscribe to this merchant. Exit the current membership before changing tiers.'],
   'join-pending':['此商家已有待確認的訂閱交易，請稍候。','A subscription transaction is still pending for this merchant. Please wait.'],
@@ -348,10 +356,28 @@ function renderCatalogue() {
     row.append(grid);return row;
   }));
 }
+let rewardCounters=[];
+function updateRewardCounters(){
+  if(document.hidden)return;
+  const now=Date.now();
+  for(const {value,note,position:p} of rewardCounters){
+    const estimated=estimateEpochReward(p.lovelace,p.rewardWindow,now);
+    const next=estimated===null?(p.rewardActive?'—':'0.000000000'):estimated.toFixed(9);
+    if(value.textContent!==next){
+      // A quiet pulse on the digits, without reflow or distracting full-card motion.
+      if(value.textContent&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        value.animate?.([{opacity:.78,transform:'translateY(1px)'},{opacity:1,transform:'translateY(0)'}],{duration:240,easing:'ease-out'});
+      value.textContent=next;
+    }
+    const stale=estimated!==null&&now>=Math.min(p.rewardWindow.endMs,p.rewardWindow.observedMs+120000);
+    note.textContent=estimated===null?t(p.rewardActive?'rewardUnavailable':'rewardWaiting'):stale?t('rewardStale'):t('rewardActive');
+  }
+}
 function renderPosition() {
   const state=!session.current?'noWallet':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':membershipGroups.length?'':'noMemberships';
   $('position-result').hidden=!state;
   $('position-result').textContent=state?t(state):'';
+  rewardCounters=[];
   $('positions').replaceChildren(...membershipGroups.flatMap(group=>group.positions.map(p=>{
     const row=make('div');row.className='evergreen-offer';
     const label=make('p',group.merchantName+' · '+p.tier);
@@ -363,9 +389,27 @@ function renderPosition() {
       verify.className='position-verify';actions.append(verify);
     }
     actions.append(button(t('exit'),()=>prepare({action:'exit',shop:group.shop,tier:p.tier,txHash:p.txHash,outputIndex:p.outputIndex})));
-    row.append(label,amount,status,make('code',p.txHash+'#'+p.outputIndex),actions);
+    const summary=make('div');summary.className='position-summary';summary.append(label,amount,status);
+    const yieldPanel=make('div');yieldPanel.className='position-yield';
+    const yieldLabel=make('p',t('rewardHeading'));yieldLabel.className='position-yield-label';
+    const numberLine=make('div');numberLine.className='position-yield-number';
+    const value=make('span');value.className='position-yield-value';
+    numberLine.append(value,make('span','tADA'));
+    const note=make('p');note.className='position-yield-note';
+    const daily=make('p',t('rewardDaily')+' · '+(Number(p.lovelace)/1e6*illustrativeAnnualRate/365).toFixed(6)+' tADA');
+    daily.className='position-yield-daily';
+    const rate=make('p',t('rewardRate'));rate.className='position-yield-rate';
+    yieldPanel.append(yieldLabel,numberLine,note,daily,rate);
+    rewardCounters.push({value,note,position:p});
+    const detail=make('details');detail.className='position-details';
+    const detailHeading=make('summary',t('rewardTechnical'));
+    const tx=make('a',p.txHash+'#'+p.outputIndex);tx.href='https://preprod.cardanoscan.io/transaction/'+p.txHash;
+    tx.target='_blank';tx.rel='noopener noreferrer';detail.append(detailHeading,tx);
+    const footer=make('div');footer.className='position-footer';footer.append(detail,actions);
+    row.append(summary,yieldPanel,footer);
     return row;
   })));
+  updateRewardCounters();
 }
 function profileStorageKey(){const id=walletIdentity(session.current?.address);return id?'dyad-evergreen:merchant:'+id.payment+':'+id.stake:null;}
 function applyProfile(value,persist=false) {
@@ -644,6 +688,7 @@ function autoUpdate(){
   if(!merchantPage&&now-lastPositionCheck>=45000)void readPosition();
 }
 setInterval(autoUpdate,4000);
+setInterval(updateRewardCounters,1000);
 window.addEventListener('focus',()=>{if(session.current) void recheck(session.current);autoUpdate();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate();});
 if(merchantPage){

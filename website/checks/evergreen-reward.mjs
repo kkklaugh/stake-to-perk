@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {estimateEpochReward,illustrativeAnnualRate} from '../core/scripts/evergreen-policy.mjs';
+const startMs=1800000000000,endMs=startMs+432000000,observedMs=startMs+86400000;
+const window={startMs,endMs,observedMs};
+assert.equal(illustrativeAnnualRate,.025);
+assert.equal(estimateEpochReward('50000000',null,observedMs),null);
+assert.equal(estimateEpochReward('50000000',{...window,startMs:endMs},observedMs),null);
+assert.equal(estimateEpochReward('50000000',window,startMs-1000),0);
+assert.equal(estimateEpochReward('50000000',window,observedMs),50*.025/365);
+assert(estimateEpochReward('50000000',window,observedMs+1000)>estimateEpochReward('50000000',window,observedMs));
+assert.equal(estimateEpochReward('50000000',window,observedMs+120000),estimateEpochReward('50000000',window,observedMs+86400000));
+assert.equal(estimateEpochReward('50000000',{...window,endMs:observedMs+1000},observedMs+2000),estimateEpochReward('50000000',window,observedMs+1000));
+assert.equal(estimateEpochReward('200000000',window,observedMs),4*estimateEpochReward('50000000',window,observedMs));
+console.log('Epoch reward estimate: pending, invalid, live ticking, cap, stale freeze and tier scaling passed.');

@@ -510,3 +510,26 @@ body:is(.v2-marketplace-page,.v2-merchant-page) #evergreen-review button.slide-g
 #evergreen-review .slide-sign-hint{font-size:.73rem;text-align:center;color:#6a7e70;margin-top:-9px}
 @media(max-width:420px){body:is(.v2-marketplace-page,.v2-merchant-page) #evergreen-review[open]{padding:19px;gap:13px}.review-summary{padding:14px}.slide-sign-label{padding:0 65px}}
 @media(prefers-reduced-motion:reduce){.slide-fill,.slide-logo i,body:is(.v2-marketplace-page,.v2-merchant-page) #evergreen-review button.slide-grip{transition:none}}
+
+/* V2 member position: principal and creator yield have distinct hierarchy. */
+#positions .evergreen-offer{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border-radius:18px}
+#positions .position-summary{display:grid;gap:4px;min-width:0}
+#positions .position-summary p{margin:0}
+#positions .position-summary p:first-child{font-size:.87rem;font-weight:650;color:#315e4b;overflow-wrap:anywhere}
+#positions .position-amount{font-size:clamp(1.35rem,2vw,1.75rem);line-height:1.12;letter-spacing:-.035em}
+#positions .position-status{font-size:.77rem;font-weight:550}
+#positions .position-yield{background:#e7f0e8;color:#153d2f;border-radius:13px;padding:12px 14px;display:grid;gap:4px;min-width:0}
+#positions .position-yield p{margin:0}
+#positions .position-yield-label{font-size:.79rem;font-weight:650}
+#positions .position-yield-number{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
+#positions .position-yield-number>span:last-child{font-size:.77rem;font-weight:600}
+#positions .position-yield-value{font-size:clamp(1.12rem,1.65vw,1.55rem);line-height:1.2;font-variant-numeric:tabular-nums;font-feature-settings:"tnum";letter-spacing:-.035em;font-weight:750;display:inline-block}
+#positions :is(.position-yield-note,.position-yield-rate,.position-yield-daily){font-size:.69rem;line-height:1.35;color:#3c5e50}
+#positions .position-yield-rate{opacity:.9}
+#positions .position-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#positions .position-details{font-size:.72rem;color:#34584a;min-width:0;max-width:100%}
+#positions .position-details summary{cursor:pointer;font-weight:600}
+#positions .position-details a{display:block;overflow-wrap:anywhere;color:#34584a;margin-top:5px}
+#positions .position-details[open]{flex-basis:100%}
+#positions .position-actions{margin:0;margin-left:auto}
+@media(min-width:1450px){#positions .evergreen-offer{grid-template-columns:minmax(0,.82fr) minmax(0,1fr);align-items:start}#positions .position-footer{grid-column:1/-1}}

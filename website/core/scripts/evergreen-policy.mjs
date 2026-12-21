@@ -60,3 +60,16 @@ export function evaluateEligibility({offers, positions, activeEpoch, activeStake
   const pendingTier = highest(pending.filter(id=>!tier || tiers.findIndex(t=>t.id===id)>tiers.findIndex(t=>t.id===tier)));
   return {state: tier ? 'eligible' : pendingTier ? 'pending' : 'inactive',tier,pendingTier};
 }
+
+// A deliberately illustrative annual rate, not an oracle, fee or reward promise.
+// Cardano pays by epoch, so this counter estimates only the verified active epoch.
+export const illustrativeAnnualRate = 0.025;
+export function estimateEpochReward(lovelace, rewardWindow, nowMs) {
+  if (!decimal.test(lovelace ?? '') || !rewardWindow || !Number.isFinite(nowMs)) return null;
+  const {startMs,endMs,observedMs}=rewardWindow;
+  if (![startMs,endMs,observedMs].every(Number.isSafeInteger) ||
+      startMs<0 || startMs>observedMs || observedMs>=endMs) return null;
+  // Stop extrapolating after a stale observation or the epoch boundary.
+  const elapsed=Math.max(0,Math.min(nowMs,endMs,observedMs+120000)-startMs);
+  return Number(lovelace)/1e6*illustrativeAnnualRate*elapsed/(365*86400000);
+}
