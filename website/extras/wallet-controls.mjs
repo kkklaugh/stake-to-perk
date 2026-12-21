@@ -37,11 +37,34 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
     get('wallet-balance').textContent = balance?.coin != null ? number(balance.coin)
       : t(balance?.busy ? 'checking' : 'balanceUnavailable');
   }
+  let popoverMotion;
   function show(next,pin=false) {
+    const wasOpen=open;
     open = Boolean(next && current);
     pinned = open && pin;
-    popover.hidden = !open;
     trigger.setAttribute('aria-expanded',String(open || chooser.open));
+    // When changing wallets, hide the previous account immediately. Cosmetic
+    // transitions must never keep stale identity data visible or interactive.
+    if(!current){
+      popoverMotion?.cancel();popoverMotion=null;popover.hidden=true;popover.inert=true;
+      return;
+    }
+    if(wasOpen!==open){
+      const wasHidden=popover.hidden;
+      const style=wasHidden?null:((s)=>({opacity:s.opacity,transform:s.transform}))(getComputedStyle(popover));
+      const previous=popoverMotion;popoverMotion=null;previous?.cancel();
+      popover.inert=!open;
+      if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof popover.animate!=='function'){
+        popover.hidden=!open;
+      }else{
+        popover.hidden=false;
+        const motion=popover.animate([
+          {opacity:wasHidden?0:Number(style.opacity),transform:wasHidden?'translateY(-7px) scale(.985)':style.transform},
+          {opacity:open?1:0,transform:open?'translateY(0) scale(1)':'translateY(-7px) scale(.985)'}
+        ],{duration:open?235:190,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
+        popoverMotion=motion;motion.onfinish=()=>{if(popoverMotion!==motion)return;popoverMotion=null;popover.hidden=!open;motion.cancel();};
+      }
+    }else if(!popoverMotion){popover.hidden=!open;popover.inert=!open;}
     if (open) void readBalance();
   }
 

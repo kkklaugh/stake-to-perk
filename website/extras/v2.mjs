@@ -449,6 +449,54 @@ function renderShell(){
   $('setting-en').setAttribute('aria-pressed',String(Boolean(language)));
   $('setting-wallet').textContent=t(session.current?'manageWallet':'connect');
 }
+
+/* Native disclosures use CSS intrinsic-size transitions where supported.
+   Older browsers animate the actual details box, preserving native semantics. */
+const disclosureAnimations=new WeakMap();
+const prefersStill=()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true;
+const nativeDisclosureMotion=globalThis.CSS?.supports?.('selector(details::details-content)')&&
+  globalThis.CSS?.supports?.('interpolate-size: allow-keywords')&&globalThis.CSS?.supports?.('transition-behavior: allow-discrete');
+document.addEventListener('click',event=>{
+  if(nativeDisclosureMotion||prefersStill()||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
+  const summary=event.target.closest?.('summary'),details=summary?.parentElement;
+  if(!details||details.tagName!=='DETAILS'||typeof details.animate!=='function'||event.target.closest('button,a,input,select,textarea'))return;
+  event.preventDefault();
+  const old=disclosureAnimations.get(details),opening=old?!old.opening:!details.open;
+  const from=details.getBoundingClientRect().height;
+  old?.animation.cancel();
+  if(opening)details.open=true;
+  const computed=getComputedStyle(details);
+  const to=opening?details.getBoundingClientRect().height:
+    summary.getBoundingClientRect().height+['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((sum,k)=>sum+(parseFloat(computed[k])||0),0);
+  details.classList.add('disclosure-moving');
+  const animation=details.animate([{height:from+'px'},{height:to+'px'}],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
+  const record={opening,animation};disclosureAnimations.set(details,record);
+  animation.onfinish=()=>{
+    if(disclosureAnimations.get(details)!==record)return;
+    disclosureAnimations.delete(details);details.open=opening;details.classList.remove('disclosure-moving');animation.cancel();
+  };
+});
+let menuMotion=null;
+function setMobileMenu(open){
+  const panel=$('shell-nav'),button=$('shell-menu');
+  if((button.getAttribute('aria-expanded')==='true')===open)return;
+  const before=panel.getBoundingClientRect().height;
+  const prior=menuMotion;menuMotion=null;prior?.cancel();
+  button.setAttribute('aria-expanded',String(open));
+  if(!matchMedia('(max-width:640px)').matches||prefersStill()||typeof panel.animate!=='function'){
+    panel.classList.toggle('is-open',open);panel.classList.remove('disclosure-moving');return;
+  }
+  panel.classList.add('is-open','disclosure-moving');
+  const style=getComputedStyle(panel),to=open?panel.getBoundingClientRect().height:0;
+  const animation=panel.animate([
+    {height:before+'px',opacity:open&&before===0?0:1,paddingTop:before===0?'0px':style.paddingTop,paddingBottom:before===0?'0px':style.paddingBottom},
+    {height:to+'px',opacity:open?1:0,paddingTop:open?style.paddingTop:'0px',paddingBottom:open?style.paddingBottom:'0px'}
+  ],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
+  menuMotion=animation;animation.onfinish=()=>{
+    if(menuMotion!==animation)return;menuMotion=null;panel.classList.toggle('is-open',open);panel.classList.remove('disclosure-moving');animation.cancel();
+  };
+}
+
 function setView(next,{push=true}={}){
   if(!views.includes(next))return;
   if(next!==view){
@@ -457,7 +505,7 @@ function setView(next,{push=true}={}){
       const path=next==='merchant'?'/v2/merchant':next==='catalog'?'/v2':'/v2?view='+next;
       history.pushState(null,'',path);
     }
-    $('shell-nav').classList.remove('is-open');$('shell-menu').setAttribute('aria-expanded','false');
+    setMobileMenu(false);
     render();
     if(view==='catalog'&&Date.now()-lastDirectoryCheck>=90000)void readDirectory();
     if(view==='subscriptions'&&session.current&&Date.now()-lastPositionCheck>=45000)void readPosition(true);
@@ -976,11 +1024,11 @@ for(const a of document.querySelectorAll('[data-view]'))a.addEventListener('clic
   event.preventDefault();setView(a.dataset.view);
 });
 $('shell-back').addEventListener('click',event=>{if(view!=='catalog'&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();setView('catalog');}});
-$('shell-menu').onclick=()=>{const open=$('shell-nav').classList.toggle('is-open');$('shell-menu').setAttribute('aria-expanded',String(open));};
+$('shell-menu').onclick=()=>setMobileMenu($('shell-menu').getAttribute('aria-expanded')!=='true');
 window.addEventListener('popstate',()=>setView(viewFromUrl(new URL(location.href)),{push:false}));
 $('setting-zh').onclick=()=>{if(language)$('language').click();};
 $('setting-en').onclick=()=>{if(!language)$('language').click();};
 $('setting-wallet').onclick=()=>$('wallet-toggle').click();
 render();
 
-{document.querySelector('.activation-info').onclick=()=>{$('activation-help').hidden=!$('activation-help').hidden;};}
+{const helpButton=document.querySelector('.activation-info');helpButton.setAttribute('aria-controls','activation-help');helpButton.setAttribute('aria-expanded','false');helpButton.onclick=()=>{const help=$('activation-help');help.hidden=!help.hidden;helpButton.setAttribute('aria-expanded',String(!help.hidden));};}

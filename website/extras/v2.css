@@ -706,3 +706,22 @@ body.v2-shell :is(.merchant-tabs,.shell-language) button[aria-pressed=true]{colo
 /* Keep translated sidebar labels and their icons on the same line. */
 body.v2-shell .shell-nav .shell-links a{flex-wrap:nowrap;flex-shrink:0;white-space:nowrap}
 body.v2-shell .shell-nav .shell-links a>span{white-space:nowrap;min-width:0}
+
+/* Shared disclosure motion for the V2 workspace. */
+body.v2-shell .wallet-popover{transform-origin:top right}
+body.v2-shell .disclosure-moving{overflow:hidden}
+@supports selector(details::details-content) and (interpolate-size:allow-keywords) and (transition-behavior:allow-discrete){
+ body.v2-shell details::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout;opacity:0;block-size:0;
+   transition:block-size .28s cubic-bezier(.2,.75,.25,1),opacity .2s ease,content-visibility .28s allow-discrete,display .28s allow-discrete}
+ body.v2-shell details[open]::details-content{block-size:auto;opacity:1}
+}
+body.v2-shell #activation-help{max-height:180px;opacity:1;overflow:hidden;transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,margin .25s ease}
+body.v2-shell #activation-help[hidden]{display:block!important;max-height:0;opacity:0;margin:0;visibility:hidden;transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,margin .25s ease,visibility .25s allow-discrete}
+body.v2-shell #positions .position-yield-tooltip{display:block;max-height:0;opacity:0;overflow:hidden;padding:0;visibility:hidden;
+ transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .18s ease,padding .25s ease,visibility .25s allow-discrete}
+body.v2-shell #positions .position-yield:has(.position-yield-info:is(:focus-visible,[aria-expanded=true])) .position-yield-tooltip{max-height:200px;opacity:1;visibility:visible;padding:6px 0 1px}
+@media(hover:hover){body.v2-shell #positions .position-yield:has(.position-yield-info:hover) .position-yield-tooltip{max-height:200px;opacity:1;visibility:visible;padding:6px 0 1px}}
+@media(prefers-reduced-motion:reduce){
+ body.v2-shell #activation-help,body.v2-shell #activation-help[hidden],body.v2-shell #positions .position-yield-tooltip{transition:none}
+ @supports selector(details::details-content){body.v2-shell details::details-content{transition:none}}
+}
