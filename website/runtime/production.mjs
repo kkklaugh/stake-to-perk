@@ -12,7 +12,8 @@ export default {async fetch(req){
   url.pathname=path;
  }
  url.searchParams.delete('__dyad_path');
- if(url.pathname.startsWith('/api/')&&(!allowed.includes(url.host)||url.protocol!=='https:'||req.method==='POST'&&req.headers.get('origin')!==url.origin))return Response.json({error:'Untrusted origin'},{status:403});
+ const partner=/^\/api\/partner\/v1\/(?:challenge|verify|check)$/.test(url.pathname);
+ if(url.pathname.startsWith('/api/')&&(!allowed.includes(url.host)||url.protocol!=='https:'||req.method==='POST'&&(partner?req.headers.has('origin'):req.headers.get('origin')!==url.origin)))return Response.json({error:'Untrusted origin'},{status:403});
  if(url.pathname.startsWith('/api/member-gate/')){
    const h={'cache-control':'no-store, private','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
    const origin=url.origin;
@@ -35,7 +36,8 @@ export default {async fetch(req){
    return google.googleWalletApi(googleRequest);
  }
  const headers=new Headers(req.headers);
- for(const k of ['authorization','cookie','x-vercel-protection-bypass'])headers.delete(k);
+ for(const k of ['cookie','x-vercel-protection-bypass'])headers.delete(k);
+ if(!partner)headers.delete('authorization');
  const request=new Request(url,{method:req.method,headers,...(req.body?{body:req.body,duplex:'half'}:{})});
  const r=await app.fetch(request,{DYAD_BETA_PREVIEW_SECRET:process.env.DYAD_BETA_PREVIEW_SECRET});
  return r;

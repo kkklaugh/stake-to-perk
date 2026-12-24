@@ -1,3 +1,4 @@
+import {createPartnerApi,partnerPath} from './partner-api.mjs';
 import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 import {evaluateAccess,evaluateEligibility, getTier, hash32, index, isSelf, merchantId, network, normalizeOffers, tiers, version, walletIdentity} from './evergreen-policy.mjs';
 
@@ -50,7 +51,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[]}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -141,8 +142,10 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now})
       return {txHash,outputIndex,tier,lovelace,confirmed,reason,activationLovelace:p.activationLovelace??null,rewardActive:activeReward,rewardWindow:activeReward?evidence.rewardWindow??null:null,rewardRate:(activeReward?evidence.activePoolRate:evidence.currentPoolRate)??null};
     }), observedAtEpoch:evidence.activeEpoch ?? null};
   }
+  const partnerApi=createPartnerApi({config:partnerConfig,secret,read,consume,verifyProof,chain,clock});
   return async function evergreen(req) {
     const url = new URL(req.url);
+    if(partnerPath.test(url.pathname))return partnerApi(req);
     const action = url.pathname.slice(path.length).replace(/^\//,'') || 'directory';
     if (req.method === 'GET' && action === 'directory') {
       try {

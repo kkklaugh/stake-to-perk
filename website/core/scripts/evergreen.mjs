@@ -1,3 +1,4 @@
+import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proof.mjs';
 import {privateStore} from './shared-directory.mjs';
@@ -34,7 +35,8 @@ export async function evergreen(req) {
     // The first signed write can create the path with allowOverwrite:false.
     // Once present, privateStore updates it only with the observed ETag.
     const store = oidc ? privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
-    return createEvergreen({store,secret:Buffer.from(key,'hex'),verifyProof:verifyWalletProof,chain:evergreenChain(fetch,Date.now,Buffer.from(key,'hex'))})(req);
+    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
+    return createEvergreen({store,partnerConfig,secret:Buffer.from(key,'hex'),verifyProof:verifyWalletProof,chain:evergreenChain(fetch,Date.now,Buffer.from(key,'hex'))})(req);
   } catch { return unavailable(); }
 }
 

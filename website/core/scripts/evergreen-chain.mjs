@@ -312,7 +312,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
       stakeStatus:account.status==='registered'?(currentPool?'delegated':'registered'):'unregistered'};
   }
   return {
-    tip,registered,verifyMerchant,
+    tip,delegatedPool,registered,verifyMerchant,
     async merchantRevenue(owner){
       const key=owner.payment+':'+owner.stake,now=clock();
       const cached=revenueCache.get(key);
