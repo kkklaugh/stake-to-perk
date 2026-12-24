@@ -6,6 +6,11 @@ import {mergeWitness} from '/parity/merge-witness.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
+  mobileCatalog:['商家','Shop'],mobileSubscriptions:['訂閱','Subs'],mobileTechnology:['技術','Learn'],mobileMerchant:['商家端','Merchant'],mobileSettings:['設定','Settings'],
+  stakeTotal:['目前訂閱本金','Subscription principal'],principalStillYours:['本金仍由你掌控 · Preprod','Still under your control · Preprod'],positionCount:['筆訂閱部位','positions'],
+  eventsHeading:['近期狀態','Recent activity'],eventsCurrent:['鏈上查核','Chain status'],eventsNote:['只列目前部位的查核狀態；預估日期不代表收益入帳或資格開通。','Current positions only. Estimated dates do not establish payout or access.'],
+  eventVerified:['已核對會員資格','Membership verified'],eventWaiting:['等待快照／鏈上核對','Awaiting snapshot / verification'],eventUnconfirmed:['交易待確認','Awaiting confirmation'],eventInactive:['目前未符合資格','Currently ineligible'],eventWindow:['預估本期收益計算截止','Estimated end of reward window'],eventEstimate:['預估','Estimate'],
+
   navCatalog:['商家總覽','Marketplace'],
   navTechnology:['技術介紹','Technology'],
   navSettings:['設定','Settings'],
@@ -686,11 +691,41 @@ function updateRewardCounters(){
     if(note.textContent!==help)note.textContent=help;
   }
 }
+function renderSubscriptionOverview(){
+  const positions=membershipGroups.flatMap(g=>g.positions.map(p=>({group:g,p})));
+  const known=Boolean(session.current)&&positions.length>0&&memberState!=='unknown';
+  $('subscription-overview').hidden=!known;
+  $('subscription-events').hidden=!known;
+  if(!known){$('subscription-event-list').replaceChildren();return;}
+  const total=positions.reduce((sum,{p})=>sum+(/^[0-9]+$/.test(p.lovelace)?BigInt(p.lovelace):0n),0n);
+  $('subscription-total').textContent=tAda(total.toString());
+  $('subscription-count').textContent=String(positions.length);
+  const rows=[];
+  for(const {group,p} of positions){
+    const row=make('div');row.className='subscription-event';
+    const mark=make('span',p.reason==='eligible'?'✓':'·');mark.className='event-mark';mark.setAttribute('aria-hidden','true');
+    const details=make('div');details.className='event-copy';
+    details.append(make('h4',group.merchantName+' · '+p.tier),
+      make('p',t(p.reason==='eligible'?'eventVerified':p.reason==='notAvailable'?'eventInactive':p.reason==='pendingConfirmation'?'eventUnconfirmed':'eventWaiting')));
+    row.append(mark,details,make('span',tAda(p.lovelace)));rows.push(row);
+    if(p.rewardActive&&Number.isSafeInteger(p.rewardWindow?.endMs)&&p.rewardWindow.endMs>0){
+      const future=make('div');future.className='subscription-event event-estimated';
+      const date=new Date(p.rewardWindow.endMs);
+      const month=make('span',date.toLocaleDateString(language?'en-US':'zh-TW',{month:'short'}));
+      const day=make('strong',String(date.getDate()));
+      const calendar=make('span');calendar.className='event-calendar';calendar.append(month,day);
+      const description=make('div');description.className='event-copy';description.append(make('h4',t('eventWindow')),make('p',group.merchantName+' · '+p.tier));
+      future.append(calendar,description,make('span',t('eventEstimate')));rows.push(future);
+    }
+  }
+  $('subscription-event-list').replaceChildren(...rows);
+}
 function renderPosition() {
   const state=!session.current?'noWallet':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':membershipGroups.length?'':'noMemberships';
   $('position-result').hidden=!state;
   $('position-result').textContent=state?t(state):'';
   rewardCounters=[];
+  renderSubscriptionOverview();
   $('positions').replaceChildren(...membershipGroups.flatMap(group=>group.positions.map(p=>{
     const row=make('div');row.className='evergreen-offer';
     const label=make('p',group.merchantName+' · '+p.tier);
