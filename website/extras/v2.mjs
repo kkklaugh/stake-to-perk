@@ -76,7 +76,7 @@ const copy = {
   allMembershipHelp:['在這裡查看直接付費或質押會員資格。','Track paid and stake memberships here.'],
   payApprovalPending:['需待 6 個區塊確認才會開通會員。','Membership opens after six blocks of confirmation.'],
 
-  mobileCatalog:['商家','Shop'],mobileSubscriptions:['訂閱','Subs'],mobileTechnology:['技術','Learn'],mobileMerchant:['商家端','Merchant'],mobileSettings:['設定','Settings'],
+  mobileCatalog:['商家','Shop'],mobileSubscriptions:['訂閱','Subs'],mobileTechnology:['Dyad','Dyad'],mobileMerchant:['商家端','Merchant'],mobileSettings:['設定','Settings'],
   stakeTotal:['目前訂閱本金','Subscription principal'],principalStillYours:['本金仍由你掌控 · Preprod','Still under your control · Preprod'],positionCount:['筆訂閱部位','positions'],
   eventsHeading:['近期狀態','Recent activity'],eventsCurrent:['鏈上查核','Chain status'],eventsNote:['列出目前訂閱的鏈上狀態；質押預估日期不代表收益入帳。','Current subscription chain status. Estimated stake dates do not imply payout.'],
   eventVerified:['已核對會員資格','Membership verified'],eventWaiting:['等待快照／鏈上核對','Awaiting snapshot / verification'],eventUnconfirmed:['交易待確認','Awaiting confirmation'],eventInactive:['目前未符合資格','Currently ineligible'],eventWindow:['預估本期收益計算截止','Estimated end of reward window'],eventEstimate:['預估','Estimate'],
@@ -649,6 +649,64 @@ function render() {
 }
 
 const viewTitles={catalog:'navCatalog',subscriptions:'positionHeading',technology:'navTechnology',merchant:'creatorEntry',settings:'navSettings'};
+// Mobile presentation only: relocate the same controls (listeners/state stay
+// attached), then restore their original parent on wider screens.
+const mobileChromeMedia=matchMedia('(max-width: 760px)');
+function placeMobileControl(id,rowId,slotId,show){
+  const button=$(id),row=$(rowId),slot=$(slotId),target=show?slot:row;
+  if(button.parentElement!==target){
+    const focused=document.activeElement===button;
+    target.append(button);
+    if(focused&&show&&!button.disabled)button.focus({preventScroll:true});
+  }
+  slot.hidden=!show;row.classList.toggle('mobile-compact-heading',show);
+}
+function syncMobileChrome(){
+  const mobile=mobileChromeMedia.matches;
+  const titleRow=$('page-title-row'),titleHost=$('mobile-title-host'),titleHome=$('page-title-home');
+  const titleTarget=mobile?titleHost:titleHome;
+  if(titleRow.parentElement!==titleTarget)titleTarget.append(titleRow);
+  titleHost.hidden=!mobile;titleHome.hidden=mobile;
+  $('desktop-home-brand').hidden=mobile;
+  const titleKey=mobile&&view==='technology'?'mobileTechnology':viewTitles[view];
+  $('shell-title').dataset.text=titleKey;$('shell-title').textContent=t(titleKey);
+  const technologyLink=document.querySelector('[data-view="technology"]');
+  if(mobile)technologyLink.setAttribute('aria-label',t('mobileTechnology'));
+  else technologyLink.removeAttribute('aria-label');
+  const subscriptions=mobile&&view==='subscriptions';
+  const revenue=mobile&&view==='merchant'&&revenueTab;
+  placeMobileControl('check-position','position-overview-heading-row','mobile-position-refresh',subscriptions);
+  placeMobileControl('refresh-revenue','revenue-heading-row','mobile-revenue-refresh',revenue);
+  const reload=$('refresh-revenue'),timestamp=$('revenue-updated').textContent.trim();
+  if(revenue){
+    reload.setAttribute('aria-describedby','revenue-updated');
+    reload.title=[t('recheck'),timestamp].filter(Boolean).join(' · ');
+  }else{
+    reload.removeAttribute('aria-describedby');reload.removeAttribute('title');
+  }
+}
+let mobileViewportBaseline=window.visualViewport?.height??window.innerHeight;
+function syncMobileKeyboard(){
+  const vv=window.visualViewport,body=document.body;
+  if(!mobileChromeMedia.matches||!vv){
+    body.classList.remove('mobile-keyboard-open');
+    body.style.removeProperty('--mobile-keyboard-offset');return;
+  }
+  const el=document.activeElement;
+  const editing=Boolean(el&&(el.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable=true]')));
+  if(!editing)mobileViewportBaseline=vv.height;
+  const offset=Math.max(0,window.innerHeight-vv.height-vv.offsetTop);
+  const open=editing&&Math.max(mobileViewportBaseline-vv.height,offset)>120;
+  body.classList.toggle('mobile-keyboard-open',open);
+  body.style.setProperty('--mobile-keyboard-offset',open?Math.round(offset)+'px':'0px');
+}
+mobileChromeMedia.addEventListener('change',()=>{syncMobileChrome();syncMobileKeyboard();});
+window.visualViewport?.addEventListener('resize',syncMobileKeyboard);
+window.visualViewport?.addEventListener('scroll',syncMobileKeyboard);
+window.addEventListener('orientationchange',()=>{mobileViewportBaseline=window.visualViewport?.height??window.innerHeight;syncMobileKeyboard();});
+document.addEventListener('focusin',()=>requestAnimationFrame(syncMobileKeyboard));
+document.addEventListener('focusout',()=>requestAnimationFrame(syncMobileKeyboard));
+
 function renderShell(){
   $('shell-title').dataset.text=viewTitles[view];$('shell-title').textContent=t(viewTitles[view]);
   $('browse-view').hidden=!['catalog','subscriptions'].includes(view);
@@ -669,6 +727,7 @@ function renderShell(){
   $('setting-zh').setAttribute('aria-pressed',String(!language));
   $('setting-en').setAttribute('aria-pressed',String(Boolean(language)));
   $('setting-wallet').textContent=t(session.current?'manageWallet':'connect');
+  syncMobileChrome();
 }
 
 /* Native disclosures use CSS intrinsic-size transitions where supported.
@@ -1021,6 +1080,7 @@ function renderRevenue(){
   $('revenue-data').hidden=!d;
   $('revenue-status').textContent=!session.current?t('revenueConnect'):revenueLoading?t('checking'):revenueError?t(revenueError):'';
   $('revenue-updated').textContent=d?t('revenueUpdated')+' · '+new Date(d.observedAt).toLocaleString(language?'en-US':'zh-TW',{hour:'2-digit',minute:'2-digit'})+' · Epoch '+d.epoch:'';
+  syncMobileChrome();
   $('pay-revenue-connect').hidden=!session.current||validPortfolio()||portfolioAuthorizing;$('pay-revenue-verify').disabled=busy||receiptState==='awaiting';
   const payRevenue=d?.payRevenue;
   const payTotal=payRevenue?.confirmedLovelace??d?.payConfirmedTotal??d?.payConfirmedLovelace;
@@ -1613,7 +1673,11 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
 }
 for(const a of document.querySelectorAll('[data-view]'))a.addEventListener('click',event=>{
   if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-  event.preventDefault();setView(a.dataset.view);
+  event.preventDefault();
+  if(a.dataset.view==='technology'&&mobileChromeMedia.matches&&!prefersStill()){
+    a.classList.remove('mobile-dyad-splitting');void a.offsetWidth;a.classList.add('mobile-dyad-splitting');
+  }
+  setView(a.dataset.view);
 });
 $('shell-back').addEventListener('click',event=>{if(view!=='catalog'&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();setView('catalog');}});
 $('shell-menu').onclick=()=>setMobileMenu($('shell-menu').getAttribute('aria-expanded')!=='true');

@@ -12,7 +12,7 @@
 </head>
 <body class="v2-marketplace-page v2-merchant-page v2-shell">
 <header><nav aria-label="Dyad">
-<a href="/"><i aria-hidden="true"></i>Dyad</a>
+<a href="/" id="desktop-home-brand"><i aria-hidden="true"></i>Dyad</a><div id="mobile-title-host" hidden></div>
 <div class="tools">
 <button type="button" id="shell-menu" aria-controls="shell-nav" aria-expanded="false" data-back="menu" aria-label="選單"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
 <div id="wallet-widget" class="wallet-widget">
@@ -55,14 +55,14 @@
 <nav class="shell-links">
 <a href="/v2" data-view="catalog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM3 10l2-6h14l2 6M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-text="navCatalog">商家總覽</span><span class="mobile-nav-copy" aria-hidden="true" data-text="mobileCatalog"></span></a>
 <a href="/v2?view=subscriptions" data-view="subscriptions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h16M7 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span data-text="positionHeading">我的訂閱</span><span class="mobile-nav-copy" aria-hidden="true" data-text="mobileSubscriptions"></span></a>
-<a href="/v2?view=technology" data-view="technology"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3a9 9 0 0 0 0 18M13 3a9 9 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span data-text="navTechnology">技術介紹</span><span class="mobile-nav-copy" aria-hidden="true" data-text="mobileTechnology"></span></a>
+<a href="/v2?view=technology" data-view="technology"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3a9 9 0 0 0 0 18M13 3a9 9 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="mobile-dyad-logo" aria-hidden="true"><i></i><i></i></span><span data-text="navTechnology">技術介紹</span><span class="mobile-nav-copy" aria-hidden="true" data-text="mobileTechnology"></span></a>
 <a href="/v2/merchant" data-view="merchant"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 5V3m8 2V3M8 11h8M8 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span data-text="creatorEntry">商家入口</span><span class="mobile-nav-copy" aria-hidden="true" data-text="mobileMerchant"></span></a>
 <a href="/v2?view=settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg><span data-text="navSettings">設定</span><span class="mobile-nav-copy" aria-hidden="true" data-text="mobileSettings"></span></a>
 </nav>
 <div class="shell-nav-foot"><span class="shell-network">Cardano Preprod</span><a href="/" data-text="backHome">返回首頁</a></div>
 </aside>
 <main class="shell-main">
-<div class="intro"><div class="v2-title-row"><a class="v2-back" id="shell-back" hidden href="/v2" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" data-text="navCatalog">商家總覽</h1></div></div>
+<div class="intro" id="page-title-home"><div class="v2-title-row" id="page-title-row"><a class="v2-back" id="shell-back" hidden href="/v2" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" data-text="navCatalog">商家總覽</h1><span id="mobile-position-refresh" class="mobile-refresh-slot" hidden></span></div></div>
 <div class="evergreen-workspace" id="browse-view">
 <section class="directory marketplace-directory" aria-labelledby="shell-title">
 <div class="market-toolbar"><div class="market-mode-switch" id="market-mode-switch" data-active="1" role="group" aria-label="Subscription mode">
@@ -81,7 +81,7 @@
 </div>
 </section>
 <section hidden id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
-<div class="directory-heading"><h2 id="position-heading" data-text="portfolioOverview"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<div class="directory-heading" id="position-overview-heading-row"><h2 id="position-heading" data-text="portfolioOverview"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <div id="subscription-overview" class="subscription-overview">
 <div class="portfolio-metric"><span data-text="portfolioTotal"></span><strong id="subscription-total">—</strong><small data-text="portfolioTotalNote"></small></div>
 <div class="subscription-count"><span data-text="portfolioCount"></span><strong id="subscription-count">—</strong><small id="subscription-count-note" data-text="portfolioCountNote"></small></div>
@@ -110,10 +110,10 @@
 
 </section>
 </div>
-<div id="merchant-workspace" class="merchant-portal shell-view" hidden><div class="merchant-tabs" data-active="0" role="group" aria-label="Merchant portal">
+<div id="merchant-workspace" class="merchant-portal shell-view" hidden><div class="merchant-tab-toolbar"><div class="merchant-tabs" data-active="0" role="group" aria-label="Merchant portal">
 <button id="merchant-settings-tab" type="button" aria-pressed="true" data-text="merchantManageTab">方案管理</button>
 <button id="merchant-revenue-tab" type="button" aria-pressed="false" data-text="merchantRevenueTab">收益管理</button>
-</div>
+</div><span id="mobile-revenue-refresh" class="mobile-refresh-slot" hidden></span></div>
 <div class="setup portal-sections" id="merchant-settings-view">
 <section class="portal-panel" aria-labelledby="merchant-panel-heading">
 <div class="directory-heading"><h2 id="merchant-panel-heading" data-text="merchantSettings"></h2><button id="refresh-merchant" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
@@ -143,7 +143,7 @@
 </section>
 </div>
 <section id="merchant-revenue-view" class="portal-panel merchant-revenue" hidden aria-labelledby="revenue-heading">
-<div class="directory-heading"><div><h2 id="revenue-heading" data-text="merchantRevenueTab">收益管理</h2><p id="revenue-updated" class="revenue-caption"></p></div>
+<div class="directory-heading" id="revenue-heading-row"><div><h2 id="revenue-heading" data-text="merchantRevenueTab">收益管理</h2><p id="revenue-updated" class="revenue-caption"></p></div>
 <button id="refresh-revenue" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="revenue-status" role="status" class="revenue-caption"></p>
 <div id="revenue-data" hidden>
@@ -170,6 +170,7 @@
 <div class="tech-cards"><article class="directory"><h3 data-text="techPrincipalTitle"></h3><p data-text="techPrincipalBody"></p></article><article class="directory"><h3 data-text="techStakeTitle"></h3><p data-text="techStakeBody"></p></article><article class="directory"><h3 data-text="techRewardTitle"></h3><p data-text="techRewardBody"></p></article></div>
 </section>
 <section id="settings-view" class="shell-view directory" hidden aria-labelledby="settings-heading"><h2 id="settings-heading" data-text="navSettings">設定</h2><div class="shell-setting"><div><h3 data-text="settingLanguage"></h3><p data-text="settingLanguageNote"></p></div><div class="shell-language" data-active="0"><button id="setting-zh" type="button" aria-pressed="false">繁體中文</button><button id="setting-en" type="button" aria-pressed="false">English</button></div></div><div class="shell-setting"><div><h3 data-text="settingNetwork"></h3><p data-text="walletNetworkHelp"></p></div><strong>Cardano Preprod</strong></div><div class="shell-setting"><div><h3 data-text="settingWallet"></h3><p data-text="settingWalletNote"></p></div><button id="setting-wallet" type="button" data-text="connect"></button></div>
+<a href="/" class="shell-setting mobile-home-return" id="mobile-home-return"><h3 data-text="backHome">返回首頁</h3><span aria-hidden="true">›</span></a>
 <div class="shell-setting receipt-settings" id="receipt-settings">
 <div><h3 data-text="receiptArchive">交易紀錄</h3><p data-text="receiptArchiveNote"></p><p id="receipt-archive-status" role="status"></p></div>
 <div class="receipt-settings-actions"><button id="export-receipts" type="button" data-text="exportReceipts">匯出 JSON</button><button id="check-receipt" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>

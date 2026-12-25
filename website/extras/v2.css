@@ -979,3 +979,115 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
 
 /* Member-funded Pay: the unused fee reserve is separate from plan price. */
 .pay-budget-summary>div{min-width:0;display:grid;gap:3px}.pay-budget-summary>div>span{font-size:.84rem;font-weight:650}.pay-budget-summary>div>small{font-size:.72rem;color:#52685b}.pay-budget-summary>strong{flex-shrink:0;font-variant-numeric:tabular-nums}.pay-budget-final{background:#153d2f;color:#e3efda}body.v2-shell .pay-budget-final>strong{color:#d4edb7}.review-auto-details>div[hidden]{display:none!important}.review-auto-details>div>span{min-width:0}.review-auto-details>div>strong{flex-shrink:0;text-align:right}
+
+/* Mobile-only compact chrome. Keep desktop wrapper layout transparent. */
+.merchant-tab-toolbar{display:contents}
+.mobile-refresh-slot[hidden]{display:none!important}
+@media(max-width:760px){
+  body.v2-shell{
+    --mobile-nav-height:58px;
+    --mobile-nav-gap:8px;
+    --mobile-nav-bottom:max(4px,var(--mobile-safe-bottom));
+    --mobile-chrome-clearance:calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + 12px);
+  }
+  body.v2-shell .mobile-refresh-slot{
+    display:flex;align-items:center;justify-content:center;flex:0 0 44px;min-width:44px;margin-left:auto
+  }
+  body.v2-shell .mobile-refresh-slot .directory-refresh{
+    width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px
+  }
+  /* Retain labels/timestamps in accessibility tree without a redundant row. */
+  body.v2-shell .mobile-compact-heading{
+    position:absolute!important;width:1px!important;height:1px!important;
+    padding:0!important;margin:-1px!important;overflow:hidden!important;
+    clip-path:inset(50%);white-space:nowrap;border:0!important
+  }
+  body.v2-shell .intro .v2-title-row{gap:10px}
+  body.v2-shell .intro .v2-title-row h1{min-width:0;font-size:clamp(1.52rem,6vw,1.85rem)}
+  body.v2-shell .intro .v2-title-row:has(#mobile-position-refresh:not([hidden])) h1{flex:1}
+  body.v2-shell #merchant-workspace .merchant-tab-toolbar{
+    display:flex;align-items:center;gap:8px;margin:0 0 12px
+  }
+  body.v2-shell #merchant-workspace .merchant-tab-toolbar .merchant-tabs{margin:0;min-width:0;flex-shrink:1}
+  body.v2-shell #merchant-workspace .merchant-tab-toolbar:has(#mobile-revenue-refresh:not([hidden])) .merchant-tabs{flex:1;width:auto}
+  body.v2-shell #merchant-workspace .merchant-tabs button{padding-inline:10px;min-height:38px;font-size:clamp(.75rem,3.3vw,.9rem)}
+  body.v2-shell .shell-nav,body.v2-shell .shell-nav.is-open{
+    inset:auto 12px var(--mobile-nav-bottom);padding:4px;border-radius:999px;min-height:var(--mobile-nav-height);
+    background:#fdfefb;box-shadow:0 4px 20px #153d2f20
+  }
+  body.v2-shell .shell-nav .shell-links{gap:2px;align-items:center}
+  body.v2-shell .shell-nav .shell-links a{
+    min-width:44px;min-height:48px;border-radius:999px;padding:4px 2px;gap:2px;font-size:10px
+  }
+  body.v2-shell .shell-nav .shell-links a svg{width:21px;height:21px}
+  body.v2-shell>main.shell-main{padding-bottom:var(--mobile-chrome-clearance)}
+  body.v2-shell:has(.v2-status-island:not([hidden]))>main.shell-main{padding-bottom:calc(var(--mobile-chrome-clearance) + 115px)}
+  html:has(body.v2-shell){scroll-padding-bottom:calc(max(4px,env(safe-area-inset-bottom,0px)) + 70px)}
+  html:has(body.v2-shell .v2-status-island:not([hidden])){scroll-padding-bottom:calc(max(4px,env(safe-area-inset-bottom,0px)) + 185px)}
+  body.v2-shell .v2-status-island{bottom:calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + 16px)}
+  body.v2-shell.mobile-keyboard-open .shell-nav{display:none!important}
+  body.v2-shell.mobile-keyboard-open>main.shell-main{padding-bottom:12px}
+  body.v2-shell.mobile-keyboard-open .v2-status-island{bottom:calc(var(--mobile-keyboard-offset,0px) + 16px)}
+  body.v2-shell.mobile-keyboard-open:has(.v2-status-island:not([hidden]))>main.shell-main{padding-bottom:115px}
+}
+@media(max-width:360px){
+  body.v2-shell .shell-nav,body.v2-shell .shell-nav.is-open{inset-inline:8px}
+  body.v2-shell .shell-nav .shell-links a{font-size:9px}
+  body.v2-shell .intro .v2-title-row:has(#mobile-position-refresh:not([hidden])) h1{font-size:1.42rem}
+}
+
+/* Contextual mobile header and a single, explicit Settings return to landing. */
+.mobile-dyad-logo,.mobile-home-return{display:none}
+#mobile-title-host[hidden],#desktop-home-brand[hidden],#page-title-home[hidden]{display:none!important}
+@media(max-width:760px){
+  body.v2-shell>header nav{gap:8px;padding:8px 12px;min-height:60px}
+  body.v2-shell>header nav>#mobile-title-host{
+    display:block;flex:1 1 auto;min-width:0;margin-right:auto
+  }
+  body.v2-shell>header nav>#mobile-title-host .v2-title-row{gap:6px;align-items:center}
+  body.v2-shell>header nav>#mobile-title-host h1{
+    flex:1 1 auto;min-width:0;font-size:clamp(1.02rem,4.6vw,1.36rem);line-height:1.18;
+    font-weight:740;letter-spacing:-.035em;color:#153d2f;margin:0;overflow-wrap:anywhere
+  }
+  body.v2-shell>header nav>#mobile-title-host .v2-back{
+    flex:0 0 34px;width:34px;height:34px;min-width:34px;min-height:34px;padding:6px
+  }
+  body.v2-shell>header nav>.tools{flex:0 1 auto;min-width:0;gap:6px;margin-left:auto}
+  body.v2-shell>header nav #wallet-toggle{
+    max-width:min(31vw,124px);min-width:42px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+    padding-inline:9px;font-size:.77rem
+  }
+  body.v2-shell>header nav #language{flex:none}
+  body.v2-shell #settings-view>#settings-heading{
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+  body.v2-shell .mobile-home-return{
+    display:flex;min-height:48px;color:#153d2f;text-decoration:none;align-items:center
+  }
+  body.v2-shell .mobile-home-return h3{margin:0}
+  body.v2-shell .mobile-home-return>span{font-size:1.5rem;line-height:1}
+  body.v2-shell .shell-nav .shell-links a[data-view=technology]>svg{display:none}
+  body.v2-shell .shell-nav .shell-links a>span.mobile-dyad-logo{
+    display:inline-flex;position:relative;width:22px;height:22px;overflow:visible;clip-path:none;
+    flex:0 0 22px;margin:0;gap:0;pointer-events:none
+  }
+  body.v2-shell .mobile-dyad-logo>i{width:50%;height:100%;display:block;transform-origin:center}
+  body.v2-shell .mobile-dyad-logo>i:first-child{border-radius:100% 0 0 100%/50% 0 0 50%;background:#d4edb7}
+  body.v2-shell .mobile-dyad-logo>i:last-child{border-radius:0 100% 100% 0/0 50% 50% 0;background:#83bba4}
+  body.v2-shell .shell-links a[data-view=technology][aria-current=page]{background:#153d2f;color:#f4f8f0}
+  @media(prefers-reduced-motion:no-preference){
+    .mobile-dyad-splitting .mobile-dyad-logo>i:first-child{animation:mobile-dyad-separate-left .56s cubic-bezier(.2,.7,.3,1) both}
+    .mobile-dyad-splitting .mobile-dyad-logo>i:last-child{animation:mobile-dyad-separate-right .56s cubic-bezier(.2,.7,.3,1) both}
+  }
+}
+@keyframes mobile-dyad-separate-left{0%,100%{transform:translateX(0)}45%{transform:translateX(-5px)}}
+@keyframes mobile-dyad-separate-right{0%,100%{transform:translateX(0)}45%{transform:translateX(5px)}}
+@media(max-width:360px){
+  body.v2-shell>header nav>#mobile-title-host .v2-title-row{gap:4px}
+  body.v2-shell>header nav>#mobile-title-host h1{font-size:1.02rem}
+  body.v2-shell>header nav>#mobile-title-host .v2-back{width:30px;height:30px;min-width:30px;min-height:30px;flex-basis:30px}
+  body.v2-shell>header nav>#mobile-title-host .mobile-refresh-slot{flex-basis:44px;min-width:44px}
+}
+@media(max-width:760px) and (hover:none){
+  body.v2-shell .shell-links a:not([aria-current=page]):hover{background:transparent;color:#53695d}
+}
