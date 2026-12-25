@@ -23,3 +23,7 @@ node checks/autopay-health.mjs
 node --experimental-transform-types checks/autopay-member-fee.mjs
 
 node checks/v2-member-fee.mjs
+
+node --experimental-transform-types checks/pay-wallet-v3.mjs
+node --experimental-transform-types checks/pay-wallet-v3-adversarial.mjs
+node --experimental-transform-types checks/pay-wallet-v3-recovery.mjs

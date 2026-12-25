@@ -1,3 +1,4 @@
+import {payWalletPath,createPayWalletApi,createPayWalletAccounting,validPayWalletRows} from './pay-wallet-api.mjs';
 import {autopayPath,createAutopayApi,createAutopayAccounting,validAutopayRows,validAutopayRevenue} from './autopay-api.mjs';
 import {createPay,manualPayBlocks,payMembershipKey,payAction,payMerchantRevenue,validPayments,validPayRevenue} from './evergreen-pay.mjs';
 import {createPartnerApi,partnerPath} from './partner-api.mjs';
@@ -57,12 +58,12 @@ export function checkEvergreenState(state) {
       new Set(state.shops.map(s=>walletIdentity(s.address).payment)).size !== state.shops.length ||
       new Set(state.shops.map(s=>walletIdentity(s.address).stake)).size !== state.shops.length ||
       (state.joins!=null && (!Array.isArray(state.joins)||state.joins.length>240||!state.joins.every(row=>hash32.test(row?.key)&&hash32.test(row?.txHash)&&index(row.until))||new Set(state.joins.map(row=>row.key)).size!==state.joins.length))||
-      !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
+      !validPayWalletRows(state.payWallets) || !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
       !state.consumed.every(r=>Array.isArray(r) && r.length===2 && /^[A-Za-z0-9_-]{22}$/.test(r[0]) && index(r[1]))) throw Error('state');
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -103,7 +104,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     const visible=offers=>offers.filter(o=>privateProfile||o.enabled!==false);
     return {id:shop.id,name:shop.name,activationFee:shop.activationFee===true,
       offers:visible(shop.offers).map(o=>({...getTier(o.id),...o,enabled:o.enabled!==false})),
-      payOffers:visible(shop.payOffers??[]).map(o=>({...o,enabled:o.enabled!==false,paymentDays:30}))};
+      payOffers:visible(shop.payOffers??[]).map(o=>({...o,enabled:o.enabled!==false,paymentDays:30,...(walletConfig?.uiEnabled?{recipientAddress:shop.address}:{})}))};
   };
   const listed=shop=>shop.public && [...shop.offers,...(shop.payOffers??[])].some(o=>o.enabled!==false);
   const retryDelay=attempt=>new Promise(resolve=>setTimeout(resolve,Math.min(1400,120*2**attempt)+Math.floor(Math.random()*80)));
@@ -199,15 +200,37 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   }
 
   const autopayChain=autopayFactory&&autopayFactory(mac);
-  const autopayAccounting=createAutopayAccounting({autopay:autopayChain,legacyAutopay:legacyAutopayFactory&&legacyAutopayFactory(mac),mac});
+  const legacyAccounting=createAutopayAccounting({autopay:autopayChain,legacyAutopay:legacyAutopayFactory&&legacyAutopayFactory(mac),mac});
   const manualBlocks=(state,shop,member)=>manualPayBlocks(state,shop,member,mac,clock());
-  const pay=createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting,recurringOnly:Boolean(autopayChain)&&!allowLegacyManualForMigrationFixture});
+  const walletChain=walletFactory&&walletFactory(mac);
+  const walletAccounting=createPayWalletAccounting({walletChain,mac,now:clock});
+  const autopayAccounting={
+    ...legacyAccounting,
+    async access(state,shop,member){return [...await legacyAccounting.access(state,shop,member),...await walletAccounting.access(state,shop,member)];},
+    async blocksManual(state,shop,member){return await legacyAccounting.blocksManual(state,shop,member)||await walletAccounting.blocksLegacy(state,shop,member);},
+    async revenue(state,shop){const a=await legacyAccounting.revenue(state,shop),b=await walletAccounting.revenue(state,shop);return {total:String(BigInt(a.total)+BigInt(b.total)),count:a.count+b.count,activePayments:[...new Set([...a.activePayments,...b.activePayments])],coverage:a.coverage==='all-recorded'&&b.coverage==='all-recorded'?'all-recorded':'retained-plus-new'};}
+  };
+  const walletApi=walletChain&&createPayWalletApi({walletChain,accounting:walletAccounting,legacyBlocks:async(state,shop,member)=>manualBlocks(state,shop,member)||await legacyAccounting.blocksManual(state,shop,member),read,write,retryDelay,clock,seal,open,reply,reject,allowsPayPortfolio,config:walletConfig??{},keeperNamespace});
+
+  const pay=createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting,recurringOnly:Boolean(autopayChain||walletChain)&&!allowLegacyManualForMigrationFixture});
   const partnerApi=createPartnerApi({config:partnerConfig,secret,read,consume,verifyProof,chain,clock});
-  const autopay=autopayChain&&createAutopayApi({autopay:autopayChain,accounting:autopayAccounting,manualBlocks,read,write,retryDelay,clock,seal,open,mac,
-    reply,reject,allowsPayPortfolio,enrollmentAllowed,keeperNamespace});
+  const autopay=autopayChain&&createAutopayApi({autopay:autopayChain,accounting:legacyAccounting,externalBlocks:walletAccounting.blocksLegacy,manualBlocks,read,write,retryDelay,clock,seal,open,mac,
+    reply,reject,allowsPayPortfolio,enrollmentAllowed:async terms=>!walletConfig?.writesEnabled&&await enrollmentAllowed(terms),keeperNamespace});
 
   return async function evergreen(req) {
     const url = new URL(req.url);
+    const walletRoute=payWalletPath.exec(url.pathname);
+    if(walletRoute){
+      const action=walletRoute[1];
+      if(!walletApi)return action==='terms'&&req.method==='GET'?reply({scheme:'dyad-pay-wallet-v3',uiEnabled:false,writesEnabled:false}):reject('wallet-disabled',503);
+      const method=action==='terms'?'GET':'POST';
+      if(req.method!==method)return reject('method',405);
+      if(method==='GET')return walletApi(action,{},url.origin);
+      if(req.headers.get('origin')!==url.origin)return reject('origin',403);
+      let input;try{input=await jsonBody(req);}catch{return reject('bad-request');}
+      const keeper=walletKeeperAccess?.(req,url.origin)===true;
+      return walletApi(action,input,url.origin,keeper);
+    }
     const autopayRoute=autopayPath.exec(url.pathname);
     if (autopayRoute) {
       const action=autopayRoute[1];
