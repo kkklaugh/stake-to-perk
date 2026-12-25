@@ -11,7 +11,7 @@ import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochRewa
 const copy = {
   payAutoRefund:['預計退款（不含手續費）','Refund (before network fee)'],payAutoDeposit:['預存總額','Total deposit'],
   payAutoLedger:['可退回的鏈上保留額','Refundable ledger reserve'],payAutoCollateral:['獨立抵押輸入（非費用）','Separate collateral input (not a fee)'],payAutoCollateralRisk:['交易失敗最高抵押損失','Maximum collateral at risk'],payAutoCollateralReturn:['抵押返還額','Collateral return'],
-  payAutoRemaining:['未使用訂閱費','Unused subscription funds'],payBudgetNetwork:['可退手續費預算','Refundable fee budget'],payBudgetNetworkCap:['每次扣款最多 1 tADA','Up to 1 tADA per charge'],payAutoFeeRemaining:['剩餘手續費預算','Unused fee budget'],payAutoFeePaid:['已確認扣款手續費','Confirmed charge fees'],payAutoRefundable:['可退回總額','Refundable balance'],payAutoWalletFee:['本次錢包交易費','Wallet transaction fee'],payAutoLegacy:['舊版授權 · 僅供退款','Legacy authorization · recovery only'],payAutoUnknownFees:['手續費資料尚未確認','Fee details not verified'],payAutoPeriodsLeft:['剩餘期數','Periods remaining'],payAutoPaidUntil:['已付資格至','Paid access until'],
+  payAutoRemaining:['未使用訂閱費','Unused subscription funds'],payBudgetNetwork:['可退手續費預算','Refundable fee budget'],payBudgetNetworkCap:['每次扣款最多 1 tADA','Up to 1 tADA per charge'],payAutoFeeRemaining:['剩餘手續費預算','Unused fee budget'],payAutoFeePaid:['已確認扣款手續費','Confirmed charge fees'],payAutoRefundable:['可退回總額（含保留額）','Total refundable (incl. reserve)'],payAutoWalletFee:['本次錢包交易費','Wallet transaction fee'],payAutoLegacy:['舊版授權 · 僅供退款','Legacy authorization · recovery only'],payAutoUnknownFees:['手續費資料尚未確認','Fee details not verified'],payAutoPeriodsLeft:['剩餘期數','Periods remaining'],payAutoPaidUntil:['已付資格至','Paid access until'],
   payAutoPending:['等待首期確認','Waiting for first confirmed payment'],payAutoDue:['等待定期扣款','Waiting for scheduled charge'],payAutoExhausted:['預存用完','Budget exhausted'],payAutoInactive:['會員尚未生效','Membership not active'],
   payAutoExpired:['授權到期','Authorization expired'],payAutoCancelled:['已取消授權','Authorization canceled'],payAutoDownload:['匯出退款復原收據','Export recovery receipt'],
   payAutoOpenPending:['已有自動續訂授權；請到我的訂閱管理。','An authorization exists. Manage it in My subscriptions.'],
@@ -985,10 +985,10 @@ function renderPayPositions(){
     if(feeDetails){
       fact('payAutoFeeRemaining',tAda(feeDetails.unusedFee));
       fact('payAutoFeePaid',tAda(feeDetails.networkFeePaid));
-      fact('payAutoRefundable',tAda(feeDetails.refundable));
     }else if(memberFeeRecord(item)){texts.append(make('p',t('payAutoUnknownFees')));}
     else if(item.recoveryReceipt?.scheme==='dyad-autopay-v1')texts.append(make('p',t('payAutoLegacy')));
     fact('payAutoLedger',amountOK(item.refundableLovelace)&&BigInt(item.refundableLovelace)>0n&&amountOK(item.reserveLovelace)?tAda(item.reserveLovelace):null);
+    if(feeDetails)fact('payAutoRefundable',tAda(feeDetails.refundable));
     fact('payAutoPeriodsLeft',Number.isSafeInteger(item.remainingCycles)?String(item.remainingCycles):null);
     fact('payAutoNext',item.nextDue?displayDate(item.nextDue):null);
     fact('payAutoPaidUntil',item.paidUntil?displayDate(item.paidUntil):null);
