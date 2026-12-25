@@ -93,7 +93,7 @@ export function createAutopayAccounting({autopay,legacyAutopay,mac}) {
   return {inspect,chainFor,blocksManual,access,revenue};
 }
 
-export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperNamespace}) {
+export function createAutopayApi({autopay,accounting,manualBlocks,externalBlocks=async()=>false,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperNamespace}) {
   const ownerKey = member => autopayOwnerKey(mac,member);
   const {terms}=autopay;
   const rows = state => (state.autopayVaults??[]).filter(row=>row.periodMs===terms.periodMs&&rowScheme(row)===terms.scheme);
@@ -125,7 +125,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
       if (!listed || !offerLocked(listed,claim)) return 'price-changed';
       if (!format(hash28,claim.memberPayment) || ownerKey({payment:claim.memberPayment})!==claim.key)
         return 'preview-expired';
-      if (manualBlocks(record.state,claim.shop,{payment:claim.memberPayment})) return 'pay-mode-conflict';
+      if (manualBlocks(record.state,claim.shop,{payment:claim.memberPayment})||await externalBlocks(record.state,claim.shop,{payment:claim.memberPayment})) return 'pay-mode-conflict';
       const all=record.state.autopayVaults??[];
       const existing=all.find(row=>row.id===claim.vaultId);
       if (existing) {
@@ -240,7 +240,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
         const merchant=walletIdentity(listed.merchant.address);
         if (isSelf(member,merchant)) return reject('same-role',409);
         const key=ownerKey(member);
-        if (manualBlocks(state,input.shop,member)) return reject('pay-mode-conflict',409);
+        if (manualBlocks(state,input.shop,member)||await externalBlocks(state,input.shop,member)) return reject('pay-mode-conflict',409);
         for (const row of (state.autopayVaults??[]).filter(row=>row.key===key && row.shop===input.shop)) {
           if ((await accounting.inspect(row,head)).blocking) return reject('autopay-open-pending',409);
         }

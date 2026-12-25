@@ -12,6 +12,7 @@ bash bootstrap.sh
 node checks/archive.mjs
 
 node checks/hosted-sign-data.mjs
+node checks/google-wallet-scope.mjs
 
 node checks/partner-api.mjs
 node checks/evergreen-pay.mjs
@@ -26,3 +27,7 @@ node checks/v2-member-fee.mjs
 node checks/v3-pay-wallet-ui.mjs
 node checks/v3-pay-wallet-actions.mjs
 node checks/v3-pay-wallet-ledger.mjs
+
+node --experimental-transform-types checks/pay-wallet-v3.mjs
+node --experimental-transform-types checks/pay-wallet-v3-adversarial.mjs
+node --experimental-transform-types checks/pay-wallet-v3-recovery.mjs

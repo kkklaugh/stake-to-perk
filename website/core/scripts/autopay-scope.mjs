@@ -1,3 +1,4 @@
+export const payWalletPreviewOrigin='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
 export const memberFeePreviewOrigin='https://stake-to-perk-preprod-git-staging-member-fee-uni-ser-vity.vercel.app';
 export const canonicalPreprod='https://stake-to-perk-preprod.vercel.app';
 export const legacyCatalogPath='dyad-evergreen-preprod/catalog-v1.json';
@@ -24,6 +25,19 @@ export function evergreenAutopayScope(env,origin) {
    enrollment:mode==='monthly'&&env.DYAD_AUTOPAY_ENROLLMENT==='1'});
  }
  if(!preview||origin===canonicalPreprod||env.DYAD_AUTOPAY_RELEASE_MODE)return denied;
+ if(env.VERCEL_GIT_COMMIT_REF==='staging-pay-wallet-v3'){
+  if(!enabled||env.DYAD_AUTOPAY_TEST_PERIOD!=='0'||!namespacePattern.test(ns??'')||
+     origin!==payWalletPreviewOrigin||origin!==env.DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN||
+     env.DYAD_AUTOPAY_ENROLLMENT!=='0')return denied;
+  // A separately provisioned, isolated Preview path. Never reuse the living
+  // V2 catalog or enable the Public/Production worker from this beta.
+  const uiEnabled=env.DYAD_PAY_WALLET_V3_UI==='1';
+  return result('dyad-evergreen-pay-wallet-v3-preview/'+ns+'/catalog-v1.json',{
+    enabled:true,periodMs:normalPeriodMs,namespace:ns,memberFee:true,enrollment:false,
+    walletV3:{uiEnabled,writesEnabled:uiEnabled&&env.DYAD_PAY_WALLET_V3_WRITES==='1',
+      chargesEnabled:uiEnabled&&env.DYAD_PAY_WALLET_V3_CHARGES==='1'}
+  });
+ }
  if(env.VERCEL_GIT_COMMIT_REF==='staging-member-fee'){
   if(!enabled||env.DYAD_AUTOPAY_TEST_PERIOD!=='0'||!namespacePattern.test(ns??'')||
      origin!==memberFeePreviewOrigin||origin!==env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_ORIGIN)return denied;

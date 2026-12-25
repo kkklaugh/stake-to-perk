@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {bindV3OwnerActions,payWalletIntent,stagedPayWalletOrigin,v3QuoteEnvelope} from '../extras/v2.pay-wallet-actions.mjs';
+import {V3_POLICY,V3_SCRIPT,V3_KEEPER} from '../extras/v2.pay-wallet-ledger.mjs';
+import {bindV3OwnerActions,payWalletIntent,stagedPayWalletOrigin,v3QuoteEnvelope,validV3RecoveryReceipt} from '../extras/v2.pay-wallet-actions.mjs';
 const url='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app/v2';
 assert(stagedPayWalletOrigin(url));for(const x of ['https://stake-to-perk-preprod.vercel.app',url.replace('https','http'),url.replace('.vercel.app','.vercel.app.fake.com'),url.replace('.vercel.app','.vercel.app:444')])assert(!stagedPayWalletOrigin(x));
-const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:true,policy:'a'.repeat(56)};
+const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:true,policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER,periodMs:2592000000};
 const owner='00'+'1'.repeat(112),id='b'.repeat(64),hash='c'.repeat(64),active={address:owner},state={state:'open',confirmed:true,walletId:id,spendableLovelace:'10000000',mandates:[]};
 const intent=payWalletIntent('withdraw',{value:'2.5'},state);
 assert.equal(intent.lovelace,'2500000');assert.throws(()=>payWalletIntent('withdraw',{value:'12'},state),/insufficient/);assert.throws(()=>payWalletIntent('open',{value:'10'},state));
@@ -16,10 +17,10 @@ const request=async(path,body)=>{requests.push(path);if(path.endsWith('withdraw-
 // orchestration coverage: reviewed real CBOR/receipt guard still mandatory.
 const guard={ready:()=>true,assertQuote:async()=>{assertions++;if(quoteReject)throw Error('fixture guard rejection');},assertAssembled:async()=>{assertions++;},confirmedReceipt:async(_p,r,s)=>r.status==='included'&&s.confirmed===true,expiredReceipt:async(_p,r,s)=>r.status==='expired'&&s?.openAbsent===true};
 const no=bindV3OwnerActions({request,context,storage,origin:()=>url,guard:null});assert.equal(no.enabled(terms),false);await assert.rejects(no.quote(terms,intent,state));assert.equal(signs,0);assert.equal(requests.length,0);
-const w=bindV3OwnerActions({request,context,storage,origin:()=>url,guard});assert(w.enabled(terms));assert(!w.enabled({...terms,writesEnabled:false}));await assert.rejects(w.sign(q,terms,state));assert.equal(signs,0);
+const w=bindV3OwnerActions({request,context,storage,origin:()=>url,guard});assert(w.enabled(terms));assert(!w.enabled({...terms,writesEnabled:false}));assert(w.enabled({...terms,writesEnabled:false},'withdraw'));assert(w.enabled({...terms,writesEnabled:false},'cancel'));assert(w.enabled({...terms,writesEnabled:false},'close'));assert(!w.enabled({...terms,writesEnabled:false},'mandate'));const recovery={version:1,network:'preprod',scheme:terms.scheme,policy:terms.policy,scriptAddress:terms.scriptAddress,keeperPayment:terms.keeperPayment,walletId:id,openTxHash:hash};assert(validV3RecoveryReceipt(recovery,terms,id,hash));assert(!validV3RecoveryReceipt({...recovery,keeperPayment:'0'.repeat(56)},terms,id,hash));await assert.rejects(w.sign(q,terms,state));assert.equal(signs,0);
 quoteReject=true;await assert.rejects(w.quote(terms,intent,state));quoteReject=false;assert.equal(signs,0);
 const preview=await w.quote(terms,intent,state);assert.equal(preview,q);assert.equal(signs,0);current={address:'00'+'2'.repeat(112)};await assert.rejects(w.sign(q,terms,state),/wallet-changed/);assert.equal(signs,0);current=active;
 await w.quote(terms,intent,state);mismatch=true;await assert.rejects(w.sign(q,terms,state),/assembly-mismatch/);assert.equal(submits,0);mismatch=false;
-await w.quote(terms,intent,state);const receipt=await w.sign(q,terms,state);assert.equal(receipt.txHash,hash);assert.equal(submits,1);assert.equal(store.size,1);await assert.rejects(w.quote(terms,intent,state),/pending-confirmation/);
+const pausedTerms={...terms,writesEnabled:false};await w.quote(pausedTerms,intent,state);const receipt=await w.sign(q,pausedTerms,state);assert.equal(receipt.txHash,hash);assert.equal(submits,1);assert.equal(store.size,1);await assert.rejects(w.quote(terms,intent,state),/pending-confirmation/);
 const reopened=bindV3OwnerActions({request,context,storage,origin:()=>url,guard});assert(reopened.pending(owner,terms));assert(await reopened.confirm(owner,terms,{...state,confirmed:false}));status='included';assert(await reopened.confirm(owner,terms,{...state,confirmed:false}));assert.equal(await reopened.confirm(owner,terms,state),null);assert.equal(store.size,0);
 console.log('V3 owner action orchestration: strict staging and terms, guarded preview, identity switch, wrong assembly denial, persisted ambiguous submission, confirmed-only cleanup. All mock; no real signature or transaction.');

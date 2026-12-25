@@ -1,4 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
+import {createPayWalletChain} from './pay-wallet-chain.mjs';
 import {createAutopayChain,memberFeeScheme} from './autopay-chain.mjs';
 import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
 import {createAutopayHealth,createAutopayHealthBridge} from './autopay-health.mjs';
@@ -22,15 +23,16 @@ export async function evergreen(req) {
   const preview=env.VERCEL_ENV==='preview';
   const live=env.VERCEL_ENV==='production';
   const normalPreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-normal';
+  const v3Preview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-pay-wallet-v3';
   const feePreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-member-fee';
   const {origin,protocol}=new URL(req.url);
   const scope=evergreenAutopayScope(env,origin);if(!scope.allowed)return unavailable();
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
   if(scope.readOnly&&!freezeReadOnlyRequest(req))return Response.json({code:'maintenance'},{status:503,headers:{'cache-control':'no-store'}});
-  const key=feePreview?env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET:normalPreview?env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET:preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
+  const key=v3Preview?env.DYAD_PAY_WALLET_V3_PREVIEW_SECRET:feePreview?env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET:normalPreview?env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET:preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
   if (!/^[a-f0-9]{64}$/.test(key??'') || key===env.DYAD_CATALOG_SIGNING_SECRET ||
-      (preview && key===env.DYAD_EVERGREEN_SECRET) || (normalPreview&&key===env.DYAD_EVERGREEN_PREVIEW_SECRET) || (feePreview&&(key===env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET||key===env.DYAD_EVERGREEN_PREVIEW_SECRET)) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
+      (preview && key===env.DYAD_EVERGREEN_SECRET) || (normalPreview&&key===env.DYAD_EVERGREEN_PREVIEW_SECRET) || (feePreview&&(key===env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET||key===env.DYAD_EVERGREEN_PREVIEW_SECRET)) || (v3Preview&&[env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET,env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET,env.DYAD_EVERGREEN_PREVIEW_SECRET].includes(key)) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
 
   // Production reuses the independently authorized catalog store under a separate path.
   // Preview requires that canonical ID for comparison and never inherits it for writes.
@@ -48,15 +50,28 @@ export async function evergreen(req) {
     // All routes, including independent keeper and cancellation, use a validated
     // migrated catalog; no missing-file fallback or unvalidated first write.
     if(scope.migrated)await store.read();
-    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(feePreview?env.DYAD_PARTNER_MEMBER_FEE_PREVIEW_CONFIG:normalPreview?env.DYAD_PARTNER_NORMAL_PREVIEW_CONFIG:preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
+    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(v3Preview?env.DYAD_PARTNER_PAY_WALLET_V3_PREVIEW_CONFIG:feePreview?env.DYAD_PARTNER_MEMBER_FEE_PREVIEW_CONFIG:normalPreview?env.DYAD_PARTNER_NORMAL_PREVIEW_CONFIG:preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
     const secret=Buffer.from(key,'hex');
     const chain=evergreenChain(fetch,Date.now,secret);
     // The short clock can only be selected in the isolated Preview environment.
     const autopayFactory=scope.enabled ?
       mac=>createAutopayChain({period:scope.periodMs,...(scope.memberFee?{version:memberFeeScheme}:{}),tip:chain.tip,mac}) : undefined;
     const legacyAutopayFactory=scope.enabled&&scope.memberFee ? mac=>createAutopayChain({period:scope.periodMs,tip:chain.tip,mac}) : undefined;
+    const walletFactory=scope.walletV3?mac=>{
+      if(env.DYAD_PAY_WALLET_V3_KEEPER_PAYMENT!=='3c3a9145f59b5b57d597ce1f680006335bded2d09f69b3d76c4ac380'||
+         env.DYAD_PAY_WALLET_V3_POLICY!=='442f43d96203395fbaa384afbfbea147434901db7ff9b75811d367b4'||
+         env.DYAD_PAY_WALLET_V3_SCRIPT_ADDRESS!=='addr_test1wpzz7s7evgpnjha65wz2l0a759r5xjgpmdllnd6cz8fk0dq62t8l3')throw Error('wallet-policy-pin');
+      return createPayWalletChain({tip:chain.tip,mac,keeperPayment:env.DYAD_PAY_WALLET_V3_KEEPER_PAYMENT,expectedPolicy:env.DYAD_PAY_WALLET_V3_POLICY,expectedAddress:env.DYAD_PAY_WALLET_V3_SCRIPT_ADDRESS});
+    }:undefined;
+    const walletToken=env.DYAD_PAY_WALLET_V3_PREVIEW_KEEPER_TOKEN;
+    const walletKeeperAccess=scope.walletV3&&oidc&&origin===env.DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN&&keeperToken.test(walletToken??'')&&
+      ![key,env.DYAD_EVERGREEN_SECRET,env.DYAD_EVERGREEN_PREVIEW_SECRET,env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET,
+        env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET,env.DYAD_CATALOG_SIGNING_SECRET,env.DYAD_AUTOPAY_KEEPER_TOKEN,
+        env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN].includes(walletToken)?
+      (request,requestOrigin)=>{const supplied=request.headers.get('x-dyad-keeper-token');return requestOrigin===origin&&keeperToken.test(supplied??'')&&
+        timingSafeEqual(Buffer.from(supplied,'hex'),Buffer.from(walletToken,'hex'));}:undefined;
     const token=live?env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN:feePreview?env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN:normalPreview?env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN:env.DYAD_AUTOPAY_KEEPER_TOKEN;
-    const keeperAccess=scope.enabled && oidc && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
+    const keeperAccess=!scope.walletV3 && scope.enabled && oidc && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
       keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_EVERGREEN_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET &&
       (!live||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN) &&
       (!normalPreview||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN) && (!feePreview||token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN) ?
@@ -84,7 +99,7 @@ export async function evergreen(req) {
       if(!health||!keeperAccess)return false;
       try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
     }:()=>scope.enrollment;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed})(req);
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig:scope.walletV3,walletKeeperAccess})(req);
   } catch { return unavailable(); }
 }
 

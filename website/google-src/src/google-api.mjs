@@ -3,6 +3,8 @@ import {verifyWalletProof} from './wallet-proof.mjs';
 
 export const googlePreviewHost='stake-to-perk-preprod-google-preview.vercel.app';
 export const googlePublicHost='stake-to-perk-preprod.vercel.app';
+export const googleWalletV3Origin='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
+const googleWalletV3Host=new URL(googleWalletV3Origin).host;
 const prefix='/api/google-wallet/';
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
 const json=(data,status=200)=>Response.json(data,{status,headers});
@@ -51,9 +53,15 @@ async function readFunding(request,fetchPreprod) {
 export async function googleWalletApi(request,env=process.env,fetchPreprod=fetch) {
   const url=new URL(request.url);
   if(!url.pathname.startsWith(prefix))return undefined;
-  const allowedHost=env.VERCEL_ENV==='production'
-    ? url.host===googlePublicHost
-    : env.VERCEL_ENV==='preview'&&[env.VERCEL_URL,googlePreviewHost].includes(url.host);
+  // The fixed V3 beta alias is separately whitelisted in the hosted wallet
+  // project. It is never covered by the generic deployment-host exception,
+  // even if an unrelated preview's runtime VERCEL_URL has that hostname.
+  const allowedHost=url.host===googleWalletV3Host
+    ? env.VERCEL_ENV==='preview'&&env.VERCEL_GIT_COMMIT_REF==='staging-pay-wallet-v3'&&
+      env.DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN===googleWalletV3Origin&&url.origin===googleWalletV3Origin
+    : env.VERCEL_ENV==='production'
+      ? url.host===googlePublicHost
+      : env.VERCEL_ENV==='preview'&&[env.VERCEL_URL,googlePreviewHost].includes(url.host);
   if(url.protocol!=='https:'||!allowedHost)return json({code:'not-found'},404);
   const projectId=env.DYAD_GOOGLE_PROJECT_ID;
   if(url.pathname===prefix+'config'){

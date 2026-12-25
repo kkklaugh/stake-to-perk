@@ -1,6 +1,7 @@
 // Owner-side Pay Smart Wallet V3 transaction orchestration.
 // No operation is permitted without exact isolated-host gating and a separate
 // reviewed CBOR/state guard. It never creates a signer or bypasses wallet consent.
+import {pinnedV3Terms} from './v2.pay-wallet-ledger.mjs';
 const HOST='stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
 const API='/api/v3/pay-wallet',SCHEME='dyad-pay-wallet-v3';
 const actions=new Set(['open','topup','withdraw','mandate','cancel','close']);
@@ -13,6 +14,7 @@ const qty=v=>{if(typeof v!=='string'||!/^\d{1,7}(?:\.\d{1,6})?$/.test(v.trim()))
 export function stagedPayWalletOrigin(url=globalThis.location?.href){
  try{const u=new URL(url);return u.protocol==='https:'&&u.hostname===HOST&&!u.port&&!u.username&&!u.password;}catch{return false;}
 }
+export function validV3RecoveryReceipt(v,terms,walletId,openTxHash=null){return pinnedV3Terms(terms)&&v?.version===1&&v.network==='preprod'&&v.scheme===SCHEME&&v.policy===terms.policy&&v.scriptAddress===terms.scriptAddress&&v.keeperPayment===terms.keeperPayment&&hex64(v.walletId)&&v.walletId===walletId&&hex64(v.openTxHash)&&(!openTxHash||v.openTxHash===openTxHash);}
 export function payWalletIntent(action,draft,state){
  if(!actions.has(action))throw Error('invalid-action');
  const selected=draft?.selection,body={action};
@@ -50,14 +52,14 @@ function pendingReceipt(v,owner,policy){return v?.owner===owner&&v.policy===poli
 export function bindV3OwnerActions({request,context,guard,storage=globalThis.localStorage,origin=()=>globalThis.location?.href}){
  let flight=null,prepared=null;
  const kid=()=>context()?.active??null;
- const enabled=terms=>stagedPayWalletOrigin(origin())&&terms?.network==='preprod'&&terms.scheme===SCHEME&&terms.uiEnabled===true&&terms.writesEnabled===true&&hex56(terms.policy)&&guard?.ready?.()===true&&typeof guard?.assertQuote==='function'&&typeof guard?.assertAssembled==='function'&&typeof guard?.confirmedReceipt==='function'&&typeof guard?.expiredReceipt==='function';
+ const enabled=(terms,action='open')=>stagedPayWalletOrigin(origin())&&pinnedV3Terms(terms)&&actions.has(action)&&terms.uiEnabled===true&&(['cancel','withdraw','close'].includes(action)||terms.writesEnabled===true)&&hex56(terms.policy)&&guard?.ready?.()===true&&typeof guard?.assertQuote==='function'&&typeof guard?.assertAssembled==='function'&&typeof guard?.confirmedReceipt==='function'&&typeof guard?.expiredReceipt==='function';
  const assertCurrent=async captured=>{const now=context();if(!now?.accessPass||now.active!==captured.active||typeof now.snapshot!=='function'||typeof now.sign!=='function'||typeof now.submit!=='function')throw Error('wallet-changed');const snap=await now.snapshot({identityOnly:true});if(kid()!==captured.active||snap.networkId!==0||snap.changeAddress!==captured.owner)throw Error('wallet-changed');return now;};
  async function capture(){const ctx=context();if(!ctx?.accessPass||!ctx.active||typeof ctx.snapshot!=='function')throw Error('wallet-changed');const wallet=await ctx.snapshot({identityOnly:true});if(kid()!==ctx.active||wallet.networkId!==0||!address(wallet.changeAddress))throw Error('wallet-changed');return {active:ctx.active,owner:wallet.changeAddress};}
  function pending(owner,terms){if(!address(owner)||!hex56(terms?.policy))return null;const raw=storage.getItem(pendingKey(owner,terms.policy));if(raw===null)return null;const verified=pendingReceipt(JSON.parse(raw),owner,terms.policy);if(!verified)throw Error('pending-storage');return verified;}
  function writePending(v){storage.setItem(pendingKey(v.owner,v.policy),JSON.stringify(v));if(!pendingReceipt(JSON.parse(storage.getItem(pendingKey(v.owner,v.policy))),v.owner,v.policy))throw Error('pending-storage');}
  const clear=()=>{prepared=null;};
  async function quote(terms,intent,state){
-  if(!enabled(terms)||flight)throw Error('unavailable');prepared=null;const token=flight={};
+  if(!enabled(terms,intent.action)||flight)throw Error('unavailable');prepared=null;const token=flight={};
   try{const captured=await capture();if(pending(captured.owner,terms))throw Error('pending-confirmation');const ctx=await assertCurrent(captured);const wallet=await ctx.snapshot({allowEmpty:false});if(wallet.changeAddress!==captured.owner||wallet.networkId!==0||!Array.isArray(wallet.utxos)||!wallet.utxos.length||kid()!==captured.active)throw Error('wallet-changed');
    const {action,recipientAddress:expectedRecipient,...body}=intent;const result=v3QuoteEnvelope(await request(API+'/'+action+'-quote',{...body,wallet,accessPass:ctx.accessPass}),terms,intent);await assertCurrent(captured);
    await guard.assertQuote(result,terms,intent,wallet,state);await assertCurrent(captured);
@@ -65,7 +67,7 @@ export function bindV3OwnerActions({request,context,guard,storage=globalThis.loc
   }finally{if(token===flight)flight=null;}
  }
  async function sign(expected,terms,currentState){
-  if(!enabled(terms)||flight||prepared?.result!==expected||prepared.terms.policy!==terms.policy)throw Error('quote-stale');
+  if(!enabled(terms,expected?.action)||flight||prepared?.result!==expected||prepared.terms.policy!==terms.policy)throw Error('quote-stale');
   const p=prepared,token=flight={};prepared=null;
   try{
    const ctx=await assertCurrent(p.captured);if(pending(p.captured.owner,p.terms))throw Error('pending-confirmation');
@@ -78,7 +80,8 @@ export function bindV3OwnerActions({request,context,guard,storage=globalThis.loc
    if(a?.scheme!==SCHEME||a.action!==p.result.action||a.walletId!==p.result.walletId||a.txHash!==p.result.txHash||!bytes(a.signedCbor))throw Error('assembly-mismatch');
    await guard.assertAssembled(p.result.unsignedCbor,a.signedCbor,p.result.txHash);
    const current=await assertCurrent(p.captured);
-   const receipt={owner:p.captured.owner,scheme:SCHEME,policy:p.terms.policy,walletId:a.walletId,action:a.action,txHash:a.txHash,expiresAtSlot:p.result.expiresAtSlot};writePending(receipt);
+   if(a.action==='open'&&!validV3RecoveryReceipt(a.recoveryReceipt,p.terms,a.walletId,a.txHash))throw Error('recovery-receipt-mismatch');
+   const receipt={owner:p.captured.owner,scheme:SCHEME,policy:p.terms.policy,walletId:a.walletId,action:a.action,txHash:a.txHash,expiresAtSlot:p.result.expiresAtSlot,...(a.action==='open'?{recoveryReceipt:a.recoveryReceipt}:{})};writePending(receipt);
    try{await current.submit(a.signedCbor);}catch{/* The transaction may have reached Preprod. The receipt remains pending. */}
    return receipt;
   }finally{if(token===flight)flight=null;}
