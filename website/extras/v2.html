@@ -75,6 +75,7 @@
 <button type="button" data-market-mode="yield" aria-pressed="false" aria-label="Yield">Yield</button>
 </div>
 <p id="tier-mainnet" class="portal-inline-status"></p>
+<div id="mode-intro" class="mode-intro"><div><strong id="mode-heading"></strong><span id="mode-description"></span></div><span class="mode-label" id="mode-unit"></span></div>
 <div class="directory-grid" id="stake-directory">
 <div class="directory-shared" tabindex="0" role="region" aria-labelledby="directory-heading">
 <p id="shared-help" role="status"></p>
@@ -90,7 +91,7 @@
 <div><span data-text="stakeTotal"></span><strong id="subscription-total">—</strong><small data-text="principalStillYours"></small></div>
 <div class="subscription-count"><strong id="subscription-count"></strong><span data-text="positionCount"></span></div>
 </div>
-<div id="positions"></div>
+<div id="positions"></div><section id="pay-memberships" class="pay-memberships" hidden><div class="events-head"><h3 data-text="payMemberships"></h3><button id="pay-verify" type="button" data-text="payVerify" hidden></button></div><div id="pay-positions"></div></section>
 <section id="subscription-events" class="subscription-events" hidden aria-labelledby="subscription-events-heading">
 <div class="events-head"><h3 id="subscription-events-heading" data-text="eventsHeading"></h3><span data-text="eventsCurrent"></span></div>
 <div id="subscription-event-list" class="subscription-event-list"></div>
@@ -120,11 +121,11 @@
 <button type="button" id="load-profile" data-text="loadProfile"></button></div>
 </section>
 <section class="portal-panel" aria-labelledby="plan-panel-heading">
-<h2 id="plan-panel-heading" data-text="managePlans"></h2>
+<div class="plan-heading"><h2 id="plan-panel-heading" data-text="managePlans"></h2><div id="merchant-mode-switch" class="market-mode-switch merchant-mode-switch" data-active="1" role="group" aria-label="Subscription mode"><button type="button" data-merchant-mode="pay" aria-pressed="false">Pay</button><button type="button" data-merchant-mode="stake" aria-pressed="true">Stake</button></div></div><p id="plan-mode-help" class="portal-inline-status"></p>
 <p id="merchant-tier-mainnet" class="portal-inline-status" hidden></p>
 <form id="evergreen-merchant">
 
-<div id="tier-fields"></div>
+<div id="tier-fields"></div><div id="pay-tier-fields" hidden></div>
 <label class="activation-setting"><input id="activation-fee" type="checkbox"><span data-text="activationSetting"></span><button type="button" class="activation-info" aria-label="Activation fee" title="Activation fee" data-text="activationHelpIcon">?</button></label>
 <p id="activation-help" class="activation-help" data-text="activationHelp" hidden></p>
 <div class="tools portal-primary-actions"><button id="publish-tiers" type="submit" data-text="publish"></button>
@@ -142,6 +143,7 @@
 <article class="revenue-card"><span data-text="rewardHeading">預估涓流費用</span><strong id="revenue-stream">—</strong><small id="revenue-stream-note"></small></article>
 <article class="revenue-card"><span data-text="revenueActivation">啟用費已入帳</span><strong id="revenue-activation">—</strong><small data-text="revenueActivationNote">已核對的 V2 實際付款</small></article>
 </div>
+<div id="pay-revenue-connect" class="pay-revenue-connect" hidden><p data-text="payRevenueAuth"></p><button id="pay-revenue-verify" type="button" data-text="payVerify"></button></div><section id="pay-revenue" class="pay-revenue" hidden><div class="revenue-card"><span data-text="payRevenueTitle"></span><strong id="pay-revenue-total">—</strong><small id="pay-revenue-note" data-text="payRevenueNote"></small></div><div class="revenue-card"><span data-text="payRevenueMembers"></span><strong id="pay-revenue-members">—</strong><small data-text="payRevenueMembersNote"></small></div></section>
 <div class="revenue-detail-grid">
 <section class="revenue-card"><div class="revenue-card-heading"><h3 data-text="revenueStake">目前質押與會員</h3><span id="revenue-members"></span></div>
 <strong id="revenue-principal">—</strong>

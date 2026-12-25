@@ -858,3 +858,46 @@ body.v2-shell .market-mode-switch button:focus-visible{outline:2px solid #315b47
   body.v2-shell .event-mark,body.v2-shell .event-calendar{width:36px;height:36px}
 }
 @media(prefers-reduced-motion:reduce){body.v2-shell .shell-links a{transition:none}}
+
+/* Pay and Stake share the workspace, but payments are distinct from stake principal. */
+.mode-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:18px;background:#edf4e8;color:#173b30}
+.mode-intro>div{display:grid;gap:5px;min-width:0}
+.mode-intro strong{font-size:1rem;font-weight:750}
+.mode-intro div span{font-size:.78rem;line-height:1.45;color:#486251}
+.mode-label{font-size:.72rem;font-weight:650;white-space:nowrap;color:#3e554a;background:#d7e8d8;padding:7px 10px;border-radius:999px}
+.plan-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+body.v2-shell .merchant-mode-switch{width:min(100%,200px);grid-template-columns:repeat(2,minmax(0,1fr));align-self:center}
+body.v2-shell .merchant-mode-switch::before{width:calc((100% - 8px)/2)}
+#pay-tier-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#tier-fields[hidden],#pay-tier-fields[hidden],.activation-setting[hidden],.pay-memberships[hidden]{display:none!important}
+.evergreen-tier label[data-amount-copy]{font-size:.77rem;color:#3e554a;margin:4px 0 0}
+.tier-input-wrap{display:flex;align-items:center;gap:4px;padding:2px 8px;border-radius:12px;background:#f7faf3}
+body.v2-shell .tier-input-wrap input{width:100%;min-width:0;padding:8px 2px;font-size:1.1rem;font-weight:730;background:transparent;color:#153d2f;border:0;font-variant-numeric:tabular-nums}
+.tier-input-wrap span{font-size:.7rem;font-weight:650;white-space:nowrap;color:#486251}
+.plan-period{font-size:.68rem;font-weight:550;white-space:nowrap}
+.pay-memberships{display:grid;gap:10px;margin-top:16px}
+#pay-positions{display:grid;gap:8px}
+.pay-position-card{display:grid;gap:10px;border-radius:20px;background:#f9fcf7;padding:14px 16px;color:#153d2f}
+.pay-position-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pay-position-top h4{margin:0;font-size:1rem;overflow-wrap:anywhere}
+.pay-position-top p{margin:4px 0 0;color:#486251;font-size:.78rem}
+.pay-position-top strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+  #pay-tier-fields,#tier-fields{grid-template-columns:1fr}
+  .mode-intro{padding:12px 14px;gap:8px}
+  .mode-label{padding:6px 8px;font-size:.7rem}
+  body.v2-shell .merchant-mode-switch{width:100%}
+  .pay-position-card{background:#e9f0e8}
+}
+body.v2-shell #pay-memberships{margin:12px 0 0;border:0;box-shadow:none;padding:0;background:transparent}
+body.v2-shell .pay-position-top strong.pay-position-price{background:none;border:0;padding:0;color:#153d2f;font-size:1rem;font-weight:750}
+.pay-position-top>div{min-width:0}
+@media(max-width:380px){.pay-position-top{display:grid;grid-template-columns:1fr;gap:6px}.pay-position-top strong{font-size:1.08rem}}
+.pay-revenue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.pay-revenue[hidden]{display:none!important}
+body.v2-shell .pay-revenue .revenue-card{background:#e2eedb;color:#153d2f;border:0;box-shadow:none}
+@media(max-width:380px){.pay-revenue{grid-template-columns:1fr}}
+.pay-revenue-connect{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;color:#486251}
+.pay-revenue-connect[hidden],#pay-verify[hidden]{display:none!important}
+body.v2-shell #pay-verify,body.v2-shell #pay-revenue-verify{border:0;border-radius:999px;background:#414b45;color:#fff;padding:8px 13px;font-size:.8rem;white-space:nowrap}
+.pay-revenue-connect p{font-size:.8rem;margin:0}
