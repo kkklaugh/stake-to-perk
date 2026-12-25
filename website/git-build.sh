@@ -8,6 +8,7 @@ curl -fLsS --retry 2 --max-time 90 "https://github.com/aiken-lang/aiken/releases
 echo "c378acccdaf9533f3375ea623c948d3dcb21f7e8c5ecbb741162c53653470b13  .work/tools/$archive" | sha256sum -c -
 tar -xzf ".work/tools/$archive" -C .work/tools aiken-x86_64-unknown-linux-musl/aiken
 export AIKEN="$PWD/.work/tools/aiken-x86_64-unknown-linux-musl/aiken"
+npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
 bash bootstrap.sh
 node checks/archive.mjs
 
@@ -23,3 +24,8 @@ node checks/autopay-health.mjs
 node --experimental-transform-types checks/autopay-member-fee.mjs
 
 node checks/v2-member-fee.mjs
+
+node ops/catalog-migration-check.mjs
+node ops/catalog-migration-release-check.mjs
+
+node ops/catalog-migration-runtime-check.mjs

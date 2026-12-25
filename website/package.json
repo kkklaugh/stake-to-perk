@@ -1,1 +1,1 @@
-{"name":"dyad-preprod","private":true,"type":"module","engines":{"node":"24.x"}}
+{"name":"dyad-preprod","private":true,"type":"module","engines":{"node":"24.x"},"dependencies":{"@vercel/blob":"2.9.0","@vercel/oidc":"6.0.1","@vercel/schedules":"0.1.0"}}

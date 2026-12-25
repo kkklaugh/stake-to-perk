@@ -1,4 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
+import {migrationFreezeResponse} from './migration-freeze-response.mjs';
 import {createAutopayChain,memberFeeScheme} from './autopay-chain.mjs';
 import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
 import {createAutopayHealth,createAutopayHealthBridge} from './autopay-health.mjs';
@@ -27,7 +28,7 @@ export async function evergreen(req) {
   const scope=evergreenAutopayScope(env,origin);if(!scope.allowed)return unavailable();
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
-  if(scope.readOnly&&!freezeReadOnlyRequest(req))return Response.json({code:'maintenance'},{status:503,headers:{'cache-control':'no-store'}});
+  if(scope.readOnly&&!freezeReadOnlyRequest(req))return migrationFreezeResponse(req,env);
   const key=feePreview?env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET:normalPreview?env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET:preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
   if (!/^[a-f0-9]{64}$/.test(key??'') || key===env.DYAD_CATALOG_SIGNING_SECRET ||
       (preview && key===env.DYAD_EVERGREEN_SECRET) || (normalPreview&&key===env.DYAD_EVERGREEN_PREVIEW_SECRET) || (feePreview&&(key===env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET||key===env.DYAD_EVERGREEN_PREVIEW_SECRET)) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
@@ -42,9 +43,11 @@ export async function evergreen(req) {
     const oidc = productionId && id && !other.includes(id) && await getVercelOidcToken();
     // The first signed write can create the path with allowOverwrite:false.
     // Once present, privateStore updates it only with the observed ETag.
-    const store = oidc ? privateStore(id,oidc,{path:scope.path,
+    const backingStore = oidc ? privateStore(id,oidc,{path:scope.path,
       initial:scope.migrated?unavailableStore:emptyEvergreen,
       validate:state=>requireMonthlyCatalog(checkEvergreenState(state),scope)}) : disabledStore;
+    // Defense in depth: freeze must have no mutable store, even through a misclassified read route.
+    const store=scope.readOnly?{read:()=>backingStore.read(),write:unavailableStore}:backingStore;
     // All routes, including independent keeper and cancellation, use a validated
     // migrated catalog; no missing-file fallback or unvalidated first write.
     if(scope.migrated)await store.read();
