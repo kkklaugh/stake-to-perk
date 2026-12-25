@@ -68,19 +68,29 @@ export function assertAutopayQuoteRisk(quote,payerAddress,utxos){
 
 // These policy IDs and addresses are derived from the pinned v1 blueprint
 // during the 5-minute/30-day offline transaction acceptance test.
-const pinnedPolicies={
+const legacyPolicies={
  300000:{policy:"a5b0b29a507bb148450acf5be1f40cc14278dfe2d0cc0effc624a60b",scriptAddress:"addr_test1wzjmpv562pamzjz9pt84hc05pnq5y7xlutgvcrhlccj2vzc4r5tsq"},
  2592000000:{policy:"427435c967d0411e8ce7e5632976d9adbdd841b59b7dccad9f43c35c",scriptAddress:"addr_test1wpp8gdwfvlgyz85vuljkx2tkmxkmmkzpkkdhmn9dnapuxhqc40wrj"}
 };
+const memberFeePolicies={
+ 300000:{policy:"ee21cdcc7d09dc0198c0683282f8f41196a94168aa06da8162b02934",scriptAddress:"addr_test1wrhzrnwv05yacqvccp5r9qhc7sged22pdz4qdk5pv2czjdq78ch3n"},
+ 2592000000:{policy:"314dcd30549f97de5d93d15cbd559597d425fcc314efc4175e86e83b",scriptAddress:"addr_test1wqc5mnfs2j0e0hjaj0g4e024jktagf0ucv2wl3qht6rwswcf9gmxx"}
+};
+const memberFeeScheme='dyad-autopay-member-fee-v2';
 export function assertPinnedAutopayTerms(terms){
- const expected=pinnedPolicies[terms?.periodMs];
+ const v2=terms?.scheme===memberFeeScheme;
+ if(v2&&(terms.feePayer!=='member-vault'||terms.feeBudgetPerCycleLovelace!=='1000000'||terms.reserveLovelace!=='5000000'||
+   terms.minCycles!==1||terms.maxCycles!==6))throw Error("Unknown member fee authorization");
+ if(!v2&&terms?.scheme!==undefined&&terms?.scheme!=='dyad-autopay-v1')throw Error("Unknown autopay policy/version");
+ const expected=(v2?memberFeePolicies:legacyPolicies)[terms?.periodMs];
  if(!expected||terms.policy!==expected.policy||terms.scriptAddress!==expected.scriptAddress)throw Error("Unknown autopay policy/version");
  return true;
 }
 export function assertAutopayWalletIntent(quote,terms,intent,wallet,payerAddress){
  assertPinnedAutopayTerms(terms);
  const body=Serialization.Transaction.fromCbor(quote.unsignedCbor).body(),unit=terms.policy+quote.vaultId;
- const opening=intent.action==='autopay-open';
+ const opening=intent.action==='autopay-open',v2=terms.scheme===memberFeeScheme;
+ if(v2&&(quote.scheme!==memberFeeScheme||quote.feePayer!=='member-vault'))throw Error('Unexpected authorization scheme');
  const mint=body.mint(),outputs=body.outputs(),change=out=>out.toCore().address===payerAddress&&!out.amount().multiasset()?.size&&!out.datum()&&!out.scriptRef();
  const key=i=>i.transactionId()+'#'+i.index().toString();
  const known=new Set(wallet.utxos.map(raw=>key(Serialization.TransactionUnspentOutput.fromCbor(raw).input())));
@@ -97,7 +107,7 @@ export function assertAutopayWalletIntent(quote,terms,intent,wallet,payerAddress
    const fields=(data,length)=>{const c=data?.asConstrPlutusData();if(!c||c.getAlternative()!==0n||c.getData().getLength()!==length)throw Error("Authorization datum mismatch");return c.getData();};
    const bytes=(data)=>Array.from(data?.asBoundedBytes()??[],byte=>byte.toString(16).padStart(2,'0')).join('');
    const n=(data)=>data?.asInteger();
-   const outer=fields(vault.datum()?.asInlineData(),4),v=fields(outer.get(0),10);
+   const outer=fields(vault.datum()?.asInlineData(),v2?5:4),v=fields(outer.get(0),10);
    const refund=fields(v.get(1),2),refundPayment=bytes(fields(refund.get(0),1).get(0));
    const refundStake=bytes(fields(fields(fields(refund.get(1),1).get(0),1).get(0),1).get(0));
    const payer=wallet.changeAddress;
@@ -106,10 +116,18 @@ export function assertAutopayWalletIntent(quote,terms,intent,wallet,payerAddress
       n(v.get(5))!==BigInt(intent.lovelace)||n(v.get(6))!==BigInt(intent.cycles)||n(v.get(7))!==BigInt(quote.firstDue)||
       n(v.get(8))!==BigInt(quote.expiresAt)||bytes(outer.get(1))!==quote.vaultId||n(outer.get(2))!==0n||n(outer.get(3))!==n(v.get(7)))
      throw Error("Authorization datum does not match user intent");
+   if(v2){
+     const principal=BigInt(intent.lovelace)*BigInt(intent.cycles),fees=1000000n*BigInt(intent.cycles);
+     if(BigInt(quote.paymentPrincipalLovelace)!==principal||BigInt(quote.feeBudgetLovelace)!==fees||
+        BigInt(quote.depositLovelace)!==5000000n+principal+fees||n(outer.get(4))!==fees)
+       throw Error("Authorization fee reserve mismatch");
+   }
  }else if(intent.action==='autopay-cancel'){
    if(quote.vaultId!==intent.vaultId||outputs.some(out=>!change(out))||
       outputs.filter(out=>out.amount().coin()===BigInt(quote.refundLovelace)).length!==1)
      throw Error("Refund must return to original member wallet");
+   if(v2&&(BigInt(quote.refundLovelace)!==5000000n+BigInt(quote.remainingLovelace)+BigInt(quote.feeRemainingLovelace)||
+      quote.refundLovelace!==intent.refundLovelace))throw Error("Refund fee reserve mismatch");
  }else throw Error("Unknown autopay action");
  return true;
 }

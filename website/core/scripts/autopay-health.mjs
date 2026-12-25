@@ -11,8 +11,8 @@ export function createAutopayHealth({url,readToken,namespace,journalNamespace,fe
     if(endpoint.protocol!=='https:'||!/^([a-z0-9-]+\.)+upstash\.io$/.test(endpoint.hostname)||
        endpoint.username||endpoint.password||endpoint.port||endpoint.pathname!=='/'||endpoint.search||endpoint.hash)return null;
   }catch{return null;}
-  const key='dyad:keeper:public:health:v1';
-  const journal='dyad-private-keeper/public/'+journalNamespace+'/journal-v1.json';
+  const key='dyad:keeper:public:member-fee-v1:health:v1';
+  const journal='dyad-private-keeper/member-fee-v1/public/'+journalNamespace+'/journal-v1.json';
   async function command(parts){
     const res=await fetcher(endpoint.href,{method:'POST',redirect:'error',cache:'no-store',
       headers:{authorization:'Bearer '+readToken,'content-type':'application/json'},body:JSON.stringify(parts),

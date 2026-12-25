@@ -11,8 +11,8 @@ const fetcher=async(endpoint,init)=>{
   assert.equal(init.headers.authorization,'Bearer '+readToken);
   if(outage)return Response.json({}, {status:503});
   const [command,...args]=JSON.parse(init.body),result=value=>Response.json({result:value});reads++;
-  if(command==='EXISTS'){assert.equal(args[0],'dyad-private-keeper/public/'+journalNamespace+'/journal-v1.json');return result(journalExists?1:0);}
-  assert.equal(command,'GET');assert.equal(args[0],'dyad:keeper:public:health:v1');return result(stored);
+  if(command==='EXISTS'){assert.equal(args[0],'dyad-private-keeper/member-fee-v1/public/'+journalNamespace+'/journal-v1.json');return result(journalExists?1:0);}
+  assert.equal(command,'GET');assert.equal(args[0],'dyad:keeper:public:member-fee-v1:health:v1');return result(stored);
 };
 const config={url,readToken,namespace,journalNamespace,fetcher},store=createAutopayHealth(config);
 assert.deepEqual(Object.keys(store),['read']);
