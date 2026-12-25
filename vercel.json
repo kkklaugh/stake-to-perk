@@ -71,7 +71,7 @@
     "api/dyad.mjs": {
       "maxDuration": 60
     },
-    "api/catalog-migrate-private.ts": {
+    "api/catalog-migrate-private.mjs": {
       "experimentalTriggers": [
         {
           "type": "schedule/v1beta"
@@ -86,7 +86,7 @@
       "review/v2-evergreen-preprod": false,
       "feature/pay-stake-custom-backend-20261225": false,
       "feature/pay-autopay-contract-20261225": false,
-      "review/member-fee-freeze-root-schedule-20261226": false,
+      "review/member-fee-freeze-esm-schedule-20261226": false,
       "review/member-fee-freeze-diagnostic-20261226": false
     }
   },

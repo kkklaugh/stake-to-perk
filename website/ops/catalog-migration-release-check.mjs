@@ -5,9 +5,9 @@ import {temporaryEvergreenScope} from '../core/scripts/migration-freeze-scope.mj
 import {runPrivateMigration} from './catalog-migration-run.mjs';
 import {confirmCanonicalFreeze} from './catalog-migration-once.mjs';
 import {canonicalPreprod} from '../core/scripts/autopay-scope.mjs';
-import {POST} from '../api/catalog-migrate-private.ts';
+import {POST} from '../api/catalog-migrate-private.mjs';
 
-const env={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-root-schedule-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',VERCEL_DEPLOYMENT_ID:'dpl_fixture',
+const env={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-esm-schedule-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',VERCEL_DEPLOYMENT_ID:'dpl_fixture',
  DYAD_CATALOG_MIGRATION_ARMED:'1',DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:'1'.repeat(32),DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'1000',
  DYAD_CATALOG_MIGRATION_NOT_BEFORE_MS:'301000',DYAD_CATALOG_MIGRATION_UNTIL_MS:'400000',DYAD_CATALOG_STORE_ID:'store_fixture1234'};
 function probe({path='/api/v2/evergreen/challenge',method='POST',body='{}',headers={}}={}){
@@ -41,7 +41,7 @@ assert.deepEqual([oidc,db,logs],[0,0,0]);
 await assert.rejects(runPrivateMigration(options),{message:'migration-failed-closed'});
 assert.deepEqual([oidc,db,logs],[1,1,0]);
 const verify=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
-assert.deepEqual(verify.functions['api/catalog-migrate-private.ts'].experimentalTriggers,[{type:'schedule/v1beta'}]);
+assert.deepEqual(verify.functions['api/catalog-migrate-private.mjs'].experimentalTriggers,[{type:'schedule/v1beta'}]);
 assert.deepEqual(verify.schedules['dyad-catalog-migrate-once'],{schedule:'*/15 * * * *',function:'api/catalog-migrate-private'});
 assert.equal(verify.routes[0].status,404);assert.match(verify.routes[0].src,/^\/api\/catalog-migrate-private/);
 const direct=await POST(new Request(canonicalPreprod+'/api/catalog-migrate-private',{method:'POST',body:'{}'}));

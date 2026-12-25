@@ -4,7 +4,7 @@ import {migrationConfig,migrateCatalogOnce,confirmCanonicalFreeze} from './catal
 import {migrationStatus,migrationStatusPath,migrationSourceStatusPath} from './catalog-migration-status.mjs';
 import {canonicalPreprod} from '../core/scripts/autopay-scope.mjs';
 const legacy='dyad-evergreen-preprod/catalog-v1.json',ns='a'.repeat(32),target='dyad-evergreen-autopay-production/'+ns+'/catalog-v1.json';
-const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-root-schedule-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',
+const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-esm-schedule-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',
  DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:ns,DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'1000',DYAD_CATALOG_MIGRATION_NOT_BEFORE_MS:'301000',DYAD_CATALOG_MIGRATION_UNTIL_MS:'400000',
  DYAD_CATALOG_STORE_ID:'store_test123456',VERCEL_DEPLOYMENT_ID:'dpl_fixture'};
 const config=migrationConfig(env,302000);
