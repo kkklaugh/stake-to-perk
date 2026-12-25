@@ -3,6 +3,7 @@ import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
+import {assertAssembledPreview} from '/autopay-assemble-guard.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
@@ -13,6 +14,8 @@ const copy = {
   payAutoExpired:['授權到期','Authorization expired'],payAutoCancelled:['已取消授權','Authorization canceled'],payAutoDownload:['匯出退款復原收據','Export recovery receipt'],
   payAutoOpenPending:['已有自動續訂授權；請到我的訂閱管理。','An authorization exists. Manage it in My subscriptions.'],
   payAutoActiveManual:['已有生效的單次付款會員，請到期後再建立自動續訂。','A one-time membership is active. Start auto-renew after it expires.'],
+  'pay-mode-conflict':['這家商家已有有效或待確認的其他付款方式，請先處理現有訂閱。','This merchant has an active or pending payment in another mode. Manage that subscription first.'],
+  'autopay-fee-budget':['交易費或抵押風險超出安全上限，目前不能簽署。','The fee or collateral exposure exceeds the safe limit. Signing is unavailable.'],
   'autopay-collateral':['需要兩筆獨立的已確認 tADA 輸出，其中一筆至少 5 tADA 作抵押。','Two confirmed pure tADA outputs are required, one at least 5 tADA for collateral.'],
   'autopay-open-pending':['已有未完成的自動續訂授權。','An authorization is already pending.'],
   'autopay-state-changed':['鏈上狀態已更新，請重新預覽交易。','On-chain state has changed; review a fresh transaction.'],
@@ -1402,6 +1405,8 @@ async function sign() {
       ? {txHash:prepared.txHash,signedCbor:mergeWitness(prepared.unsignedCbor,witness,prepared.txHash)}
       : await request(API+(prepared.action==='pay'?'/pay-assemble':'/assemble'),{ticket:prepared.ticket,witness});
     if (result.txHash!==prepared.txHash || (automatic&&result.vaultId!==prepared.vaultId) || !await recheck(active)) return;
+    if(automatic)try {assertAssembledPreview(prepared.unsignedCbor,result.signedCbor,prepared.txHash);}
+    catch {throw Object.assign(Error('assembled transaction differs from wallet preview'),{code:'witness-mismatch'});}
     const tx={txHash:result.txHash,action:prepared.action,recordedAt:Date.now(),expiresAtSlot:prepared.expiresAtSlot,...(prepared.action==='pay'?{lovelace:prepared.lovelace}:{}),
       outputIndex:prepared.outputIndex,shop:prepared.shop,tier:prepared.tier,merchantName:prepared.shop?(prepared.action==='pay'||automatic?payListings:listings).find(x=>x.id===prepared.shop)?.name:undefined,
       ...(automatic?{vaultId:prepared.vaultId,recoveryReceipt:validRecovery(result.recoveryReceipt)}:{})};
