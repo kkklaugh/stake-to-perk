@@ -11,19 +11,19 @@ export function workerConfig(env=process.env,now=Date.now()) {
  const origin=env.DYAD_KEEPER_ORIGIN;
  const preview='https://stake-to-perk-preprod-git-staging-normal-uni-ser-vity.vercel.app';
  const adapter=env.DYAD_KEEPER_STORE_ADAPTER;
- const until=Number(env.DYAD_KEEPER_SUBMIT_UNTIL_MS||0),submitEnabled=env.DYAD_KEEPER_SUBMIT==='1',initialize=env.DYAD_KEEPER_INITIALIZE_JOURNAL==='1';
+ const until=Number(env.DYAD_KEEPER_SUBMIT_UNTIL_MS||0),submitEnabled=env.DYAD_KEEPER_SUBMIT==='1',initialize=env.DYAD_KEEPER_INITIALIZE_JOURNAL==='1',verifyStore=env.DYAD_KEEPER_VERIFY_STORE==='1';
  if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||
     (mode==='public'?origin!==normalHost:mode==='staging-normal'?origin!==preview:true)||
     !/^[0-9a-f]{64}$/.test(env.DYAD_KEEPER_TOKEN??'')||
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_JOURNAL_NAMESPACE??'')||
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_CATALOG_NAMESPACE??'')||env.DYAD_KEEPER_CATALOG_NAMESPACE===env.DYAD_KEEPER_JOURNAL_NAMESPACE||
-    !['redis','blob'].includes(adapter)||(initialize&&submitEnabled)||
+    !['redis','blob'].includes(adapter)||(initialize&&submitEnabled)||(verifyStore&&(!initialize||submitEnabled||adapter!=='redis'))||
     (submitEnabled&&env.DYAD_KEEPER_REDIS_DURABILITY_VERIFIED!=='1')||
     (adapter==='blob'&&(!/^(?:store_)?[A-Za-z0-9_-]{8,80}$/.test(env.DYAD_KEEPER_STORE_ID??'')||submitEnabled))||
     env.BLOB_READ_WRITE_TOKEN||
     [env.DYAD_CATALOG_STORE_ID,env.DYAD_EVERGREEN_PREVIEW_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID].some(id=>id&&env.DYAD_KEEPER_STORE_ID&&id.replace(/^store_/,'')===env.DYAD_KEEPER_STORE_ID.replace(/^store_/,''))||
     !Number.isSafeInteger(until)||(submitEnabled&&(until<=now||until>now+366*86400000)))throw Error('keeper-config');
- return {adapter,mode,origin,submitEnabled,initialize,until,period,namespace:env.DYAD_KEEPER_CATALOG_NAMESPACE,journalNamespace:env.DYAD_KEEPER_JOURNAL_NAMESPACE,token:env.DYAD_KEEPER_TOKEN,storeId:env.DYAD_KEEPER_STORE_ID,path:'dyad-private-keeper/'+mode+'/'+env.DYAD_KEEPER_JOURNAL_NAMESPACE+'/journal-v1.json'};
+ return {adapter,mode,origin,submitEnabled,initialize,verifyStore,until,period,namespace:env.DYAD_KEEPER_CATALOG_NAMESPACE,journalNamespace:env.DYAD_KEEPER_JOURNAL_NAMESPACE,token:env.DYAD_KEEPER_TOKEN,storeId:env.DYAD_KEEPER_STORE_ID,path:'dyad-private-keeper/'+mode+'/'+env.DYAD_KEEPER_JOURNAL_NAMESPACE+'/journal-v1.json'};
 }
 const validate=(v,mode,policy,namespace)=>{
  if(!v||v.version!==1||v.mode!==mode||v.policy!==policy||v.namespace!==namespace||!Number.isSafeInteger(v.fence)||v.fence<0||!Number.isSafeInteger(v.leaseUntil)||
@@ -31,7 +31,7 @@ const validate=(v,mode,policy,namespace)=>{
  validateJournal(v.journal);
  return v;
 };
-export async function durableTick({store,keeper,config,request,now=Date.now}) {
+export async function durableTick({store,keeper,config,request,verifyStore,now=Date.now}) {
  const start=now(),owner=randomUUID(),deadline=start+runMs;
  const {chain,prepare,submit,funded,keeperPayment}=keeper,policy=chain.terms.policy;
  if(config.submitEnabled&&!/^[0-9a-f]{56}$/.test(keeperPayment??''))throw Error('keeper-payment');
@@ -40,6 +40,7 @@ export async function durableTick({store,keeper,config,request,now=Date.now}) {
  // Explicit first-use bootstrap only. A missing or evicted journal must never reset pending or cap state.
  if(old.state===null){
    if(config.submitEnabled||config.initialize!==true)throw Error('keeper-journal-missing');
+   if(config.verifyStore&&(typeof verifyStore!=='function'||await verifyStore()!==true))throw Error('keeper-probe');
    const initial={version:1,mode:config.mode,policy,namespace:config.namespace,fence:0,owner:null,leaseUntil:0,journal:initialJournal()};
    if(!await store.write(old.version,initial))return 'initialization-conflict';
    return 'initialized'; // no chain calls, submits or heartbeat on bootstrap. Disable initialize before subsequent runs.

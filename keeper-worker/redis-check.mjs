@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {redisJournal} from './redis.mjs';
+import {redisJournal,keeperRedisConnection,verifyKeeperRedis} from './redis.mjs';
 const map=new Map(),commands=[];
 let ambiguous=false;
 const mock=async (url,options)=>{
@@ -35,3 +35,16 @@ assert.equal(await journal.publishHealth(current.version,{observedAt:300,fence:2
 assert.equal(await journal.publishHealth('aa'.repeat(18),{observedAt:400,fence:4}),false);
 map.delete(options.path);assert.equal(await journal.publishHealth(current.version,{observedAt:500,fence:4}),false);
 console.log('fenced direct Redis health publish rejects stale version, timestamp, fence and missing journal');
+
+const integration={VERCEL_ENV:'production',DYAD_KEEPER_NETWORK:'preprod',DYAD_KEEPER_STORE_ADAPTER:'redis',KV_REST_API_URL:'https://example.upstash.io',KV_REST_API_TOKEN:'q'.repeat(32),KV_REST_API_READ_ONLY_TOKEN:'r'.repeat(32)};
+assert.deepEqual(keeperRedisConnection(integration),{url:integration.KV_REST_API_URL,token:integration.KV_REST_API_TOKEN});
+for(const patch of [{VERCEL_ENV:'preview'},{VERCEL_ENV:'development'},{DYAD_KEEPER_NETWORK:'mainnet'},{DYAD_KEEPER_STORE_ADAPTER:'blob'},{KV_REST_API_TOKEN:integration.KV_REST_API_READ_ONLY_TOKEN},{DYAD_KEEPER_REDIS_REST_TOKEN:'mismatch'},{DYAD_KEEPER_REDIS_REST_URL:'https://different.upstash.io'}])assert.throws(()=>keeperRedisConnection({...integration,...patch}),/keeper-redis/);
+console.log('dedicated Vercel integration fallback accepts production Preprod only; read-only/conflict blocked');
+
+const probeEnv={...integration,DYAD_KEEPER_SUBMIT:'0',DYAD_KEEPER_INITIALIZE_JOURNAL:'1',DYAD_KEEPER_VERIFY_STORE:'1'};
+const probeMap=new Map(),probeCommands=[];let denyWrites=true;
+const probeFetch=async(url,opt)=>{const args=JSON.parse(opt.body),ro=opt.headers.Authorization==='Bearer '+probeEnv.KV_REST_API_READ_ONLY_TOKEN;probeCommands.push(args[0]);assert.equal(url,'https://example.upstash.io');assert.equal(opt.redirect,'error');assert.ok(args.slice(1).some(x=>typeof x==='string'&&x.includes('/probe-')));if(args[0]==='SET'){if(ro&&denyWrites)return Response.json({error:'NOPERM read-only token'}, {status:403});probeMap.set(args[1],args[2]);return Response.json({result:'OK'});}if(args[0]==='GET'){assert.ok(ro);return Response.json({result:probeMap.get(args[1])??null});}if(args[0]==='EXISTS'){assert.ok(ro);return Response.json({result:probeMap.has(args[1])?1:0});}if(args[0]==='EVAL'){assert.equal(ro,false);const [,,,key,expected,next]=args;const old=probeMap.get(key);if(JSON.parse(old).version!==expected)return Response.json({result:0});probeMap.set(key,next);return Response.json({result:1});}if(args[0]==='TTL')return Response.json({result:58});if(args[0]==='DEL'){assert.equal(ro,false);args.slice(1).forEach(key=>probeMap.delete(key));return Response.json({result:2});}throw Error('unexpected-command');};
+assert.equal(await verifyKeeperRedis({env:probeEnv,path:options.path,fetcher:probeFetch}),true);assert.equal(probeMap.size,0);assert.ok(probeCommands.includes('TTL'));
+denyWrites=false;await assert.rejects(()=>verifyKeeperRedis({env:probeEnv,path:options.path,fetcher:probeFetch}),/readonly-not-verified/);assert.equal(probeMap.size,0);
+const n=probeCommands.length;await assert.rejects(()=>verifyKeeperRedis({env:{...probeEnv,DYAD_KEEPER_SUBMIT:'1'},path:options.path,fetcher:probeFetch}),/probe-scope/);assert.equal(probeCommands.length,n);
+console.log('paused bootstrap disposable Redis probe: stale CAS conflict, exact CAS success, TTL, read-only writes denied and scratch cleanup; submit mode blocked');

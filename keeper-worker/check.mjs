@@ -3,22 +3,23 @@ import {durableTick,normalPolicy,workerConfig} from './durable.mjs';
 const periodMs=2_592_000_000, policy=normalPolicy;
 const env={VERCEL_ENV:'production',DYAD_KEEPER_NETWORK:'preprod',DYAD_KEEPER_MODE:'public',DYAD_KEEPER_ORIGIN:'https://stake-to-perk-preprod.vercel.app',DYAD_KEEPER_TOKEN:'ab'.repeat(32),DYAD_KEEPER_JOURNAL_NAMESPACE:'cd'.repeat(16),DYAD_KEEPER_CATALOG_NAMESPACE:'ef'.repeat(16),DYAD_KEEPER_STORE_ID:'store_keeper123',DYAD_KEEPER_STORE_ADAPTER:'redis',DYAD_KEEPER_REDIS_DURABILITY_VERIFIED:'1',DYAD_KEEPER_SUBMIT:'1',DYAD_KEEPER_SUBMIT_UNTIL_MS:'10000000'};
 const config=workerConfig(env,2000);
-for(const patch of [{DYAD_KEEPER_NETWORK:'mainnet'},{VERCEL_ENV:'preview'},{DYAD_KEEPER_ORIGIN:'https://evil.vercel.app'},{BLOB_READ_WRITE_TOKEN:'bad'},{DYAD_KEEPER_SUBMIT_UNTIL_MS:'1000'},{DYAD_KEEPER_INITIALIZE_JOURNAL:'1'},{DYAD_KEEPER_REDIS_DURABILITY_VERIFIED:'0'}])assert.throws(()=>workerConfig({...env,...patch},2000));
+for(const patch of [{DYAD_KEEPER_NETWORK:'mainnet'},{VERCEL_ENV:'preview'},{DYAD_KEEPER_ORIGIN:'https://evil.vercel.app'},{BLOB_READ_WRITE_TOKEN:'bad'},{DYAD_KEEPER_SUBMIT_UNTIL_MS:'1000'},{DYAD_KEEPER_INITIALIZE_JOURNAL:'1'},{DYAD_KEEPER_VERIFY_STORE:'1'},{DYAD_KEEPER_REDIS_DURABILITY_VERIFIED:'0'}])assert.throws(()=>workerConfig({...env,...patch},2000));
 const vaultId='11'.repeat(32),openTxHash='22'.repeat(32),txHash='33'.repeat(32);
 const row={vaultId,openTxHash,expiresAtSlot:1000};
 const page={network:'preprod',namespace:config.namespace,periodMs,policy,next:null,vaults:[row]};
 let time=2000,slot=50,version=0,state=null,sendCount=0,beats=[],seen=[];
 let entries=[{txHash:openTxHash,confirmed:true,utxo:{},state:{paid:0,cycles:2,nextDue:1000,expiresAt:periodMs*2,amount:'2000000',merchant:{payment:'aa'.repeat(28),stake:'bb'.repeat(28)}}}];
 let failCAS=false;
-let fundReads=0;
+let fundReads=0,absenceUncertain=false,unspentUncertain=false,absenceChecks=0,unspentChecks=0;
 const store={publishHealth:async(v,h)=>{assert.equal(v,version);assert.equal(h.fence,state.fence);assert.ok(state.owner);beats.push(h);return true;},read:async()=>({version,state:structuredClone(state)}),write:async(v,s)=>{if(failCAS||v!==version)return false;state=structuredClone(s);version++;return true;}};
-const keeper={keeperPayment:'aa'.repeat(28),chain:{terms:{policy,periodMs,testMode:false},clock:async()=>({slot,now:time}),observe:async()=>({entries,latest:entries.at(-1)})},funded:async()=>true,prepare:async()=>({txHash,signedCbor:'abcd',validUntil:slot+60,feeLovelace:'500000'}),submit:async(c,h)=>{assert.equal(state.journal.pending.signedCbor,c);assert.equal(state.journal.pending.txHash,h);assert.ok(state.owner);assert.equal(beats.at(-1).submitEnabled,false);assert.equal(beats.at(-1).healthy,false);seen.push(c);sendCount++;throw Error('uncertain');}};
+const keeper={keeperPayment:'aa'.repeat(28),chain:{terms:{policy,periodMs,testMode:false},clock:async()=>({slot,now:time}),wallSlot:()=>slot,verifyAbsent:async()=>{absenceChecks++;if(absenceUncertain)throw Error('absence-unverified');},verifyUnspent:async()=>{unspentChecks++;if(unspentUncertain)throw Error('unspent-unverified');},observe:async()=>({entries,latest:entries.at(-1)})},funded:async()=>true,prepare:async()=>({txHash,signedCbor:'abcd',validFromSlot:slot,validUntil:slot+60,feeLovelace:'500000'}),submit:async(c,h)=>{assert.equal(state.journal.pending.signedCbor,c);assert.equal(state.journal.pending.txHash,h);assert.ok(state.owner);assert.equal(beats.at(-1).submitEnabled,false);assert.equal(beats.at(-1).healthy,false);seen.push(c);sendCount++;throw Error('uncertain');}};
 const request=async(p,input)=>p.endsWith('keeper-vaults')?page:(beats.push(input),{recorded:true});
 const run=(overrides={})=>durableTick({store,keeper,config,request,now:()=>time,...overrides});
 await assert.rejects(()=>run(),/keeper-journal-missing/);
 await assert.rejects(()=>run({config:{...config,submitEnabled:false}}),/keeper-journal-missing/);
 assert.equal(version,0);assert.equal(beats.length,0);assert.equal(sendCount,0);
-assert.equal(await run({config:{...config,initialize:true,submitEnabled:false}}),'initialized');
+await assert.rejects(()=>run({config:{...config,initialize:true,verifyStore:true,submitEnabled:false},verifyStore:async()=>false}),/keeper-probe/);assert.equal(version,0);
+assert.equal(await run({config:{...config,initialize:true,verifyStore:true,submitEnabled:false},verifyStore:async()=>true}),'initialized');
 assert.equal(version,1);assert.equal(beats.length,0);assert.equal(sendCount,0);
 await assert.rejects(()=>run({config:{...config,initialize:true,submitEnabled:false}}),/keeper-journal-already-initialized/);
 assert.equal(await run({config:{...config,submitEnabled:false}}),'scanned');assert.equal(sendCount,0);assert.equal(beats.at(-1).submitEnabled,false);
@@ -49,9 +50,12 @@ const priorSends=sendCount;await assert.rejects(()=>run({request:async()=>({...p
 state=null;version=0;assert.equal(await run({config:{...config,initialize:true,submitEnabled:false}}),'initialized');
 await assert.rejects(()=>run({store:ambiguous}),/commit-then-timeout/);
 assert.equal(writes,2);assert.equal(state.journal.pending.txHash,txHash);assert.equal(state.journal.attempted.length,1);assert.ok(state.owner);assert.equal(sendCount,priorSends);
-time+=200000;slot+=200;assert.equal(await run(),'expired-unconfirmed');assert.equal(state.journal.pending,null);assert.equal(sendCount,priorSends);
+time+=200000;slot+=200;absenceUncertain=true;await assert.rejects(()=>run(),/absence-unverified/);assert.equal(state.journal.pending.txHash,txHash);assert.equal(sendCount,priorSends);assert.equal(beats.at(-1).healthy,false);assert.equal(absenceChecks,1);absenceUncertain=false;unspentUncertain=true;await assert.rejects(()=>run(),/unspent-unverified/);assert.equal(state.journal.pending.txHash,txHash);assert.equal(sendCount,priorSends);unspentUncertain=false;assert.equal(await run(),'expired-unconfirmed');assert.equal(absenceChecks,3);assert.equal(unspentChecks,3);assert.equal(state.journal.pending,null);assert.equal(sendCount,priorSends);
 console.log('ambiguous committed CAS preserved pending journal, no stale release or submit');
 
+// Provider delay after preparing a signed quote cannot persist stale bytes.
+const beforeStale=state.journal.attempted.length;const prepareStale=async()=>{const lower=slot;slot+=90;time+=90000;return {txHash,signedCbor:'abcd',validFromSlot:lower,validUntil:lower+120,feeLovelace:'500000'};};
+assert.equal(await run({keeper:{...keeper,prepare:prepareStale}}),'quote-stale');assert.equal(state.journal.pending,null);assert.equal(state.journal.attempted.length,beforeStale);assert.equal(beats.at(-1).healthy,false);assert.equal(sendCount,priorSends);
 // Simulate deletion/eviction after a live run: no reinitialization, no heartbeat, no send.
 state=null;const previousBeatCount=beats.length;const previousVersion=version;
 await assert.rejects(()=>run(),/keeper-journal-missing/);

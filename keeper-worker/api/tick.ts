@@ -1,7 +1,7 @@
 import {handleSchedule} from '@vercel/schedules';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {workerConfig,durableTick} from '../durable.mjs';
-import {redisJournal} from '../redis.mjs';
+import {redisJournal,keeperRedisConnection,verifyKeeperRedis} from '../redis.mjs';
 import {privateJournal} from '../blob.mjs';
 import {createPreprodKeeper,keeperKey} from '../generated/ledger.mjs';
 export const POST=handleSchedule(async metadata=>{
@@ -15,7 +15,7 @@ export const POST=handleSchedule(async metadata=>{
   if(key&&(!/^addr_test1[0-9a-z]+$/.test(process.env.DYAD_KEEPER_EXPECTED_FEE_ADDRESS??'')||key.address!==process.env.DYAD_KEEPER_EXPECTED_FEE_ADDRESS))throw Error('keeper-key-address');
   const oidcToken=await getVercelOidcToken();
   if(!oidcToken)throw Error('keeper-store');
-  const store=config.adapter==='redis'?redisJournal({url:process.env.DYAD_KEEPER_REDIS_REST_URL,token:process.env.DYAD_KEEPER_REDIS_REST_TOKEN,keyHex:process.env.DYAD_KEEPER_JOURNAL_AES_KEY,path:config.path}):privateJournal({...config,oidcToken});
+  const store=config.adapter==='redis'?redisJournal({...keeperRedisConnection(),keyHex:process.env.DYAD_KEEPER_JOURNAL_AES_KEY,path:config.path}):privateJournal({...config,oidcToken});
   const keeper=createPreprodKeeper({key,period:config.period});
 
   const request=async(path,input)=>{
@@ -27,6 +27,8 @@ export const POST=handleSchedule(async metadata=>{
    if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error('keeper-directory');
    return await r.json();
   };
-  return await durableTick({store,keeper,config,request});
+  const result=await durableTick({store,keeper,config,request,verifyStore:()=>verifyKeeperRedis({path:config.path})});
+  if(result==='initialized')console.info(config.verifyStore?'keeper-bootstrap-initialized-and-store-verified':'keeper-bootstrap-initialized');
+  return result;
  }catch{throw Error('keeper-scheduled-run-failed');}
 });

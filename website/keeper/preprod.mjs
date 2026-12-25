@@ -1,6 +1,6 @@
 import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {assertAutopayWalletCosts,createAutopayChain} from '../.work/off-chain/scripts/autopay-chain.mjs';
+import {assertAutopayWalletCosts,createAutopayChain,chargeValiditySlots,chargeQuoteMarginSlots} from '../.work/off-chain/scripts/autopay-chain.mjs';
 import {createKoiosPreprodReads} from '../.work/off-chain/worker-beta/unsigned-preprod.ts';
 
 const require=createRequire(new URL('../../off-chain/package.json',import.meta.url));
@@ -97,14 +97,18 @@ export function createPreprodKeeper({key,period=300_000,fetcher=fetch,now=Date.n
         fee<1n || fee>1_000_000n || typeof collateral!=='bigint' || collateral<1n || collateral>2_000_000n ||
         !returned || returned.toCore().address!==key.address ||
         collateral+returned.amount().coin()!==BigInt(summary.collateralInputLovelace)) throw Error('keeper-fee-budget');
+    const lower=body.validityStartInterval(),upper=body.ttl();
+    if(!Number.isSafeInteger(lower)||!Number.isSafeInteger(upper)||lower!==summary.validFromSlot||upper!==summary.expiresAtSlot||
+       lower<head.slot||upper<=lower||upper-lower>chargeValiditySlots||upper<=chain.wallSlot()+chargeQuoteMarginSlots)
+      throw Error('keeper-quote-stale');
     const assembled=await chain.assemble(preview,key.witness(summary.txHash));
-    return {txHash:assembled.txHash,signedCbor:assembled.signedCbor,validUntil:summary.expiresAtSlot,feeLovelace:summary.feeLovelace};
+    return {txHash:assembled.txHash,signedCbor:assembled.signedCbor,validFromSlot:lower,validUntil:upper,feeLovelace:summary.feeLovelace};
   }
 
   async function submit(cbor,expectedHash) {
     const tx=cst.Transaction.fromCbor(cbor);
-    const ttl=tx.body().ttl();
-    if (!hexId.test(expectedHash)||String(tx.getId())!==expectedHash || !Number.isSafeInteger(ttl)||ttl<=timing.slotAt(now())+10)
+    const ttl=tx.body().ttl(),lower=tx.body().validityStartInterval(),current=timing.slotAt(now());
+    if (!hexId.test(expectedHash)||String(tx.getId())!==expectedHash || !Number.isSafeInteger(ttl)||!Number.isSafeInteger(lower)||ttl<=lower||ttl-lower>chargeValiditySlots||lower>current+15||ttl<=current+10)
       throw Error('keeper-submit-expired');
     const response=await request('submittx',{method:'POST',headers:{'content-type':'application/cbor'},body:Buffer.from(cbor,'hex')});
     if (!response.ok) throw Error('keeper-submit');
