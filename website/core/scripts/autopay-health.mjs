@@ -35,3 +35,28 @@ export function createAutopayHealth({url,readToken,namespace,journalNamespace,fe
     }
   };
 }
+
+
+// Optional least-privilege bridge: app sends a distinct capability only to the
+// exact private worker endpoint. No Redis credential or worker journal access.
+export const canonicalKeeperHealthEndpoint='https://dyad-pay-keeper-preprod.vercel.app/api/health';
+export function createAutopayHealthBridge({endpoint,token,namespace,journalNamespace,fetcher=fetch}={}){
+  if(endpoint!==canonicalKeeperHealthEndpoint||!/^[a-f0-9]{64}$/.test(token??'')||
+     !/^[a-f0-9]{32}$/.test(namespace??'')||!/^[a-f0-9]{32}$/.test(journalNamespace??''))return null;
+  return {
+    async read(){
+      const res=await fetcher(canonicalKeeperHealthEndpoint,{method:'GET',redirect:'error',cache:'no-store',
+        headers:{'x-dyad-keeper-health-token':token,accept:'application/json'},
+        signal:AbortSignal.timeout(6000)});
+      if(!res.ok||res.redirected||!res.headers.get('content-type')?.includes('application/json'))throw Error('keeper-health-unavailable');
+      const raw=await res.text();
+      if(raw.length>4096)throw Error('keeper-health-unavailable');
+      const payload=JSON.parse(raw);
+      if(!payload||Object.keys(payload).length!==1||!Object.hasOwn(payload,'health'))throw Error('keeper-health-unavailable');
+      if(payload.health===null)return null;
+      const record=validKeeperHeartbeat(payload.health);
+      if(record.namespace!==namespace||record.journalNamespace!==journalNamespace)return null;
+      return record;
+    }
+  };
+}

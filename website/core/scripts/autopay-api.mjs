@@ -251,7 +251,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
       if (ticket.length>206000) throw Error('autopay-ticket-size');
       return reply({...result.summary,ticket});
     } catch (error) {
-      const allowed=new Set(['autopay-holder','autopay-collateral','autopay-fee-budget','autopay-not-due','wallet-address','wallet-network',
+      const allowed=new Set(['autopay-holder','autopay-collateral','autopay-fee-budget','autopay-not-due','autopay-state-changed','autopay-quote-stale','wallet-address','wallet-network',
         'wallet-size','unverified-wallet','no-funds','witness-format','witness-mismatch','witness-incomplete']);
       if (allowed.has(error?.code)) return reject(error.code,error.code==='autopay-holder'?403:409);
       return reject(error?.code==='directory-unavailable'?'directory-unavailable':'autopay-unavailable',503);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createAutopayHealth} from '../core/scripts/autopay-health.mjs';
+import {createAutopayHealth,createAutopayHealthBridge,canonicalKeeperHealthEndpoint} from '../core/scripts/autopay-health.mjs';
 import {normalPeriodMs} from '../core/scripts/autopay-scope.mjs';
 const now=Date.now(),namespace='a'.repeat(32),journalNamespace='b'.repeat(32),url='https://fixture.upstash.io',readToken='test-only-'+'x'.repeat(24);
 const health={version:1,network:'preprod',periodMs:normalPeriodMs,policy:'b'.repeat(56),observedAt:now,
@@ -33,3 +33,42 @@ assert.equal(createAutopayHealth({...config,journalNamespace:'wrong'}),null);
 outage=true;await assert.rejects(()=>store.read());
 outage=false;stored='malformed';await assert.rejects(()=>store.read());
 console.log('Keeper health Redis REST read-only: exact scoped keys, journal EXISTS, no journal reads/writes, scope/identity schema, outage and invalid config fail closed (fixture only).');
+
+
+const bridgeToken='d'.repeat(64),endpoint=canonicalKeeperHealthEndpoint;
+let bridgeResponse={health},bridgeStatus=200,bridgeType='application/json',bridgeCalls=0;
+const fixtureBridge=async(target,init)=>{
+  bridgeCalls++;
+  assert.equal(target,'https://dyad-pay-keeper-preprod.vercel.app/api/health');
+  assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
+  assert.equal(init.headers['x-dyad-keeper-health-token'],bridgeToken);
+  assert.equal(init.headers.authorization,undefined);
+  assert.equal(init.body,undefined);
+  return new Response(JSON.stringify(bridgeResponse),{status:bridgeStatus,headers:{'content-type':bridgeType}});
+};
+const bridgeConfig={endpoint,token:bridgeToken,namespace,journalNamespace,fetcher:fixtureBridge};
+const bridge=createAutopayHealthBridge(bridgeConfig);
+assert.deepEqual(Object.keys(bridge),['read']);
+assert.deepEqual(await bridge.read(),health);
+bridgeResponse={health:null};assert.equal(await bridge.read(),null);
+bridgeResponse={health:{...health,namespace:'e'.repeat(32)}};assert.equal(await bridge.read(),null);
+bridgeResponse={health:{...health,journalNamespace:'f'.repeat(32)}};assert.equal(await bridge.read(),null);
+bridgeResponse={health:{...health,keeperPayment:'bad'}};await assert.rejects(()=>bridge.read());
+bridgeResponse={health,unexpected:'must not be accepted'};await assert.rejects(()=>bridge.read());
+bridgeResponse={health};bridgeStatus=404;await assert.rejects(()=>bridge.read());
+bridgeStatus=503;await assert.rejects(()=>bridge.read());
+bridgeStatus=200;bridgeType='text/html';await assert.rejects(()=>bridge.read());
+bridgeType='application/json';
+const noCalls=bridgeCalls;
+for(const bad of ['http://dyad-pay-keeper-preprod.vercel.app/api/health','https://dyad-pay-keeper-preprod.vercel.app/api/health?x=1',
+ 'https://dyad-pay-keeper-preprod.vercel.app.evil.test/api/health','https://dyad-pay-keeper-preprod.vercel.app/api/health/',
+ 'https://someone@dyad-pay-keeper-preprod.vercel.app/api/health','https://dyad-pay-keeper-preprod.vercel.app/api/other']){
+ assert.equal(createAutopayHealthBridge({...bridgeConfig,endpoint:bad}),null);
+}
+assert.equal(createAutopayHealthBridge({...bridgeConfig,token:'bad'}),null);
+assert.equal(createAutopayHealthBridge({...bridgeConfig,namespace:'bad'}),null);
+assert.equal(createAutopayHealthBridge({...bridgeConfig,journalNamespace:'bad'}),null);
+assert.equal(bridgeCalls,noCalls);
+const outageBridge=createAutopayHealthBridge({...bridgeConfig,fetcher:async()=>{throw Error('simulated provider outage');}});
+await assert.rejects(()=>outageBridge.read());
+console.log('Keeper health bridge: exact host/path, capability, no redirect/cache, null/namespace/auth/outage/malformed fail closed (fixture only).');

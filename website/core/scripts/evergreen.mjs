@@ -1,7 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {createAutopayChain} from './autopay-chain.mjs';
 import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
-import {createAutopayHealth} from './autopay-health.mjs';
+import {createAutopayHealth,createAutopayHealthBridge} from './autopay-health.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proof.mjs';
@@ -66,9 +66,18 @@ export async function evergreen(req) {
     // Worker alone writes readiness/journal; app must receive only a true
     // provider read-only token. Never give it the writer token or AES key.
     const keeperPayment=env.DYAD_AUTOPAY_KEEPER_PAYMENT;
-    const health=scope.migrated&&oidc?createAutopayHealth({url:env.DYAD_AUTOPAY_HEALTH_REDIS_URL,
-      readToken:env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN,namespace:scope.namespace,
-      journalNamespace:env.DYAD_AUTOPAY_HEALTH_JOURNAL_NAMESPACE}):null;
+    const healthConfig={namespace:scope.namespace,journalNamespace:env.DYAD_AUTOPAY_HEALTH_JOURNAL_NAMESPACE};
+    const bridgeRequested=env.DYAD_AUTOPAY_HEALTH_ENDPOINT!==undefined||env.DYAD_AUTOPAY_HEALTH_TOKEN!==undefined;
+    const healthToken=env.DYAD_AUTOPAY_HEALTH_TOKEN;
+    const distinctHealthToken=healthToken!==token&&healthToken!==key&&healthToken!==env.DYAD_EVERGREEN_PREVIEW_SECRET&&
+      healthToken!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET&&healthToken!==env.DYAD_CATALOG_SIGNING_SECRET&&
+      healthToken!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&healthToken!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN&&
+      healthToken!==env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN;
+    // Explicit bridge config is fail closed; a malformed or unavailable bridge
+    // must not silently switch to an older Redis path.
+    const health=scope.migrated&&oidc?(bridgeRequested?
+      (distinctHealthToken?createAutopayHealthBridge({...healthConfig,endpoint:env.DYAD_AUTOPAY_HEALTH_ENDPOINT,token:healthToken}):null):
+      createAutopayHealth({...healthConfig,url:env.DYAD_AUTOPAY_HEALTH_REDIS_URL,readToken:env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN})):null;
     const enrollmentAllowed=scope.migrated?async terms=>{
       if(!health||!keeperAccess)return false;
       try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
