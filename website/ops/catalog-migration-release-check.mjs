@@ -7,7 +7,7 @@ import {confirmCanonicalFreeze} from './catalog-migration-once.mjs';
 import {canonicalPreprod} from '../core/scripts/autopay-scope.mjs';
 import {POST} from '../api/catalog-migrate-private.ts';
 
-const env={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-diagnostic-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',VERCEL_DEPLOYMENT_ID:'dpl_fixture',
+const env={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-root-schedule-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',VERCEL_DEPLOYMENT_ID:'dpl_fixture',
  DYAD_CATALOG_MIGRATION_ARMED:'1',DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:'1'.repeat(32),DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'1000',
  DYAD_CATALOG_MIGRATION_NOT_BEFORE_MS:'301000',DYAD_CATALOG_MIGRATION_UNTIL_MS:'400000',DYAD_CATALOG_STORE_ID:'store_fixture1234'};
 function probe({path='/api/v2/evergreen/challenge',method='POST',body='{}',headers={}}={}){

@@ -88,7 +88,8 @@
       "feature/pay-autopay-contract-20261225": false,
       "review/private-catalog-freeze-release-20261225": false,
       "review/member-fee-freeze-status-20261225": false,
-      "review/member-fee-freeze-diagnostic-20261226": false
+      "review/member-fee-freeze-diagnostic-20261226": false,
+      "review/member-fee-freeze-root-schedule-20261226": false
     }
   },
   "ignoreCommand": "case \"$(git log -1 --format=%s 2>/dev/null)\" in 'Share STP Git build and routing without release [skip ci] [skip vercel]'|'') exit 0 ;; *) exit 1 ;; esac",

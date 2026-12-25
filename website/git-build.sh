@@ -29,3 +29,5 @@ node ops/catalog-migration-check.mjs
 node ops/catalog-migration-release-check.mjs
 
 node ops/catalog-migration-runtime-check.mjs
+
+node ops/catalog-migration-root-check.mjs

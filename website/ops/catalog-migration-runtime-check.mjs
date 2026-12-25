@@ -6,7 +6,7 @@ import {canonicalPreprod} from '../core/scripts/autopay-scope.mjs';
 // These deliberately invalid requests cannot access OIDC or Blob. Check the
 // actual production request rewrite/early capability route after app build.
 const realFetch=globalThis.fetch;
-const fixtureEnv={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-diagnostic-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),VERCEL_DEPLOYMENT_ID:'dpl_fixture',DYAD_AUTOPAY_RELEASE_MODE:'freeze',
+const fixtureEnv={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-root-schedule-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),VERCEL_DEPLOYMENT_ID:'dpl_fixture',DYAD_AUTOPAY_RELEASE_MODE:'freeze',
  DYAD_AUTOPAY_CATALOG_NAMESPACE:undefined,DYAD_AUTOPAY_ENABLED:'0',DYAD_AUTOPAY_ENROLLMENT:'0',DYAD_AUTOPAY_TEST_PERIOD:'0',DYAD_CATALOG_MIGRATION_ARMED:'0'};
 const prior=Object.fromEntries(Object.keys(fixtureEnv).map(k=>[k,process.env[k]]));
 const set=values=>{for(const [k,v] of Object.entries(values)){if(v===undefined)delete process.env[k];else process.env[k]=v;}};
