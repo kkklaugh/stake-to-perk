@@ -8,7 +8,7 @@ const mock=async (url,options)=>{
  if(args[0]==='GET')return Response.json({result:map.get(args[1])??null});
  assert.equal(args[0],'EVAL');
  const [,,n,k,expected,next]=args;
- if(n===2){const [,,,,healthKey,expectedVersion,payload]=args;const old=map.get(k);const previous=map.get(healthKey);if(!old||JSON.parse(old).version!==expectedVersion||previous&&(JSON.parse(previous).observedAt>=JSON.parse(payload).observedAt||JSON.parse(previous).fence>JSON.parse(payload).fence))return Response.json({result:0});map.set(healthKey,payload);return Response.json({result:1});}
+ if(n===2){const [,,,,healthKey,expectedVersion,payload]=args;const old=map.get(k);const previous=map.get(healthKey);if(!old||JSON.parse(old).version!==expectedVersion||previous&&(JSON.parse(previous).observedAt>JSON.parse(payload).observedAt||JSON.parse(previous).fence>JSON.parse(payload).fence))return Response.json({result:0});map.set(healthKey,payload);return Response.json({result:1});}
  assert.equal(n,1);
  const prev=map.get(k);if((prev?JSON.parse(prev).version:'')!==expected)return Response.json({result:0});
  map.set(k,next);

@@ -12,7 +12,7 @@ let entries=[{txHash:openTxHash,confirmed:true,utxo:{},state:{paid:0,cycles:2,ne
 let failCAS=false;
 let fundReads=0;
 const store={publishHealth:async(v,h)=>{assert.equal(v,version);assert.equal(h.fence,state.fence);assert.ok(state.owner);beats.push(h);return true;},read:async()=>({version,state:structuredClone(state)}),write:async(v,s)=>{if(failCAS||v!==version)return false;state=structuredClone(s);version++;return true;}};
-const keeper={keeperPayment:'aa'.repeat(28),chain:{terms:{policy,periodMs,testMode:false},clock:async()=>({slot,now:time}),observe:async()=>({entries,latest:entries.at(-1)})},funded:async()=>true,prepare:async()=>({txHash,signedCbor:'abcd',validUntil:slot+60,feeLovelace:'500000'}),submit:async(c,h)=>{assert.equal(state.journal.pending.signedCbor,c);assert.equal(state.journal.pending.txHash,h);assert.ok(state.owner);seen.push(c);sendCount++;throw Error('uncertain');}};
+const keeper={keeperPayment:'aa'.repeat(28),chain:{terms:{policy,periodMs,testMode:false},clock:async()=>({slot,now:time}),observe:async()=>({entries,latest:entries.at(-1)})},funded:async()=>true,prepare:async()=>({txHash,signedCbor:'abcd',validUntil:slot+60,feeLovelace:'500000'}),submit:async(c,h)=>{assert.equal(state.journal.pending.signedCbor,c);assert.equal(state.journal.pending.txHash,h);assert.ok(state.owner);assert.equal(beats.at(-1).submitEnabled,false);assert.equal(beats.at(-1).healthy,false);seen.push(c);sendCount++;throw Error('uncertain');}};
 const request=async(p,input)=>p.endsWith('keeper-vaults')?page:(beats.push(input),{recorded:true});
 const run=(overrides={})=>durableTick({store,keeper,config,request,now:()=>time,...overrides});
 await assert.rejects(()=>run(),/keeper-journal-missing/);
@@ -22,6 +22,8 @@ assert.equal(await run({config:{...config,initialize:true,submitEnabled:false}})
 assert.equal(version,1);assert.equal(beats.length,0);assert.equal(sendCount,0);
 await assert.rejects(()=>run({config:{...config,initialize:true,submitEnabled:false}}),/keeper-journal-already-initialized/);
 assert.equal(await run({config:{...config,submitEnabled:false}}),'scanned');assert.equal(sendCount,0);assert.equal(beats.at(-1).submitEnabled,false);
+// A previous positive record plus failed invalidation can never reach submit.
+beats.push({healthy:true,submitEnabled:true});await assert.rejects(()=>run({store:{...store,publishHealth:async()=>false}}),/keeper-heartbeat/);assert.equal(sendCount,0);
 assert.equal(await run(),'submission-uncertain');assert.equal(sendCount,1);assert.equal(state.journal.pending.txHash,txHash);assert.equal(beats.at(-1).healthy,false);
 assert.equal(await run({config:{...config,submitEnabled:false}}),'awaiting-confirmation');assert.equal(beats.at(-1).healthy,false);
 const leased={...state,owner:'11111111-1111-1111-1111-111111111111',leaseUntil:time+10000};state=leased;

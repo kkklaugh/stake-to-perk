@@ -77,6 +77,9 @@ export async function durableTick({store,keeper,config,request,now=Date.now}) {
    if(!alive())throw Error('keeper-fence');
    // No successful heartbeat if the authenticated discovery or durable journal is unavailable.
    checkPage(await readDirectory(null),policy,null,period);
+   // Invalidate old readiness before any possible new/retry broadcast. If a worker
+   // crashes after submission, the last health record must remain negative.
+   await beat({funded:false,healthy:false});
    const canSubmit=()=>allowed()&&hasFunds;
    // One cycle per scheduled run, so even pending retry cannot create a second transaction.
    const result=await runCycle({chain,readDirectory,journal:record.journal,save:update,

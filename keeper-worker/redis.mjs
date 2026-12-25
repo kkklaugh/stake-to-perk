@@ -3,7 +3,7 @@ import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypt
 // the private envelope. No expiration: pending signed bytes must survive crashes.
 const compareSet=`local old=redis.call('GET',KEYS[1]); if old then local parsed=cjson.decode(old); if parsed.version~=ARGV[1] then return 0 end elseif ARGV[1]~='' then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`;
 export const publicHealthKey='dyad:keeper:public:health:v1';
-const publishHealth=`local j=redis.call('GET',KEYS[1]); if not j or cjson.decode(j).version~=ARGV[1] then return 0 end; local old=redis.call('GET',KEYS[2]); if old then local prev=cjson.decode(old); local next=cjson.decode(ARGV[2]); if prev.observedAt>=next.observedAt or prev.fence>next.fence then return 0 end end; redis.call('SET',KEYS[2],ARGV[2],'EX',2700); return 1`;
+const publishHealth=`local j=redis.call('GET',KEYS[1]); if not j or cjson.decode(j).version~=ARGV[1] then return 0 end; local old=redis.call('GET',KEYS[2]); if old then local prev=cjson.decode(old); local next=cjson.decode(ARGV[2]); if prev.observedAt>next.observedAt or prev.fence>next.fence then return 0 end end; redis.call('SET',KEYS[2],ARGV[2],'EX',2700); return 1`;
 export function redisJournal({url,token,keyHex,path,fetcher=fetch}){
  const origin=new URL(url);
  if(origin.protocol!=='https:'||!origin.hostname.endsWith('.upstash.io')||origin.username||origin.password||origin.port||origin.pathname!=='/'||origin.search||origin.hash||
