@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {initialJournal,validateJournal,runCycle,checkPage} from '../website/keeper/runner.mjs';
+import {keeperGeneration,normalPolicy,normalPeriodMs,keeperJournalPath,memberFeeScheme,feePayer,feeBudgetPerCycleLovelace} from './policy-scope.mjs';
+export {normalPolicy};
 
-const period=2_592_000_000;
-export const normalPolicy='427435c967d0411e8ce7e5632976d9adbdd841b59b7dccad9f43c35c';
+const period=normalPeriodMs;
 const leaseMs=180_000;
 const runMs=100_000;
 const normalHost='https://stake-to-perk-preprod.vercel.app';
@@ -12,7 +13,7 @@ export function workerConfig(env=process.env,now=Date.now()) {
  const preview='https://stake-to-perk-preprod-git-staging-normal-uni-ser-vity.vercel.app';
  const adapter=env.DYAD_KEEPER_STORE_ADAPTER;
  const until=Number(env.DYAD_KEEPER_SUBMIT_UNTIL_MS||0),submitEnabled=env.DYAD_KEEPER_SUBMIT==='1',initialize=env.DYAD_KEEPER_INITIALIZE_JOURNAL==='1',verifyStore=env.DYAD_KEEPER_VERIFY_STORE==='1';
- if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||
+ if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||env.DYAD_KEEPER_POLICY_GENERATION!==keeperGeneration||!/^[a-f0-9]{56}$/.test(normalPolicy)||
     (mode==='public'?origin!==normalHost:mode==='staging-normal'?origin!==preview:true)||
     !/^[0-9a-f]{64}$/.test(env.DYAD_KEEPER_TOKEN??'')||
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_JOURNAL_NAMESPACE??'')||
@@ -23,10 +24,10 @@ export function workerConfig(env=process.env,now=Date.now()) {
     env.BLOB_READ_WRITE_TOKEN||
     [env.DYAD_CATALOG_STORE_ID,env.DYAD_EVERGREEN_PREVIEW_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID].some(id=>id&&env.DYAD_KEEPER_STORE_ID&&id.replace(/^store_/,'')===env.DYAD_KEEPER_STORE_ID.replace(/^store_/,''))||
     !Number.isSafeInteger(until)||(submitEnabled&&(until<=now||until>now+366*86400000)))throw Error('keeper-config');
- return {adapter,mode,origin,submitEnabled,initialize,verifyStore,until,period,namespace:env.DYAD_KEEPER_CATALOG_NAMESPACE,journalNamespace:env.DYAD_KEEPER_JOURNAL_NAMESPACE,token:env.DYAD_KEEPER_TOKEN,storeId:env.DYAD_KEEPER_STORE_ID,path:'dyad-private-keeper/'+mode+'/'+env.DYAD_KEEPER_JOURNAL_NAMESPACE+'/journal-v1.json'};
+ return {adapter,mode,origin,submitEnabled,initialize,verifyStore,until,period,namespace:env.DYAD_KEEPER_CATALOG_NAMESPACE,journalNamespace:env.DYAD_KEEPER_JOURNAL_NAMESPACE,token:env.DYAD_KEEPER_TOKEN,storeId:env.DYAD_KEEPER_STORE_ID,path:keeperJournalPath(mode,env.DYAD_KEEPER_JOURNAL_NAMESPACE)};
 }
 const validate=(v,mode,policy,namespace)=>{
- if(!v||v.version!==1||v.mode!==mode||v.policy!==policy||v.namespace!==namespace||!Number.isSafeInteger(v.fence)||v.fence<0||!Number.isSafeInteger(v.leaseUntil)||
+ if(!v||v.version!==1||v.generation!==keeperGeneration||v.mode!==mode||v.policy!==policy||v.namespace!==namespace||!Number.isSafeInteger(v.fence)||v.fence<0||!Number.isSafeInteger(v.leaseUntil)||
     (v.owner!==null&&!/^[0-9a-f-]{36}$/.test(v.owner)))throw Error('keeper-durable-journal');
  validateJournal(v.journal);
  return v;
@@ -35,14 +36,14 @@ export async function durableTick({store,keeper,config,request,verifyStore,now=D
  const start=now(),owner=randomUUID(),deadline=start+runMs;
  const {chain,prepare,submit,funded,keeperPayment}=keeper,policy=chain.terms.policy;
  if(config.submitEnabled&&!/^[0-9a-f]{56}$/.test(keeperPayment??''))throw Error('keeper-payment');
- if(chain.terms.periodMs!==period||chain.terms.testMode!==false||policy!==normalPolicy)throw Error('keeper-policy');
+ if(!/^[a-f0-9]{56}$/.test(normalPolicy)||chain.terms.periodMs!==period||chain.terms.testMode!==false||policy!==normalPolicy||chain.terms.scheme!==memberFeeScheme||chain.terms.feePayer!==feePayer||chain.terms.feeBudgetPerCycleLovelace!==feeBudgetPerCycleLovelace)throw Error('keeper-policy');
  const old=await store.read();
  // Explicit first-use bootstrap only. A missing or evicted journal must never reset pending or cap state.
  if(old.state===null){
    if(config.submitEnabled||config.initialize!==true)throw Error('keeper-journal-missing');
    if(config.adapter==='redis'&&config.verifyStore!==true)throw Error('keeper-probe-required');
    if(config.verifyStore&&(typeof verifyStore!=='function'||await verifyStore()!==true))throw Error('keeper-probe');
-   const initial={version:1,mode:config.mode,policy,namespace:config.namespace,fence:0,owner:null,leaseUntil:0,journal:initialJournal()};
+   const initial={version:1,generation:keeperGeneration,mode:config.mode,policy,namespace:config.namespace,fence:0,owner:null,leaseUntil:0,journal:initialJournal()};
    if(!await store.write(old.version,initial))return 'initialization-conflict';
    return 'initialized'; // no chain calls, submits or heartbeat on bootstrap. Disable initialize before subsequent runs.
  }

@@ -1,6 +1,8 @@
 import * as sdk from '@vercel/blob';
+import {journalPathPattern} from './policy-scope.mjs';
 import {canonicalWriteETag} from '../website/core/scripts/blob-cas.mjs';
 export function privateJournal({storeId,path,oidcToken}){
+ if(!journalPathPattern.test(path))throw Error('keeper-journal-scope');
  const connection={access:'private',storeId,oidcToken};
  const timeout=()=>AbortSignal.timeout(6000);
  return {

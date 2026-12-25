@@ -1,13 +1,14 @@
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
+import {keeperGeneration,publicHealthKey,journalPathPattern,publicJournalPattern} from './policy-scope.mjs';
+export {publicHealthKey};
 // Single atomic Redis command for compare-and-set, using version embedded in
 // the private envelope. No expiration: pending signed bytes must survive crashes.
 const compareSet=`local old=redis.call('GET',KEYS[1]); if old then local parsed=cjson.decode(old); if parsed.version~=ARGV[1] then return 0 end elseif ARGV[1]~='' then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`;
-export const publicHealthKey='dyad:keeper:public:health:v1';
 const publishHealth=`local j=redis.call('GET',KEYS[1]); if not j or cjson.decode(j).version~=ARGV[1] then return 0 end; local old=redis.call('GET',KEYS[2]); if old then local prev=cjson.decode(old); local next=cjson.decode(ARGV[2]); if prev.observedAt>next.observedAt or prev.fence>next.fence then return 0 end end; redis.call('SET',KEYS[2],ARGV[2],'EX',2700); return 1`;
 // The dedicated Vercel integration may inject the KV_REST_API_* names.
 // Never read them from preview/dev and never fall back to a read-only token.
 export function keeperRedisConnection(env=process.env){
- if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||env.DYAD_KEEPER_STORE_ADAPTER!=='redis')throw Error('keeper-redis-scope');
+ if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||env.DYAD_KEEPER_POLICY_GENERATION!==keeperGeneration||env.DYAD_KEEPER_STORE_ADAPTER!=='redis')throw Error('keeper-redis-scope');
  const choose=(explicit,integration)=>{if(explicit&&integration&&explicit!==integration)throw Error('keeper-redis-conflict');return explicit||integration;};
  const url=choose(env.DYAD_KEEPER_REDIS_REST_URL,env.KV_REST_API_URL),token=choose(env.DYAD_KEEPER_REDIS_REST_TOKEN,env.KV_REST_API_TOKEN);
  if(!url||!token||token===env.KV_REST_API_READ_ONLY_TOKEN)throw Error('keeper-redis-config');
@@ -16,7 +17,7 @@ export function keeperRedisConnection(env=process.env){
 export function redisJournal({url,token,keyHex,path,fetcher=fetch}){
  const origin=new URL(url);
  if(origin.protocol!=='https:'||!origin.hostname.endsWith('.upstash.io')||origin.username||origin.password||origin.port||origin.pathname!=='/'||origin.search||origin.hash||
-    typeof token!=='string'||token.length<32||!/^[a-f0-9]{64}$/.test(keyHex??'')||!/^[a-z0-9-/]+\.json$/.test(path))throw Error('keeper-redis-config');
+    typeof token!=='string'||token.length<32||!/^[a-f0-9]{64}$/.test(keyHex??'')||!journalPathPattern.test(path))throw Error('keeper-redis-config');
  const key=Buffer.from(keyHex,'hex');
  const associated=version=>Buffer.from(path+'\n'+version);
  const encrypt=(state,version)=>{
@@ -43,7 +44,7 @@ export function redisJournal({url,token,keyHex,path,fetcher=fetch}){
  };
  return {
   async read(){const result=await command(['GET',path]);return result===null?{state:null,version:null}:decrypt(result);},
-  async publishHealth(version,health){if(!/^dyad-private-keeper\/public\/[a-f0-9]{32}\/journal-v1\.json$/.test(path)||!/^[a-f0-9-]{36}$/.test(version??''))throw Error('keeper-health-scope');const res=await command(['EVAL',publishHealth,2,path,publicHealthKey,version,JSON.stringify(health)]);if(res!==0&&res!==1)throw Error('keeper-redis-invalid-response');return res===1;},
+  async publishHealth(version,health){if(!publicJournalPattern.test(path)||!/^[a-f0-9-]{36}$/.test(version??''))throw Error('keeper-health-scope');const res=await command(['EVAL',publishHealth,2,path,publicHealthKey,version,JSON.stringify(health)]);if(res!==0&&res!==1)throw Error('keeper-redis-invalid-response');return res===1;},
   async write(version,state){const next=randomUUID();const res=await command(['EVAL',compareSet,1,path,version??'',encrypt(state,next)]);if(res!==0&&res!==1)throw Error('keeper-redis-invalid-response');return res===1;}
  };
 }
@@ -51,7 +52,7 @@ export function redisJournal({url,token,keyHex,path,fetcher=fetch}){
 // Disabled-only startup probe. All mutations are confined to unique expiring
 // scratch keys; the production journal and health keys are never touched.
 export async function verifyKeeperRedis({env=process.env,path,fetcher=fetch}){
- if(env.DYAD_KEEPER_SUBMIT==='1'||env.DYAD_KEEPER_INITIALIZE_JOURNAL!=='1'||env.DYAD_KEEPER_VERIFY_STORE!=='1'||!/^dyad-private-keeper\/(?:public|staging-normal)\/[a-f0-9]{32}\/journal-v1\.json$/.test(path))throw Error('keeper-probe-scope');
+ if(env.DYAD_KEEPER_SUBMIT==='1'||env.DYAD_KEEPER_INITIALIZE_JOURNAL!=='1'||env.DYAD_KEEPER_VERIFY_STORE!=='1'||!journalPathPattern.test(path))throw Error('keeper-probe-scope');
  const {url,token}=keeperRedisConnection(env),origin=new URL(url),readonly=env.KV_REST_API_READ_ONLY_TOKEN;
  if(origin.protocol!=='https:'||!origin.hostname.endsWith('.upstash.io')||origin.username||origin.password||origin.port||origin.pathname!=='/'||origin.search||origin.hash||token.length<32||typeof readonly!=='string'||readonly.length<32||readonly===token)throw Error('keeper-probe-config');
  const prefix=path.replace(/\/journal-v1\.json$/,'/probe-'+randomUUID()),key=prefix+'/cas',denyKey=prefix+'/readonly-denial';

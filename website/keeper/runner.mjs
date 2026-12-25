@@ -60,6 +60,10 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
       const merchant=confirmed.state.merchant;
       if (confirmed.state.paid!==prior.state.paid+1 || confirmed.state.amount!==prior.state.amount ||
           merchant.payment!==prior.state.merchant.payment || merchant.stake!==prior.state.merchant.stake) throw Error('keeper-index');
+      if(chain.terms.scheme==='dyad-autopay-member-fee-v2'){
+        const decimal=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(v);
+        if(!decimal(prior.state.feeRemaining)||!decimal(confirmed.state.feeRemaining)||!positiveAmount(confirmed.networkFee)||confirmed.networkFee!==pending.feeLovelace||BigInt(confirmed.networkFee)>1_000_000n||BigInt(prior.state.feeRemaining)-BigInt(confirmed.state.feeRemaining)!==BigInt(confirmed.networkFee))throw Error('keeper-member-fee-proof');
+      }
       await advance({pending:null});
       emit('confirmed',{vaultId:pending.vaultId,txHash:pending.txHash,block:confirmed.block,feeLovelace:pending.feeLovelace});
       return 'confirmed';

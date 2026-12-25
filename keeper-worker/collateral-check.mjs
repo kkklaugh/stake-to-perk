@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {selectConfirmedKeeperCollateral} from '../website/keeper/collateral.mjs';
+const address='addr_test1fixture',a='aa'.repeat(32),b='bb'.repeat(32),head={height:100,slot:1000};
+const utxo=(txHash,quantity)=>({input:{txHash,outputIndex:0},output:{address,amount:[{unit:'lovelace',quantity}]}});
+const candidates=[utxo(a,'6000000'),utxo(b,'5000000')];
+const reads={utxos:async()=>new Map([[address,candidates]])};
+let confirmations=6,spent=false,asset=false,badOutput=false,queries=[];
+const query=async(path,input)=>{queries.push([path,input]);if(path==='utxo_info')return input._utxo_refs.map(ref=>({tx_hash:ref.slice(0,64),tx_index:0,is_spent:spent}));assert.equal(path,'tx_info');return input._tx_hashes.map(tx_hash=>({tx_hash,block_height:head.height-confirmations,absolute_slot:head.slot-20,plutus_contracts:[],outputs:[{tx_index:0,payment_addr:{bech32:badOutput?'addr_test1other':address},value:candidates.find(c=>c.input.txHash===tx_hash).output.amount[0].quantity,asset_list:asset?[{policy_id:'bad'}]:[],datum_hash:null,inline_datum:null,reference_script:null}]}));};
+const select=(extra={})=>selectConfirmedKeeperCollateral({address,reads,query,head,...extra});
+assert.equal((await select()).input.txHash,b);assert.equal(queries.length,2);
+confirmations=5;assert.equal(await select(),null);confirmations=6;spent=true;assert.equal(await select(),null);spent='false';assert.equal(await select(),null);spent=false;asset=true;assert.equal(await select(),null);asset=false;badOutput=true;assert.equal(await select(),null);badOutput=false;
+const n=queries.length;assert.equal(await select({reads:{utxos:async()=>new Map([[address,[utxo(a,'4999999')]]])}}),null);assert.equal(queries.length,n);
+await assert.rejects(()=>select({query:async()=>[]}),/keeper-collateral-index/);
+console.log('collateral-only keeper selector: one confirmed plain ADA ≥5tADA, exact address/value/index/unspent, malformed/proof failure denied');

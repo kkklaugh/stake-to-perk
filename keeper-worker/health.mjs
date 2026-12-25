@@ -1,6 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
-import {normalPolicy} from './durable.mjs';
-import {publicHealthKey} from './redis.mjs';
+import {normalPolicy,normalPeriodMs,keeperGeneration,publicHealthKey,keeperJournalPath} from './policy-scope.mjs';
 export const healthOrigin='https://dyad-pay-keeper-preprod.vercel.app';
 export const healthPath='/api/health';
 const canonicalCatalog='https://stake-to-perk-preprod.vercel.app';
@@ -12,13 +11,13 @@ const json=(body,status)=>Response.json(body,{status,headers:{'cache-control':'p
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&hex64.test(a)&&hex64.test(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));
 function scope(env){
  const catalogNamespace=env.DYAD_KEEPER_CATALOG_NAMESPACE,journalNamespace=env.DYAD_KEEPER_JOURNAL_NAMESPACE,auth=env.DYAD_KEEPER_HEALTH_TOKEN;
- if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||env.DYAD_KEEPER_MODE!=='public'||env.DYAD_KEEPER_ORIGIN!==canonicalCatalog||env.DYAD_KEEPER_STORE_ADAPTER!=='redis'||!ns.test(catalogNamespace??'')||!ns.test(journalNamespace??'')||catalogNamespace===journalNamespace||!hex64.test(auth??'')||[env.DYAD_KEEPER_TOKEN,env.DYAD_KEEPER_JOURNAL_AES_KEY,env.KV_REST_API_TOKEN,env.KV_REST_API_READ_ONLY_TOKEN,env.DYAD_KEEPER_REDIS_REST_TOKEN].some(value=>value&&value===auth))throw Error('health-scope');
+ if(env.VERCEL_ENV!=='production'||env.DYAD_KEEPER_NETWORK!=='preprod'||env.DYAD_KEEPER_POLICY_GENERATION!==keeperGeneration||!/^[a-f0-9]{56}$/.test(normalPolicy)||env.DYAD_KEEPER_MODE!=='public'||env.DYAD_KEEPER_ORIGIN!==canonicalCatalog||env.DYAD_KEEPER_STORE_ADAPTER!=='redis'||!ns.test(catalogNamespace??'')||!ns.test(journalNamespace??'')||catalogNamespace===journalNamespace||!hex64.test(auth??'')||[env.DYAD_KEEPER_TOKEN,env.DYAD_KEEPER_JOURNAL_AES_KEY,env.KV_REST_API_TOKEN,env.KV_REST_API_READ_ONLY_TOKEN,env.DYAD_KEEPER_REDIS_REST_TOKEN].some(value=>value&&value===auth))throw Error('health-scope');
  return {catalogNamespace,journalNamespace,auth};
 }
 function validate(raw,{catalogNamespace,journalNamespace},now){
  if(typeof raw!=='string'||raw.length>2048)return null;
  let h;try{h=JSON.parse(raw);}catch{return null;}
- if(!h||typeof h!=='object'||Array.isArray(h)||Object.keys(h).length!==fields.length||!fields.every(f=>Object.hasOwn(h,f))||h.version!==1||h.network!=='preprod'||h.namespace!==catalogNamespace||h.journalNamespace!==journalNamespace||h.policy!==normalPolicy||h.periodMs!==2_592_000_000||!/^[a-f0-9]{56}$/.test(h.keeperPayment??'')||!['funded','healthy','feeBudgetReady','submitEnabled'].every(k=>typeof h[k]==='boolean')||!safe(h.observedAt)||h.observedAt>now+5000||h.observedAt<=now-2_700_000||!safe(h.submitUntil)||!safe(h.fence)||h.fence<1)return null;
+ if(!h||typeof h!=='object'||Array.isArray(h)||Object.keys(h).length!==fields.length||!fields.every(f=>Object.hasOwn(h,f))||h.version!==1||h.network!=='preprod'||h.namespace!==catalogNamespace||h.journalNamespace!==journalNamespace||h.policy!==normalPolicy||h.periodMs!==normalPeriodMs||!/^[a-f0-9]{56}$/.test(h.keeperPayment??'')||!['funded','healthy','feeBudgetReady','submitEnabled'].every(k=>typeof h[k]==='boolean')||!safe(h.observedAt)||h.observedAt>now+5000||h.observedAt<=now-2_700_000||!safe(h.submitUntil)||!safe(h.fence)||h.fence<1)return null;
  // Only the explicitly enumerated harmless health metadata may cross projects.
  return Object.fromEntries(fields.map(f=>[f,h[f]]));
 }
@@ -45,7 +44,7 @@ export async function keeperHealth(request,{env=process.env,fetcher=fetch,now=Da
   const health=validate(await read(['GET',publicHealthKey]),s,now());
   if(!health||health.submitUntil!==until)return json({health:null},200);
   // Check existence AFTER reading health, never retrieve the encrypted journal.
-  const exists=await read(['EXISTS',`dyad-private-keeper/public/${s.journalNamespace}/journal-v1.json`]);
+  const exists=await read(['EXISTS',keeperJournalPath('public',s.journalNamespace)]);
   if(exists===0)return json({health:null},200);if(exists!==1)throw Error('health-provider');
   return json({health},200);
  }catch{return json({error:'unavailable'},503);}
@@ -61,7 +60,7 @@ export async function keeperBootstrapStatus(request,{env=process.env,fetcher=fet
  }catch{return json({error:'not-found'},404);}
  try{
   const read=readOnlyRedis(env,fetcher);
-  const exists=await read(['EXISTS',`dyad-private-keeper/public/${s.journalNamespace}/journal-v1.json`]);
+  const exists=await read(['EXISTS',keeperJournalPath('public',s.journalNamespace)]);
   if(exists!==0&&exists!==1)throw Error('health-provider');
   // Redis bootstrap is permitted only after successful store verification in this
   // one-time mode. A previously initialized unrelated namespace is never reused.

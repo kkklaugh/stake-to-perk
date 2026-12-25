@@ -15,7 +15,7 @@ const mock=async (url,options)=>{
  if(ambiguous)throw Error('redis-commit-then-timeout');
  return Response.json({result:1});
 };
-const options={url:'https://example.upstash.io',token:'z'.repeat(32),keyHex:'ab'.repeat(32),path:'dyad-private-keeper/public/'+'ab'.repeat(16)+'/journal-v1.json',fetcher:mock};
+const options={url:'https://example.upstash.io',token:'z'.repeat(32),keyHex:'ab'.repeat(32),path:'dyad-private-keeper/member-fee-v1/public/'+'ab'.repeat(16)+'/journal-v1.json',fetcher:mock};
 const journal=redisJournal(options);
 assert.deepEqual(await journal.read(),{state:null,version:null});
 assert.equal(await journal.write(null,{pending:'private signed CBOR content'}),true);
@@ -26,6 +26,7 @@ assert.equal((await journal.read()).state.pending,'new CBOR');
 const env=JSON.parse(map.get(options.path));env.ciphertext='AAAA';map.set(options.path,JSON.stringify(env));
 await assert.rejects(()=>journal.read());
 assert.throws(()=>redisJournal({...options,url:'https://evil.test'}));
+assert.throws(()=>redisJournal({...options,path:'dyad-private-keeper/public/'+'ab'.repeat(16)+'/journal-v1.json'}),/keeper-redis-config/);
 console.log('encrypted Redis journal mock: CAS conflict, authenticated envelope, ambiguous write retained, tamper rejection PASS');
 
 map.delete(options.path);assert.equal(await journal.write(null,{ok:true}),true);const current=await journal.read();
@@ -36,9 +37,9 @@ assert.equal(await journal.publishHealth('aa'.repeat(18),{observedAt:400,fence:4
 map.delete(options.path);assert.equal(await journal.publishHealth(current.version,{observedAt:500,fence:4}),false);
 console.log('fenced direct Redis health publish rejects stale version, timestamp, fence and missing journal');
 
-const integration={VERCEL_ENV:'production',DYAD_KEEPER_NETWORK:'preprod',DYAD_KEEPER_STORE_ADAPTER:'redis',KV_REST_API_URL:'https://example.upstash.io',KV_REST_API_TOKEN:'q'.repeat(32),KV_REST_API_READ_ONLY_TOKEN:'r'.repeat(32)};
+const integration={VERCEL_ENV:'production',DYAD_KEEPER_NETWORK:'preprod',DYAD_KEEPER_POLICY_GENERATION:'member-fee-v1',DYAD_KEEPER_STORE_ADAPTER:'redis',KV_REST_API_URL:'https://example.upstash.io',KV_REST_API_TOKEN:'q'.repeat(32),KV_REST_API_READ_ONLY_TOKEN:'r'.repeat(32)};
 assert.deepEqual(keeperRedisConnection(integration),{url:integration.KV_REST_API_URL,token:integration.KV_REST_API_TOKEN});
-for(const patch of [{VERCEL_ENV:'preview'},{VERCEL_ENV:'development'},{DYAD_KEEPER_NETWORK:'mainnet'},{DYAD_KEEPER_STORE_ADAPTER:'blob'},{KV_REST_API_TOKEN:integration.KV_REST_API_READ_ONLY_TOKEN},{DYAD_KEEPER_REDIS_REST_TOKEN:'mismatch'},{DYAD_KEEPER_REDIS_REST_URL:'https://different.upstash.io'}])assert.throws(()=>keeperRedisConnection({...integration,...patch}),/keeper-redis/);
+for(const patch of [{VERCEL_ENV:'preview'},{VERCEL_ENV:'development'},{DYAD_KEEPER_NETWORK:'mainnet'},{DYAD_KEEPER_POLICY_GENERATION:'legacy'},{DYAD_KEEPER_STORE_ADAPTER:'blob'},{KV_REST_API_TOKEN:integration.KV_REST_API_READ_ONLY_TOKEN},{DYAD_KEEPER_REDIS_REST_TOKEN:'mismatch'},{DYAD_KEEPER_REDIS_REST_URL:'https://different.upstash.io'}])assert.throws(()=>keeperRedisConnection({...integration,...patch}),/keeper-redis/);
 console.log('dedicated Vercel integration fallback accepts production Preprod only; read-only/conflict blocked');
 
 const probeEnv={...integration,DYAD_KEEPER_SUBMIT:'0',DYAD_KEEPER_INITIALIZE_JOURNAL:'1',DYAD_KEEPER_VERIFY_STORE:'1'};
