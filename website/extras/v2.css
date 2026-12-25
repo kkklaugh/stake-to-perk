@@ -1096,8 +1096,20 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
    The same native buttons still support VoiceOver and external keyboards. */
 .v2-pull-indicator{display:none}
 @media(max-width:760px){
-  html:has(body.v2-shell){overscroll-behavior-y:none}
+  html:has(body.v2-shell){overscroll-behavior-y:contain}
+  /* Clip temporary flow translation at the main box only during a tug;
+     this avoids changing the scroll area's physical dimensions. */
+  body.v2-shell>main.shell-main[data-edge-state]{overflow:clip}
+  body.v2-shell>main.shell-main[data-edge-state] > :is(#browse-view,#merchant-workspace,#technology-view,#settings-view,#evergreen-feedback){
+    transform:translate3d(0,var(--v2-edge-offset,0px),0);
+    will-change:transform
+  }
+  body.v2-shell>main.shell-main[data-edge-state=returning] > :is(#browse-view,#merchant-workspace,#technology-view,#settings-view,#evergreen-feedback){
+    transition:transform .42s cubic-bezier(.17,.72,.24,1)
+  }
+  body.v2-shell .v2-pull-indicator[data-state=running]{transition:opacity .16s ease,visibility .16s,transform .26s cubic-bezier(.17,.72,.24,1)}
   body.v2-shell button.v2-pull-control:not(:focus-visible),
+  body.v2-shell[data-v2-input=pointer] button.v2-pull-control,
   body.v2-shell #position-overview-heading-row>h2,
   body.v2-shell #revenue-heading-row #revenue-heading{
     position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;
@@ -1145,4 +1157,16 @@ body.v2-shell :is(button,a[href],summary,[role=tab],label:has(input[type=checkbo
 }
 body.v2-shell :is(button,a[href],summary,[role=tab]):focus:not(:focus-visible){
   outline:none
+}
+
+/* Work around programmatic :focus-visible after a pointer-opened modal without
+   changing focus semantics, selected styles or form input focus. Keyboard
+   events immediately restore normal high-contrast rings. */
+body.v2-shell[data-v2-input=pointer] :is(button,a[href],summary,[role=tab],#wallet-chooser-title,#shell-title):focus{
+  outline:none!important
+}
+@media(max-width:760px){
+  body.v2-shell[data-v2-input=pointer] button.v2-pull-control:focus-visible{
+    position:absolute!important;inset:auto!important
+  }
 }

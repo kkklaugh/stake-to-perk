@@ -1713,6 +1713,6 @@ $('setting-en').onclick=()=>{if(!language)$('language').click();};
 $('setting-wallet').onclick=()=>$('wallet-toggle').click();
 render();
 syncPullRefresh=bindPullRefresh({media:mobileChromeMedia,indicator:$('v2-pull-indicator'),
-  header:document.querySelector('body>header'),status:$('v2-pull-status'),text:t,getAction:pullAction});
+  header:document.querySelector('body>header'),surface:document.querySelector('main.shell-main'),status:$('v2-pull-status'),text:t,getAction:pullAction});
 
 {const helpButton=document.querySelector('.activation-info');helpButton.setAttribute('aria-controls','activation-help');helpButton.setAttribute('aria-expanded','false');helpButton.onclick=()=>{const help=$('activation-help');help.hidden=!help.hidden;helpButton.setAttribute('aria-expanded',String(!help.hidden));};}
