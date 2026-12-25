@@ -1,6 +1,7 @@
 // Offline real Mesh Plutus evaluation with synthetic Ed25519 witnesses and
 // an in-memory ledger/index. Never calls a network provider or submit endpoint.
 import assert from 'node:assert/strict';
+import {V3,keeperAddress,guardCharge,runV3Cycle,newJournalV3,configV3,exactWitness} from '../keeper/pay-wallet-v3-keeper.mjs';
 import {createHmac,generateKeyPairSync,sign} from 'node:crypto';
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
 import {cst,DEFAULT_PROTOCOL_PARAMETERS,DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST,TxBuilder}
@@ -90,6 +91,35 @@ async function browserStep(action,args,intent){
 await browserStep('topup',{amount:'3000000'},{lovelace:'3000000'});
 await browserStep('withdraw',{amount:'2000000'},{lovelace:'2000000'});
 await browserStep('mandate',{shop,offer:shop.payOffers[0],revision},{shop:shop.id,tier:'sPlus',lovelace:'2000000',recipientAddress:shop.address});
+// Exact pinned V3 keeper quote fixture, synthetic collateral with no matching
+// private key: guard real local Plutus CBOR without touching the live test wallet.
+const collateralHash='aa'.repeat(32),collateralRef=collateralHash+'#0';
+ledger.set(collateralRef,{input:{txHash:collateralHash,outputIndex:0},output:{address:keeperAddress,amount:[{unit:'lovelace',quantity:'5000000'}]}});
+const v3Wallet={networkId:0,changeAddress:'00'+V3.keeperPayment+V3.keeperPayment,utxos:[cst.TransactionUnspentOutput.fromCore([{txId:collateralHash,index:0},{address:keeperAddress,value:{coins:5000000n}}]).toCbor()]};
+let betaLatest=(await beta.observe(browserId)).latest;
+now=betaLatest.state.mandates[0].nextDue+1000;
+const betaHead=await beta.clock(),betaMandate=betaLatest.state.mandates[0];
+const betaCharge=await beta.quote('charge',{wallet:v3Wallet,latest:betaLatest,head:betaHead,shop:shop.id,nonce:'0'});
+const guardArgs={quote:betaCharge.summary,latest:betaLatest,mandate:betaMandate,head:betaHead,collateral:{ref:collateralRef,wallet:v3Wallet}};
+assert.equal(guardCharge(guardArgs).txHash,betaCharge.summary.txHash);
+assert.throws(()=>guardCharge({...guardArgs,quote:{...betaCharge.summary,feeLovelace:'1000001'}}));
+assert.throws(()=>guardCharge({...guardArgs,quote:{...betaCharge.summary,lovelace:'3000000'}}));
+assert.throws(()=>guardCharge({...guardArgs,collateral:{ref:'bb'.repeat(32)+'#0'}}));
+assert.throws(()=>guardCharge({...guardArgs,mandate:{...betaMandate,enabled:false}}));
+assert.throws(()=>exactWitness(betaCharge.summary.unsignedCbor,betaCharge.summary.unsignedCbor,betaCharge.summary.txHash));
+const namespace='56'.repeat(16),fakeConfig={armed:false,namespace,walletId:browserId,openTxHash:browserOpen.summary.txHash,shop:shop.id,nonce:'0',collateralRef,deployment:'12'.repeat(20),until:now+3600000};
+let journal=newJournalV3(namespace),version=0,signs=0,submits=0,quotes=0;
+const journalStore={acquire:async()=>true,read:async()=>({journal:structuredClone(journal),version}),cas:async(l,v,j)=>{assert.equal(v,version);journal=structuredClone(j);return {journal:structuredClone(journal),version:++version};},archive:async()=>{throw Error('must not archive');},release:async()=>{}};
+const page={scheme:V3.scheme,policy:V3.policy,periodMs:V3.periodMs,namespace,next:null,wallets:[{walletId:browserId,openTxHash:browserOpen.summary.txHash,expiresAtSlot:browserOpen.summary.expiresAtSlot}]};
+const quoteRequest=async(action)=>{if(action==='keeper-vaults')return page;if(action==='charge-quote'){quotes++;return {...betaCharge.summary,ticket:'synthetic-only'};}throw Error('unexpected assemble');};
+const cycle=(o={})=>runV3Cycle({config:fakeConfig,store:journalStore,ledger:{chain:beta,collateral:async()=>({ref:collateralRef,wallet:v3Wallet})},request:quoteRequest,verifyDeployment:async()=>true,signWitness:async()=>{signs++;throw Error('offline fixture signer deliberately not available');},submit:async()=>{submits++;throw Error('never submit');},now:()=>now,...o});
+assert.deepEqual(await cycle(),{state:'dry-run',listed:1});assert.equal(signs,0);assert.equal(quotes,0);
+await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true},verifyDeployment:async()=>false}),/v3-permission/);assert.equal(quotes,0);
+await assert.rejects(()=>cycle({request:async()=>({...page,namespace:'00'.repeat(16)})}),/v3-directory/);
+await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true}}),/fixture signer/);
+assert.equal(signs,1);assert.equal(quotes,1);assert.equal(submits,0);assert.equal(journal.pending.phase,'reserved');
+assert.equal((await cycle({config:{...fakeConfig,armed:true}})).state,'awaiting-confirmation');assert.equal(signs,1);assert.equal(quotes,1);assert.equal(submits,0);
+console.log('V3 pinned keeper exact local Plutus quote guard, fee/recipient/collateral/witness tamper, dry-run, wrong scope/deployment, interrupted signer and no retry PASS');
 await browserStep('cancel',{shop:shop.id,nonce:'0'},{shop:shop.id,nonce:'0'});
 await browserStep('close',{},{});
 const open=await live.quote('open',{wallet:owner.snapshot(),head:await live.clock(),amount:'15000000'});
