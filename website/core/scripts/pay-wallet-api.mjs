@@ -2,7 +2,7 @@
 // use the existing catalog CAS; the catalog is an index, never chain evidence.
 import {createHash} from 'node:crypto';
 import {decimal,hash28,hash32,index,isSelf,merchantId,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
-export const payWalletPath=/^\/api\/v3\/pay-wallet\/(terms|status|positions|open-quote|topup-quote|withdraw-quote|mandate-quote|cancel-quote|prune-quote|close-quote|charge-quote|assemble|keeper-vaults)$/;
+export const payWalletPath=/^\/api\/v3\/pay-wallet\/(terms|status|positions|open-quote|topup-quote|withdraw-quote|mandate-quote|cancel-quote|prune-quote|close-quote|charge-quote|charge-check|assemble|keeper-vaults)$/;
 const maxRows=120,maxPerOwner=12,ticketTTL=120000,margin=120,scheme='dyad-pay-wallet-v3';
 const format=(re,v)=>typeof v==='string'&&re.test(v),id=v=>format(hash32,v),shopId=v=>format(merchantId,v);
 const nonce=v=>format(decimal,v)&&BigInt(v)<9007199254740991n;
@@ -75,6 +75,35 @@ export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,wri
   }
   function offerLocked(offer,claim){return offer&&offer.shop.address===claim.recipient&&offer.offer.lovelace===claim.lovelace;}
   async function rowsFor(state,member){return Promise.all(accounting.related(state,member).map(async row=>({row,...await accounting.inspect(row)})));}
+  // Read-only gate immediately before keeper signing and again after
+  // durable archive/reservation, immediately before submission. It cannot
+  // revoke a signed transaction already released to the network.
+  async function validateCharge(claim,record,head,phase){
+    if(!chargeEnabled())return {error:'wallet-enrollment-paused'};
+    if(claim.action!=='charge'||claim.policy!==terms.policy||!id(claim.walletId)||!format(hash28,claim.owner)||
+       !id(claim.fromTx)||!index(claim.fromIndex)||!id(claim.revision)||!shopId(claim.shop)||!nonce(claim.nonce)||
+       !id(claim.preview?.txHash)||!index(claim.preview.expiresAtSlot)||!index(claim.validFromSlot)||
+       claim.preview.expiresAtSlot-claim.validFromSlot!==120||head.slot<claim.validFromSlot||head.slot+50>=claim.preview.expiresAtSlot||walletChain.wallSlot()+50>=claim.preview.expiresAtSlot||
+       clock()>=claim.expires)return {error:'preview-expired'};
+    const member={payment:claim.owner},row=rowFor(record.state,claim.walletId);
+    if(!row||row.key!==claim.key||accounting.ownerKey(member)!==claim.key)return {error:'wallet-not-found'};
+    const inspected=await accounting.inspect(row,head),latest=inspected.latest;
+    const sameReservation=inspected.pending&&row.pending?.txHash===claim.preview.txHash&&row.pending.fromTx===claim.fromTx&&
+      row.pending.until===claim.preview.expiresAtSlot&&row.pending.action==='charge'&&row.pending.shop===claim.shop;
+    if(inspected.pending&&!sameReservation||phase==='before-submit'&&!sameReservation||
+       !latest?.confirmed||!latest.utxo||latest.txHash!==claim.fromTx||latest.utxo.input.outputIndex!==claim.fromIndex||
+       latest.state.owner!==claim.owner)return {error:'wallet-state-changed'};
+    const m=latest.state.mandates.find(m=>m.shop===claim.shop&&m.nonce===claim.nonce);
+    if(!m?.enabled||m.revision!==claim.revision||m.amount!==claim.lovelace||['sPlus','sPro','sUltra'][m.tier]!==claim.tier||
+       !sameIdentity(walletIdentity(claim.recipient),m.recipient)||!walletChain.authenticMandate(latest.state,m)||head.now<m.nextDue)
+      return {error:'wallet-not-due'};
+    if(!offerLocked(listed(record.state,claim),claim))return {error:'price-changed'};
+    if(await legacyBlocks(record.state,claim.shop,member)||await accounting.blocksLegacy(record.state,claim.shop,member,claim.walletId))
+      return {error:'pay-mode-conflict'};
+    await walletChain.verifyUnspent(latest);
+    if(walletChain.wallSlot()+50>=claim.preview.expiresAtSlot||clock()>=claim.expires||!chargeEnabled())return {error:'preview-expired'};
+    return {sameReservation,latest};
+  }
   async function reserve(claim,head){
     for(let attempt=0;attempt<5;attempt++){
       if(attempt)await retryDelay(attempt-1);
@@ -98,13 +127,20 @@ export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,wri
       }
       if(!current||current.key!==claim.key)return 'wallet-not-found';
       if((['topup','mandate'].includes(claim.action)&&!enabled())||(claim.action==='charge'&&!chargeEnabled()))return 'wallet-enrollment-paused';
-      // Same transaction witness retries are idempotent, never a new debit.
-      if(current.pending?.txHash===claim.preview.txHash)return null;
-      const inspected=await accounting.inspect(current,fresh);
-      if(inspected.pending||!inspected.latest?.confirmed||!inspected.latest.utxo||inspected.latest.txHash!==claim.fromTx)return 'wallet-state-changed';
-      if(claim.action==='mandate'||claim.action==='charge'){
-        if(!offerLocked(listed(record.state,claim),claim))return 'price-changed';
-        if(await legacyBlocks(record.state,claim.shop,member)||await accounting.blocksLegacy(record.state,claim.shop,member,claim.walletId))return 'pay-mode-conflict';
+      // Charge retries recheck listing/mandate even for identical
+      // reservations: a changed offer or revoked mandate never releases CBOR.
+      if(claim.action==='charge'){
+        const checked=await validateCharge(claim,record,fresh,'before-sign');
+        if(checked.error)return checked.error;
+        if(checked.sameReservation)return null;
+      }else{
+        if(current.pending?.txHash===claim.preview.txHash)return null;
+        const inspected=await accounting.inspect(current,fresh);
+        if(inspected.pending||!inspected.latest?.confirmed||!inspected.latest.utxo||inspected.latest.txHash!==claim.fromTx)return 'wallet-state-changed';
+        if(claim.action==='mandate'){
+          if(!offerLocked(listed(record.state,claim),claim))return 'price-changed';
+          if(await legacyBlocks(record.state,claim.shop,member)||await accounting.blocksLegacy(record.state,claim.shop,member,claim.walletId))return 'pay-mode-conflict';
+        }
       }
       const pending={txHash:claim.preview.txHash,fromTx:claim.fromTx,until:claim.preview.expiresAtSlot,action:claim.action,...(claim.shop?{shop:claim.shop}:{})};
       if(await write(record.version,{...record.state,payWallets:rows.map(r=>r===current?{...r,pending}:r)}))return null;
@@ -125,6 +161,24 @@ export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,wri
         const {state}=await read(),rows=(state.payWallets??[]).filter(x=>!input.after||x.walletId>input.after).sort((a,b)=>a.walletId.localeCompare(b.walletId));
         const page=rows.slice(0,8);
         return reply({scheme,policy:terms.policy,periodMs:terms.periodMs,namespace:keeperNamespace,next:rows.length>page.length?page.at(-1).walletId:null,wallets:page.map(({walletId,openTxHash,until})=>({walletId,openTxHash,expiresAtSlot:until}))});
+      }
+      if(action==='charge-check'){
+        if(!keeperAuthenticated||!chargeEnabled())return reject('wallet-not-found',404);
+        if(!id(input.txHash)||!['before-sign','before-submit'].includes(input.phase))return reject('bad-request');
+        const claim=open(quotePurpose,input.ticket,origin);
+        if(!claim||claim.action!=='charge'||claim.preview?.txHash!==input.txHash)return reject('preview-expired',409);
+        const head=await walletChain.clock(),record=await read(true);
+        const checked=await validateCharge(claim,record,head,input.phase);
+        if(checked.error)return reject(checked.error,409);
+        // Reject any concurrent catalog update during provider checks.
+        const fresh=await walletChain.clock(),again=await read(true);
+        if(again.version!==record.version||!chargeEnabled()||fresh.slot<head.slot||fresh.slot+50>=claim.preview.expiresAtSlot||
+           walletChain.wallSlot()+50>=claim.preview.expiresAtSlot||clock()>=claim.expires)return reject('wallet-state-changed',409);
+        return reply({scheme,network:'preprod',policy:terms.policy,walletId:claim.walletId,txHash:claim.preview.txHash,
+          shop:claim.shop,nonce:claim.nonce,tier:claim.tier,lovelace:claim.lovelace,recipientAddress:claim.recipientAddress,
+          revision:claim.revision,sourceVaultRef:{txHash:claim.fromTx,outputIndex:claim.fromIndex},
+          expiresAtSlot:claim.preview.expiresAtSlot,validFromSlot:claim.validFromSlot,observedAtSlot:fresh.slot,
+          reservation:checked.sameReservation?'reserved':'unreserved'});
       }
       if(action==='assemble'){
         const claim=open(quotePurpose,input.ticket,origin);
@@ -203,7 +257,7 @@ export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,wri
           const o=state.shops.find(s=>s.id===m.shop&&s.public),offer=o?.payOffers?.find(x=>x.id===['sPlus','sPro','sUltra'][m.tier]&&x.enabled!==false);
           if(!o||!offer||offer.lovelace!==m.amount||!sameIdentity(walletIdentity(o.address),m.recipient))return reject('price-changed',409);
           if(await legacyBlocks(state,m.shop,{payment:latest.state.owner})||await accounting.blocksLegacy(state,m.shop,{payment:latest.state.owner},row.walletId))return reject('pay-mode-conflict',409);
-          Object.assign(authorization,{tier:['sPlus','sPro','sUltra'][m.tier],lovelace:m.amount,recipient:o.address});
+          Object.assign(authorization,{tier:['sPlus','sPro','sUltra'][m.tier],lovelace:m.amount,recipient:o.address,nonce:m.nonce,revision:m.revision,fromIndex:latest.utxo.input.outputIndex});
         }
       }else if(op==='topup'||op==='withdraw'){
         if(!format(decimal,input.lovelace)||BigInt(input.lovelace)<=0n||BigInt(input.lovelace)>1000000000000n)return reject('bad-request');
@@ -217,7 +271,7 @@ export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,wri
     }
   }
   function quoteReply(packet,authorization,action,origin){
-    const ticket=seal(quotePurpose,{...authorization,action,origin,policy:terms.policy,walletId:packet.summary.walletId,expires:clock()+ticketTTL,preview:packet.preview});
+    const ticket=seal(quotePurpose,{...authorization,...(action==='charge'?{recipientAddress:packet.summary.recipientAddress,validFromSlot:packet.summary.validFromSlot}:{}),action,origin,policy:terms.policy,walletId:packet.summary.walletId,expires:clock()+ticketTTL,preview:packet.preview});
     if(ticket.length>206000)throw Error('wallet-ticket-size');return reply({...packet.summary,ticket});
   }
   return handle;

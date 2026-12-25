@@ -63,7 +63,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -229,7 +229,12 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
       if(req.headers.get('origin')!==url.origin)return reject('origin',403);
       let input;try{input=await jsonBody(req);}catch{return reject('bad-request');}
       const keeper=walletKeeperAccess?.(req,url.origin)===true;
-      return walletApi(action,input,url.origin,keeper);
+      if(keeper&&(typeof walletDeploymentSha!=='string'||!/^[a-f0-9]{40}$/.test(walletDeploymentSha)))return reject('wallet-unavailable',503);
+      const response=await walletApi(action,input,url.origin,keeper);
+      // Only authenticated isolated V3 worker requests get the exact actual
+      // deployment identity; never trust a request header or public UI value.
+      if(keeper)response.headers.set('x-dyad-v3-deployment-sha',walletDeploymentSha);
+      return response;
     }
     const autopayRoute=autopayPath.exec(url.pathname);
     if (autopayRoute) {

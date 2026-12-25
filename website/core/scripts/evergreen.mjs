@@ -99,7 +99,7 @@ export async function evergreen(req) {
       if(!health||!keeperAccess)return false;
       try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
     }:()=>scope.enrollment;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig:scope.walletV3,walletKeeperAccess})(req);
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig:scope.walletV3,walletKeeperAccess,walletDeploymentSha:scope.walletV3?env.VERCEL_GIT_COMMIT_SHA:undefined})(req);
   } catch { return unavailable(); }
 }
 

@@ -69,9 +69,9 @@ async function ownerStep(op,args){const packet=await live.quote(op,{wallet:owner
 const top=await ownerStep('topup',{amount:'4000000'});assert.equal(top.summary.balanceAfterLovelace,'19000000');
 const wd=await ownerStep('withdraw',{amount:'2000000'});assert.equal(wd.summary.balanceAfterLovelace,'17000000');
 // Real builders/chain with an in-memory CAS and independent legacy-mode checks.
-let catalog={...structuredClone(record),shops:[shop,shop2]},catalogVersion=0,legacyConflict=false;
+let catalog={...structuredClone(record),shops:[shop,shop2]},catalogVersion=0,legacyConflict=false,simulateConcurrentCatalog=false;
 let config={uiEnabled:true,writesEnabled:true,chargesEnabled:true},tickets=new Map(),ticketId=0;
-const api=createPayWalletApi({walletChain:live,accounting:account,legacyBlocks:async()=>legacyConflict,
+const api=createPayWalletApi({walletChain:live,accounting:account,legacyBlocks:async()=>{if(simulateConcurrentCatalog){catalogVersion++;simulateConcurrentCatalog=false;}return legacyConflict;},
  read:async()=>({state:structuredClone(catalog),version:catalogVersion}),write:async(v,s)=>{if(v!==catalogVersion)return false;catalog=structuredClone(s);catalogVersion++;return true;},
  retryDelay:async()=>{},clock:()=>now,seal:(_purpose,claim)=>{const id=String(++ticketId);tickets.set(id,claim);return id;},open:(_purpose,ticket,origin)=>{const c=tickets.get(ticket);return c?.origin===origin?c:null;},
  reply:(x,status=200)=>({status,...x}),reject:(code,status=400)=>({status,code}),allowsPayPortfolio:()=>true,config,keeperNamespace:'a'.repeat(32)});
@@ -107,6 +107,48 @@ const chargeFee=BigInt(charge.summary.feeLovelace);
 await assert.rejects(async()=>live.quote('charge',{wallet:owner.snapshot(),latest:await latest(),head:await live.clock(),shop:shop.id,nonce:'0'}),e=>e.code==='wallet-keeper');
 const oldState=await latest();
 const apiOrder=await api('charge-quote',{wallet:keeper.snapshot(),walletId,shop:shop.id,nonce:'0'},origin,true);assert.equal(apiOrder.status,200);
+const checkArgs={ticket:apiOrder.ticket,txHash:apiOrder.txHash,phase:'before-sign'};
+const beforeSign=await api('charge-check',checkArgs,origin,true);
+assert.equal(beforeSign.status,200);assert.equal(beforeSign.reservation,'unreserved');assert.equal(beforeSign.network,'preprod');
+assert.equal(beforeSign.txHash,apiOrder.txHash);assert.equal(beforeSign.nonce,'0');assert.equal(beforeSign.lovelace,'2000000');
+assert.deepEqual(beforeSign.sourceVaultRef,apiOrder.sourceVaultRef);assert.equal(beforeSign.recipientAddress,apiOrder.recipientAddress);
+assert.equal(beforeSign.revision,revision);assert.equal(beforeSign.observedAtSlot,timing.slotAt(now));
+assert.equal(catalogVersion,0);
+assert.equal((await api('charge-check',checkArgs,origin,false)).status,404);
+assert.equal((await api('charge-check',checkArgs,'https://wrong.invalid',true)).code,'preview-expired');
+assert.equal((await api('charge-check',{...checkArgs,ticket:'unknown'},origin,true)).code,'preview-expired');
+assert.equal((await api('charge-check',{...checkArgs,txHash:'ff'.repeat(32)},origin,true)).code,'preview-expired');
+assert.equal((await api('charge-check',{...checkArgs,phase:'invalid'},origin,true)).code,'bad-request');
+assert.equal((await api('charge-check',{...checkArgs,phase:'before-submit'},origin,true)).code,'wallet-state-changed');
+simulateConcurrentCatalog=true;
+assert.equal((await api('charge-check',checkArgs,origin,true)).code,'wallet-state-changed');assert.equal(catalogVersion,1);catalogVersion=0;
+const wrongNonceTicket=String(++ticketId);tickets.set(wrongNonceTicket,{...tickets.get(apiOrder.ticket),nonce:'99'});
+assert.equal((await api('charge-check',{...checkArgs,ticket:wrongNonceTicket},origin,true)).code,'wallet-not-due');
+const wrongRevisionTicket=String(++ticketId);tickets.set(wrongRevisionTicket,{...tickets.get(apiOrder.ticket),revision:'ef'.repeat(32)});
+assert.equal((await api('charge-check',{...checkArgs,ticket:wrongRevisionTicket},origin,true)).code,'wallet-not-due');
+
+const shopStored=catalog.shops[0],originalPrice=shopStored.payOffers[0].lovelace,originalAddress=shopStored.address;
+shopStored.payOffers[0].lovelace='2000001';assert.equal((await api('charge-check',checkArgs,origin,true)).code,'price-changed');shopStored.payOffers[0].lovelace=originalPrice;
+shopStored.public=false;assert.equal((await api('charge-check',checkArgs,origin,true)).code,'price-changed');shopStored.public=true;
+shopStored.address=shop2.address;assert.equal((await api('charge-check',checkArgs,origin,true)).code,'price-changed');shopStored.address=originalAddress;
+legacyConflict=true;assert.equal((await api('charge-check',checkArgs,origin,true)).code,'pay-mode-conflict');legacyConflict=false;
+config.chargesEnabled=false;assert.equal((await api('charge-check',checkArgs,origin,true)).status,404);config.chargesEnabled=true;
+const exactReservation={txHash:apiOrder.txHash,fromTx:oldState.txHash,until:apiOrder.expiresAtSlot,action:'charge',shop:shop.id};
+catalog.payWallets[0].pending=exactReservation;
+const beforeSubmit=await api('charge-check',{...checkArgs,phase:'before-submit'},origin,true);
+assert.equal(beforeSubmit.status,200);assert.equal(beforeSubmit.reservation,'reserved');assert.equal(catalogVersion,0);
+shopStored.payOffers[0].lovelace='2000001';
+assert.equal((await api('charge-check',{...checkArgs,phase:'before-submit'},origin,true)).code,'price-changed');
+assert.equal((await api('assemble',{ticket:apiOrder.ticket,witness:keeper.witness(apiOrder.txHash)},origin,true)).code,'price-changed');
+shopStored.payOffers[0].lovelace=originalPrice;
+catalog.payWallets[0].pending={...exactReservation,txHash:'ef'.repeat(32)};
+assert.equal((await api('charge-check',checkArgs,origin,true)).code,'wallet-state-changed');
+delete catalog.payWallets[0].pending;
+const beforeExpiry=now;now=timing.timeAt(apiOrder.expiresAtSlot-49);
+assert.equal((await api('charge-check',checkArgs,origin,true)).code,'preview-expired');now=beforeExpiry;
+outage=true;assert.equal((await api('charge-check',checkArgs,origin,true)).status,503);outage=false;
+assert.equal(catalogVersion,0);
+
 const apiCancel=await api('cancel-quote',{wallet:owner.snapshot(),walletId,shop:shop.id,nonce:'0'},origin);assert.equal(apiCancel.status,200);
 const outcomes=await Promise.all([api('assemble',{ticket:apiOrder.ticket,witness:keeper.witness(apiOrder.txHash)},origin,true),api('assemble',{ticket:apiCancel.ticket,witness:owner.witness(apiCancel.txHash)},origin)]);
 assert.equal(outcomes.filter(x=>x.status===200).length,1);assert.equal(outcomes.filter(x=>x.code==='wallet-state-changed').length,1);assert.equal(catalogVersion,1);
@@ -124,6 +166,7 @@ const charged=await mine(charge,keeper);
 assert.equal(charged.body.inputs().values().length,1);assert.equal(charged.body.outputs().length,2);assert.equal(charged.body.outputs()[0].amount().coin(),2000000n);
 assert.equal((await account.revenue(record,shop.id)).total,'0'); // not confirmed
 height+=7;
+assert.notEqual((await api('charge-check',{...checkArgs,phase:'before-submit'},origin,true)).status,200);
 await assert.rejects(()=>live.verifyUnspent(oldState));
 await assert.rejects(async()=>live.quote('cancel',{wallet:owner.snapshot(),latest:oldState,head:await live.clock(),shop:shop.id,nonce:'0'}));
 const chargeRow=history.find(r=>r.tx_hash===charge.summary.txHash);
@@ -178,3 +221,22 @@ assert.equal(evergreenAutopayScope(env,canonicalPreprod).allowed,false);
 assert.equal(evergreenAutopayScope({...env,DYAD_PAY_WALLET_V3_UI:'0'},payWalletPreviewOrigin).walletV3.chargesEnabled,false);
 console.log('Independent malicious fee/recipient/amount/invalid Plutus history rejected; stale cancellation race, wrong witnesses, owner recovery without MAC, exact isolated scope checked.');
 console.log('Independent API CAS race / legacy mode conflict at quote and assemble / paused cancellation / paused enrollment and keeper auth checks passed.');
+console.log('Keeper charge-check phases: authenticated exact ticket/hash/nonce/revision, merchant change/unlist, pending conflict, concurrent catalog, paused/expiry/outage, read-only and reassembly checks passed.');
+
+
+// Actual request router, not just the inner API: deployment attestation comes
+// only from the validated server configuration and authenticated keeper path.
+const {createEvergreen,emptyEvergreen}=await import('../core/scripts/evergreen-core.mjs');
+const deploymentSha='a1'.repeat(20),fixtureOrigin='https://fixture.invalid';
+let writes=0;
+const router=(sha,withWallet=true)=>createEvergreen({store:{read:async()=>({state:emptyEvergreen(),version:0}),write:async()=>{writes++;return false;}},
+ secret:Buffer.alloc(32,4),chain:{},verifyProof:()=>false,clock:()=>now,
+ ...(withWallet?{walletFactory:()=>live,walletConfig:{uiEnabled:true,chargesEnabled:true},walletKeeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='fixture-token',walletDeploymentSha:sha}:{})});
+const routeRequest=(token='fixture-token',reqOrigin=fixtureOrigin)=>new Request(fixtureOrigin+'/api/v3/pay-wallet/keeper-vaults',{method:'POST',headers:{'content-type':'application/json',origin:reqOrigin,'x-dyad-keeper-token':token,'x-dyad-v3-deployment-sha':'ff'.repeat(20)},body:'{}'});
+const attested=await router(deploymentSha)(routeRequest());assert.equal(attested.status,200);assert.equal(attested.headers.get('x-dyad-v3-deployment-sha'),deploymentSha);
+const noToken=await router(deploymentSha)(routeRequest('wrong'));assert.equal(noToken.status,404);assert.equal(noToken.headers.get('x-dyad-v3-deployment-sha'),null);
+const wrongOrigin=await router(deploymentSha)(routeRequest('fixture-token','https://wrong.invalid'));assert.equal(wrongOrigin.status,403);assert.equal(wrongOrigin.headers.get('x-dyad-v3-deployment-sha'),null);
+for(const sha of [undefined,'bad','f'.repeat(39),'F'.repeat(40)]){const denied=await router(sha)(routeRequest());assert.equal(denied.status,503);assert.equal(denied.headers.get('x-dyad-v3-deployment-sha'),null);}
+const productionLike=await router(deploymentSha,false)(routeRequest());assert.equal(productionLike.status,503);assert.equal(productionLike.headers.get('x-dyad-v3-deployment-sha'),null);
+assert.equal(writes,0);
+console.log('V3 authenticated keeper actual request-router deployment SHA attestation, invalid/missing SHA, wrong token/origin, non-V3 scope denied, no writes.');
