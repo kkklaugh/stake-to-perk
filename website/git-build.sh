@@ -25,3 +25,4 @@ node --experimental-transform-types checks/autopay-member-fee.mjs
 node checks/v2-member-fee.mjs
 node checks/v3-pay-wallet-ui.mjs
 node checks/v3-pay-wallet-actions.mjs
+node checks/v3-pay-wallet-ledger.mjs

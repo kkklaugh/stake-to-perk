@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {makeIndependentV3Guard,V3_POLICY,V3_SCRIPT,V3_KEEPER,pinnedV3Terms} from '../extras/v2.pay-wallet-ledger.mjs';
+const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',periodMs:2592000000,policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER};
+const id='a'.repeat(64),source='b'.repeat(64),next='c'.repeat(64),q={action:'topup',walletId:id,sourceVaultRef:{txHash:source,outputIndex:0},priorDatumCbor:'d87980',validFromSlot:100,expiresAtSlot:500};
+const state={state:'open',confirmed:true,walletId:id,txHash:source,balanceLovelace:'20000000'};
+const tx={tx_hash:source,block_height:50,absolute_slot:90,plutus_contracts:[{script_hash:V3_POLICY,valid_contract:true}],outputs:[{tx_index:0,payment_addr:{bech32:V3_SCRIPT},asset_list:[{policy_id:V3_POLICY,asset_name:id,quantity:'1'}],value:'20000000',inline_datum:{bytes:'d87980'},reference_script:null}]};
+let tip={block_no:57,abs_slot:120},spent=false,record=tx,wrongDatum=false,missing=false,calls=[],checked=0;
+const fetcher=async(url,opts)=>{assert(url.startsWith('https://preprod.koios.rest/api/v1/'));assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');const path=url.split('/').at(-1);calls.push(path);if(path==='tip')return Response.json([tip]);const body=JSON.parse(opts.body);
+if(path==='utxo_info'){assert.deepEqual(body._utxo_refs,[source+'#0']);return Response.json([{tx_hash:source,tx_index:0,is_spent:spent}]);}
+if(path==='tx_info'){assert.equal(body._assets,true);assert.equal(body._scripts,true);if(missing)return Response.json([]);if(body._tx_hashes[0]===next)return Response.json([{...record,tx_hash:next}]);return Response.json([wrongDatum?{...record,outputs:[{...record.outputs[0],inline_datum:{value:{constructor:0,fields:[]}}}]}:record]);}throw Error('unexpected');};
+const guard=makeIndependentV3Guard({fetcher,load:async()=>({assertPinnedPayWalletV3Terms:t=>assert(pinnedV3Terms(t)),assertPayWalletV3Quote:x=>{checked++;assert.equal(x.payerAddress,'fixture-bech32');if(x.quote.action==='open')assert.equal(x.priorLedger,null);else assert.deepEqual(x.priorLedger,{confirmed:true,unspent:true,address:V3_SCRIPT,assetPolicy:V3_POLICY,assetName:id,txHash:source,outputIndex:0,lovelace:'20000000',datumCbor:'d87980'});}}),assertAssembled:()=>true,payerAddress:()=> 'fixture-bech32'});
+assert(!guard.ready());await assert.rejects(guard.assertQuote(q,terms,{}, {},state));assert(await guard.init());assert(guard.ready());
+await guard.assertQuote(q,terms,{}, {},state);assert.equal(checked,1);
+spent=true;await assert.rejects(guard.assertQuote(q,terms,{}, {},state),/prior-spent/);spent=false;
+wrongDatum=true;await assert.rejects(guard.assertQuote(q,terms,{}, {},state),/prior-output/);wrongDatum=false;
+await assert.rejects(guard.assertQuote({...q,priorDatumCbor:'00'},terms,{}, {},state),/datum-mismatch/);
+await assert.rejects(guard.assertQuote(q,terms,{}, {},{...state,txHash:next}),/state-changed/);
+tip={block_no:54,abs_slot:120};await assert.rejects(guard.assertQuote(q,terms,{}, {},state),/unconfirmed/);tip={block_no:57,abs_slot:500};await assert.rejects(guard.assertQuote(q,terms,{}, {},state),/expired/);tip={block_no:57,abs_slot:120};
+await guard.assertQuote({...q,action:'open',sourceVaultRef:null,priorDatumCbor:null},terms,{}, {},{state:'not-created'});assert.equal(checked,2);
+const p={walletId:id,policy:V3_POLICY,txHash:next,expiresAtSlot:500},status={network:'preprod',scheme:terms.scheme,policy:V3_POLICY,walletId:id,receipt:{txHash:next,state:'confirmed',confirmed:true,block:50,observedAtSlot:120}};
+assert(await guard.confirmedReceipt(p,status));assert.equal(await guard.confirmedReceipt(p,{...status,receipt:{...status.receipt,txHash:source}}),false);
+const expired={...status,receipt:{txHash:next,state:'expired-unconfirmed',confirmed:false,observedAtSlot:621}};
+tip={block_no:100,abs_slot:621};assert.equal(await guard.expiredReceipt(p,expired),false);missing=true;assert(await guard.expiredReceipt(p,expired));assert.equal(await guard.expiredReceipt(p,{...expired,receipt:{...expired.receipt,observedAtSlot:620}}),false);
+console.log('Independent browser Koios fixture: exact policy, source ref, confirmed depth, unspent, bytes, stale and receipt checks. Mock Koios only; no actual wallet or signing.');

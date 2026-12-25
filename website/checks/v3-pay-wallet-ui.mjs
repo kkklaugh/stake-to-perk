@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {v3Terms,v3Status} from '../extras/v2.pay-wallet.mjs';
+import {V3_POLICY,V3_SCRIPT,V3_KEEPER} from '../extras/v2.pay-wallet-ledger.mjs';
 import {WalletSession} from '../client/wallet.mjs';
-const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:false,periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000',policy:'a'.repeat(56),scriptAddress:'addr_test1qfixture'};
+const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:false,periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000',policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER};
 const mandate={shop:'a'.repeat(32),merchantName:'Example studio',tier:'sPro',paidTier:'sPlus',lovelace:'3000000',nonce:'1',state:'active',enabled:true,paidUntil:1900000000000,nextDue:1900000000000};
 const status={network:'preprod',scheme:terms.scheme,policy:terms.policy,walletId:'b'.repeat(64),state:'open',confirmed:true,balanceLovelace:'22000000',minimumStateLovelace:'5000000',spendableLovelace:'17000000',mandates:[mandate]};
 assert(v3Terms(terms));for(const x of [{uiEnabled:false},{scheme:'dyad-autopay-member-fee-v2'},{periodMs:300000},{network:'mainnet'},{policy:'legacy'}])assert.equal(v3Terms({...terms,...x}),false);

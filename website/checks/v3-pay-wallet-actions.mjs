@@ -14,7 +14,7 @@ const context=()=>({active:current,accessPass:'fixture-owner-pass',snapshot:asyn
 const request=async(path,body)=>{requests.push(path);if(path.endsWith('withdraw-quote'))return q;if(path.endsWith('/assemble'))return{scheme:terms.scheme,action:q.action,walletId:id,txHash:mismatch?'f'.repeat(64):hash,signedCbor:'00'};if(path.endsWith('/status'))return {status};throw Error('unexpected endpoint');};
 // These fixture guards intentionally do not parse CBOR. This test is only
 // orchestration coverage: reviewed real CBOR/receipt guard still mandatory.
-const guard={assertQuote:async()=>{assertions++;if(quoteReject)throw Error('fixture guard rejection');},assertAssembled:async()=>{assertions++;},confirmedReceipt:async(_p,r,s)=>r.status==='included'&&s.confirmed===true,expiredReceipt:async(_p,r,s)=>r.status==='expired'&&s?.openAbsent===true};
+const guard={ready:()=>true,assertQuote:async()=>{assertions++;if(quoteReject)throw Error('fixture guard rejection');},assertAssembled:async()=>{assertions++;},confirmedReceipt:async(_p,r,s)=>r.status==='included'&&s.confirmed===true,expiredReceipt:async(_p,r,s)=>r.status==='expired'&&s?.openAbsent===true};
 const no=bindV3OwnerActions({request,context,storage,origin:()=>url,guard:null});assert.equal(no.enabled(terms),false);await assert.rejects(no.quote(terms,intent,state));assert.equal(signs,0);assert.equal(requests.length,0);
 const w=bindV3OwnerActions({request,context,storage,origin:()=>url,guard});assert(w.enabled(terms));assert(!w.enabled({...terms,writesEnabled:false}));await assert.rejects(w.sign(q,terms,state));assert.equal(signs,0);
 quoteReject=true;await assert.rejects(w.quote(terms,intent,state));quoteReject=false;assert.equal(signs,0);

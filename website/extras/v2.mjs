@@ -1,6 +1,7 @@
 import {bindPullRefresh} from '/v2.pull-refresh.mjs';
 import {bindPayWalletV3} from '/v2.pay-wallet.mjs';
-import {bindV3OwnerActions} from '/v2.pay-wallet-actions.mjs';
+import {bindV3OwnerActions,stagedPayWalletOrigin} from '/v2.pay-wallet-actions.mjs';
+import {makeIndependentV3Guard} from '/v2.pay-wallet-ledger.mjs';
 import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
@@ -1216,9 +1217,11 @@ async function connect(providerId) {
 const walletUi=walletControls({session,connect,t,hosted:{id:walletProviderID,prepare:prepareHostedWallet},
   disconnect:()=>clearWallet('noWallet'),recheck});
 const v3Context=()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:options=>session.snapshot(options??{identityOnly:true}),sign:(cbor,options)=>session.sign(cbor,options),submit:cbor=>{const active=session.current;if(!active)throw Error('wallet-changed');return active.api.submitTx(cbor);}}:null;
-// No transport before the separately audited staging guard is integrated.
-const v3Actions=bindV3OwnerActions({request,context:v3Context,guard:null});
+// This lazy-loaded guard exists only when the audited V3 build is present.
+const v3Guard=makeIndependentV3Guard({assertAssembled:assertAssembledPreview,payerAddress:displayWalletAddress});
+const v3Actions=bindV3OwnerActions({request,context:v3Context,guard:v3Guard});
 const v3Wallet=bindPayWalletV3({request,context:v3Context,actions:v3Actions,slideBinder:bindSlideSign,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
+if(stagedPayWalletOrigin())void v3Guard.init().then(()=>v3Wallet.render());
 
 async function readCreator(foreground=false,showWait=foreground) {
   const active=session.current,token=generation;
