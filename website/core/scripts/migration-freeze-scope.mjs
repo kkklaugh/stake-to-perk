@@ -3,7 +3,7 @@ import {canonicalPreprod,legacyCatalogPath} from './autopay-scope.mjs';
 // Only this explicitly reviewed TEMPORARY source branch can carry a production
 // migration schedule. The normal app does not contain this file. Never fake
 // the Vercel Git ref; operator pins the exact reviewed deployment commit SHA.
-export const migrationFreezeRef='review/member-fee-freeze-status-20261225';
+export const migrationFreezeRef='review/member-fee-freeze-diagnostic-20261226';
 const off=value=>value===undefined||value===''||value==='0';
 const sha40=/^[a-f0-9]{40}$/;
 export function temporaryFreezeAllowed(env,origin){

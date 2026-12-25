@@ -56,15 +56,19 @@ function parse(bytes){
   try{return checkEvergreenState(JSON.parse(bytes.toString('utf8')));}catch{fail('migration-schema');}
 }
 
-export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now=Date.now,readOnly=false}){
+export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now=Date.now,readOnly=false,sourceOnly=false,onStage=()=>{}}){
+  if(sourceOnly&&!readOnly)fail('migration-source-proof-readonly');
+  onStage('identity');
   // Caller supplies the current runtime OIDC token, never logs or returns it.
   if(typeof oidcToken!=='string'||!oidcToken||!namespacePattern.test(config?.namespace??'')||!storeId(config?.storeId))fail('migration-connection');
   const connection={access:'private',storeId:config.storeId,oidcToken};
   const sourcePath=legacyCatalogPath,targetPath='dyad-evergreen-autopay-production/'+config.namespace+'/catalog-v1.json';
-  async function gate(){if(now()<config.from||now()>=config.until||!await confirmFrozen(config.deployment)||now()<config.from||now()>=config.until)fail('migration-freeze-not-proved');}
+  async function gate(){onStage('freeze-proof');if(now()<config.from||now()>=config.until||!await confirmFrozen(config.deployment)||now()<config.from||now()>=config.until)fail('migration-freeze-not-proved');}
   await gate();
+  onStage('source-read');
   const original=await readStable(sdk,connection,sourcePath);
   if(!original)fail('migration-source-missing');
+  onStage('source-schema');
   const state=parse(original.bytes);
   // Legacy public version had no recurring vaults. Unexpected rows require human review;
   // never infer that a staged or other-policy vault is safe to copy into production.
@@ -72,15 +76,26 @@ export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now
   const marker={version:1,network:'preprod',namespace:config.namespace,periodMs:normalPeriodMs,sourcePath,sourceSha256:original.sha256,sourceETag:original.etag};
   const migrated={...state,releaseMigration:marker};
   const scope={migrated:true,memberFee:true,namespace:config.namespace};
+  onStage('source-marker');
   requireMonthlyCatalog(checkEvergreenState(migrated),scope);
+  onStage('source-schema');
   const expected=Buffer.from(JSON.stringify(migrated));
   const pending=(state.payments??[]).filter(row=>row.confirmedAt===undefined).length;
   if(expected.length+pending*190>maxBytes)fail('migration-size');
+  if(sourceOnly){
+    onStage('source-stability');
+    if(!same(original,await readStable(sdk,connection,sourcePath)))fail('migration-source-changed');
+    await gate();
+    return {result:'source-ready'};
+  }
+  onStage('target-read');
   let target=await readStable(sdk,connection,targetPath),created=false;
   // Check source twice and prove that canonical routing is still frozen before writing.
+  onStage('source-stability');
   if(!same(original,await readStable(sdk,connection,sourcePath)))fail('migration-source-changed');
   await gate();
   if(target===null){
+    onStage('target-missing');
     if(readOnly)fail('migration-target-missing');
     if(now()+6000>=config.until)fail('migration-window-too-short');
     // No source write or deletion is ever made. A concurrent/ambiguous result
@@ -88,11 +103,14 @@ export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now
     await sdk.put(targetPath,expected,{...connection,allowOverwrite:false,addRandomSuffix:false,contentType:'application/json',abortSignal:AbortSignal.timeout(6000)});
     created=true;
   }
+  onStage('target-read');
   target=await readStable(sdk,connection,targetPath);
+  onStage('target-validate');
   if(!target||!target.bytes.equals(expected))fail('migration-target-not-identical');
   const parsed=requireMonthlyCatalog(parse(target.bytes),scope);
   const {releaseMigration,...preserved}=parsed;
   if(!isDeepStrictEqual(releaseMigration,marker)||!isDeepStrictEqual(preserved,state))fail('migration-target-not-identical');
+  onStage('source-stability');
   if(!same(original,await readStable(sdk,connection,sourcePath)))fail('migration-source-changed');
   await gate();
   // Private operator evidence only. Never return user records or addresses.

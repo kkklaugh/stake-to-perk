@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {migrationConfig,migrateCatalogOnce,confirmCanonicalFreeze} from './catalog-migration-once.mjs';
-import {migrationStatus,migrationStatusPath} from './catalog-migration-status.mjs';
+import {migrationStatus,migrationStatusPath,migrationSourceStatusPath} from './catalog-migration-status.mjs';
 import {canonicalPreprod} from '../core/scripts/autopay-scope.mjs';
 const legacy='dyad-evergreen-preprod/catalog-v1.json',ns='a'.repeat(32),target='dyad-evergreen-autopay-production/'+ns+'/catalog-v1.json';
-const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-status-20261225',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',
+const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-diagnostic-20261226',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',
  DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:ns,DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'1000',DYAD_CATALOG_MIGRATION_NOT_BEFORE_MS:'301000',DYAD_CATALOG_MIGRATION_UNTIL_MS:'400000',
  DYAD_CATALOG_STORE_ID:'store_test123456',VERCEL_DEPLOYMENT_ID:'dpl_fixture'};
 const config=migrationConfig(env,302000);
@@ -50,16 +50,17 @@ for(const [req,patch] of [[statusReq(undefined,'f'.repeat(64)),{}],[statusReq('h
 }
 assert.equal(statusOidc,0);assert.equal(poll.writes(),0);
 let response=await migrationStatus(statusReq(),statusOptions);
-assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false});assert.equal(poll.writes(),0);
+assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false,code:'target-missing'});assert.equal(poll.writes(),0);
+response=await migrationStatus(statusReq(canonicalPreprod+migrationSourceStatusPath),statusOptions);assert.equal(response.status,200);assert.deepEqual(await response.json(),{verified:true,code:'source-ready'});assert.equal(poll.writes(),0);
 await poll.run();assert.equal(poll.writes(),1);
 response=await migrationStatus(statusReq(),statusOptions);
-assert.equal(response.status,200);assert.deepEqual(await response.json(),{verified:true});assert.equal(poll.writes(),1);
+assert.equal(response.status,200);assert.deepEqual(await response.json(),{verified:true,code:'verified'});assert.equal(poll.writes(),1);
 poll.sourceETag='same-content-different-version';
-response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false});assert.equal(poll.writes(),1);
-delete poll.sourceETag;poll.freeze=false;response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);
+response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false,code:'target-mismatch'});assert.equal(poll.writes(),1);
+delete poll.sourceETag;poll.freeze=false;response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false,code:'freeze-proof'});
 poll.freeze=true;poll.time=config.until;assert.equal((await migrationStatus(statusReq(),statusOptions)).status,404);
 poll.time=302000;poll.blobs.set(legacy,Buffer.from(JSON.stringify({...state,futureField:'changed'})));
-response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false});
+response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.deepEqual(await response.json(),{verified:false,code:'target-mismatch'});
 assert.equal(poll.writes(),1);
 poll.blobs.set(legacy,raw);poll.blobs.delete(target);response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.equal(poll.writes(),1);
 console.log('Read-only capability exact authorization, namespace freeze and original source ETag identity pass; absent/tampered/wrong-host/expired states never write.');
@@ -74,3 +75,22 @@ assert.equal(await runPrivateMigration(runOpts),'copied');
 assert.equal(await runPrivateMigration(runOpts),'existing-identical');
 assert.deepEqual(reports,[{verified:true},{verified:true}]);assert.equal(logged.writes(),1);
 console.log('Automatic two-tick arm, exact 30-minute cap and minimal private boolean log passed.');
+
+// Authenticated exact enums only: intentionally inject raw private-looking
+// provider text and confirm it never escapes the response.
+const diag=fixture();
+const dOpts={...statusOptions,sdk:diag.sdk,confirmFrozen:async()=>diag.freeze,now:()=>diag.time};
+let d=await migrationStatus(statusReq(),{...dOpts,env:{...statusEnv,DYAD_CATALOG_STORE_ID:'invalid'}});
+assert.equal(d.status,503);assert.deepEqual(await d.json(),{verified:false,code:'configuration-invalid'});
+d=await migrationStatus(statusReq(),{...dOpts,getOidc:async()=>{throw Error('secret provider token fixture');}});
+assert.deepEqual(await d.json(),{verified:false,code:'identity-unavailable'});
+d=await migrationStatus(statusReq(),{...dOpts,sdk:{...diag.sdk,get:async()=>{throw Error('private source provider payload fixture');}}});
+assert.deepEqual(await d.json(),{verified:false,code:'source-read'});
+diag.etagFault=true;d=await migrationStatus(statusReq(),dOpts);assert.deepEqual(await d.json(),{verified:false,code:'source-etag'});
+diag.etagFault=false;diag.blobs.set(legacy,Buffer.from('{malformed'));d=await migrationStatus(statusReq(),dOpts);
+assert.deepEqual(await d.json(),{verified:false,code:'source-schema'});
+diag.blobs.delete(legacy);d=await migrationStatus(statusReq(),dOpts);assert.deepEqual(await d.json(),{verified:false,code:'source-missing'});
+diag.blobs.set(legacy,raw);d=await migrationStatus(statusReq(canonicalPreprod+migrationSourceStatusPath),{...dOpts,sdk:{...diag.sdk,get:async(path,...a)=>{assert.equal(path,legacy);return diag.sdk.get(path,...a);}}});
+assert.deepEqual(await d.json(),{verified:true,code:'source-ready'});assert.equal(diag.writes(),0);
+let sourceReads=0;d=await migrationStatus(statusReq(canonicalPreprod+migrationSourceStatusPath),{...dOpts,sdk:{...diag.sdk,get:async(path,...a)=>{if(++sourceReads===2)diag.blobs.set(legacy,Buffer.from(JSON.stringify({...state,futureField:'changed-during-read'})));return diag.sdk.get(path,...a);}}});assert.deepEqual(await d.json(),{verified:false,code:'source-changed'});assert.equal(diag.writes(),0);
+console.log('Diagnostic fixed safe enums, bounded authenticated source-only proof/no writes, identity/source/config/freeze/mismatch cases passed.');
