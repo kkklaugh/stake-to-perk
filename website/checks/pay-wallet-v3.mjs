@@ -1,7 +1,7 @@
 // Offline real Mesh Plutus evaluation with synthetic Ed25519 witnesses and
 // an in-memory ledger/index. Never calls a network provider or submit endpoint.
 import assert from 'node:assert/strict';
-import {V3,keeperAddress,guardCharge,runV3Cycle,newJournalV3,configV3,exactWitness} from '../keeper/pay-wallet-v3-keeper.mjs';
+import {V3,keeperAddress,guardCharge,checkChargeAuthorization,runV3Cycle,newJournalV3,configV3,exactWitness} from '../keeper/pay-wallet-v3-keeper.mjs';
 import {createHmac,generateKeyPairSync,sign} from 'node:crypto';
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
 import {cst,DEFAULT_PROTOCOL_PARAMETERS,DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST,TxBuilder}
@@ -111,7 +111,11 @@ const namespace='56'.repeat(16),fakeConfig={armed:false,namespace,walletId:brows
 let journal=newJournalV3(namespace),version=0,signs=0,submits=0,quotes=0;
 const journalStore={acquire:async()=>true,read:async()=>({journal:structuredClone(journal),version}),cas:async(l,v,j)=>{assert.equal(v,version);journal=structuredClone(j);return {journal:structuredClone(journal),version:++version};},archive:async()=>{throw Error('must not archive');},release:async()=>{}};
 const page={scheme:V3.scheme,policy:V3.policy,periodMs:V3.periodMs,namespace,next:null,wallets:[{walletId:browserId,openTxHash:browserOpen.summary.txHash,expiresAtSlot:browserOpen.summary.expiresAtSlot}]};
-const quoteRequest=async(action)=>{if(action==='keeper-vaults')return page;if(action==='charge-quote'){quotes++;return {...betaCharge.summary,ticket:'synthetic-only'};}throw Error('unexpected assemble');};
+const authorization={scheme:V3.scheme,network:V3.network,policy:V3.policy,walletId:browserId,txHash:betaCharge.summary.txHash,shop:shop.id,nonce:'0',tier:'sPlus',lovelace:'2000000',recipientAddress:betaCharge.summary.recipientAddress,revision:betaMandate.revision,sourceVaultRef:betaLatest.utxo.input,expiresAtSlot:betaCharge.summary.expiresAtSlot,validFromSlot:betaCharge.summary.validFromSlot,observedAtSlot:betaHead.slot,reservation:'unreserved'};
+assert.equal(checkChargeAuthorization(authorization,{quote:betaCharge.summary,mandate:betaMandate,latest:betaLatest,phase:'before-sign',head:betaHead,wallSlot:betaHead.slot}),true);
+assert.throws(()=>checkChargeAuthorization({...authorization,lovelace:'3000000'},{quote:betaCharge.summary,mandate:betaMandate,latest:betaLatest,phase:'before-sign',head:betaHead,wallSlot:betaHead.slot}));
+assert.throws(()=>checkChargeAuthorization(authorization,{quote:betaCharge.summary,mandate:betaMandate,latest:betaLatest,phase:'before-submit',head:betaHead,wallSlot:betaHead.slot}));
+const quoteRequest=async(action)=>{if(action==='keeper-vaults')return page;if(action==='charge-quote'){quotes++;return {...betaCharge.summary,ticket:'synthetic-only'};}if(action==='charge-check')return authorization;throw Error('unexpected assemble');};
 const cycle=(o={})=>runV3Cycle({config:fakeConfig,store:journalStore,ledger:{chain:beta,collateral:async()=>({ref:collateralRef,wallet:v3Wallet})},request:quoteRequest,verifyDeployment:async()=>true,signWitness:async()=>{signs++;throw Error('offline fixture signer deliberately not available');},submit:async()=>{submits++;throw Error('never submit');},now:()=>now,...o});
 assert.deepEqual(await cycle(),{state:'dry-run',listed:1});assert.equal(signs,0);assert.equal(quotes,0);
 await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true},verifyDeployment:async()=>false}),/v3-permission/);assert.equal(quotes,0);
@@ -119,6 +123,13 @@ await assert.rejects(()=>cycle({request:async()=>({...page,namespace:'00'.repeat
 await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true}}),/fixture signer/);
 assert.equal(signs,1);assert.equal(quotes,1);assert.equal(submits,0);assert.equal(journal.pending.phase,'reserved');
 assert.equal((await cycle({config:{...fakeConfig,armed:true}})).state,'awaiting-confirmation');assert.equal(signs,1);assert.equal(quotes,1);assert.equal(submits,0);
+// Fresh fixture journal only; live one-shot reset is expressly prohibited.
+journal=newJournalV3(namespace);version=0;
+await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true},request:async action=>action==='charge-check'?{...authorization,lovelace:'3000000'}:quoteRequest(action)}),/v3-authorization/);
+assert.equal(signs,1);assert.equal(submits,0);assert.equal(journal.pending.phase,'reserved');
+assert.equal((await cycle({config:{...fakeConfig,armed:true}})).state,'awaiting-confirmation');
+journal={...newJournalV3(namespace),pending:false};
+await assert.rejects(()=>cycle(),/v3-journal/);
 console.log('V3 pinned keeper exact local Plutus quote guard, fee/recipient/collateral/witness tamper, dry-run, wrong scope/deployment, interrupted signer and no retry PASS');
 await browserStep('cancel',{shop:shop.id,nonce:'0'},{shop:shop.id,nonce:'0'});
 await browserStep('close',{},{});

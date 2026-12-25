@@ -38,9 +38,9 @@ export function stageRequest({config,accessHeaders={},fetcher=fetch}){
  const keys=Object.keys(accessHeaders);
  check(keys.every(k=>['x-vercel-protection-bypass','x-vercel-trusted-oidc-idp-token'].includes(k)),'v3-access');
  return async(action,input)=>{
-  check(['keeper-vaults','charge-quote','assemble'].includes(action),'v3-route');
+  check(['keeper-vaults','charge-quote','charge-check','assemble'].includes(action),'v3-route');
   const response=await fetcher(V3.origin+'/api/v3/pay-wallet/'+action,{method:'POST',headers:{'content-type':'application/json',origin:V3.origin,'x-dyad-keeper-token':config.token,...accessHeaders},body:JSON.stringify(input),redirect:'error',cache:'no-store',signal:timeout()});
-  if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))err('v3-stage-unavailable');
+  if(!response.ok||!response.headers.get('content-type')?.includes('application/json')||response.headers.get('x-dyad-v3-deployment-sha')!==config.deployment)err('v3-stage-unavailable');
   const raw=await response.text();check(raw.length<=1000000,'v3-response');return JSON.parse(raw);
  };
 }
@@ -100,10 +100,20 @@ export function exactWitness(unsigned,signed,hash){
  return true;
 }
 
+export function checkChargeAuthorization(reply,{quote,mandate,latest,phase,head,wallSlot}){
+ const fields=['scheme','network','policy','walletId','txHash','shop','nonce','tier','lovelace','recipientAddress','revision','sourceVaultRef','expiresAtSlot','validFromSlot','observedAtSlot','reservation'];
+ check(reply&&Object.keys(reply).length===fields.length&&fields.every(k=>Object.hasOwn(reply,k))&&reply.scheme===V3.scheme&&reply.network===V3.network&&reply.policy===V3.policy&&
+ ['walletId','txHash','shop','nonce','tier','lovelace','recipientAddress','expiresAtSlot','validFromSlot'].every(k=>reply[k]===quote[k])&&reply.revision===mandate.revision&&eq(reply.sourceVaultRef,latest.utxo.input)&&
+ safe(reply.observedAtSlot)&&reply.observedAtSlot>=head.slot&&reply.observedAtSlot<=wallSlot+15&&reply.expiresAtSlot>Math.max(wallSlot,reply.observedAtSlot)+50&&
+ (phase==='before-sign'?['reserved','unreserved'].includes(reply.reservation):phase==='before-submit'&&reply.reservation==='reserved'),'v3-authorization');
+ return true;
+}
+
 export const newJournalV3=namespace=>({version:1,scheme:V3.scheme,policy:V3.policy,namespace,pending:null,used:false});
 function checkJournal(j,config){
  check(j?.version===1&&j.scheme===V3.scheme&&j.policy===V3.policy&&j.namespace===config.namespace&&typeof j.used==='boolean','v3-journal');
- if(j.pending){const p=j.pending;check(j.used&&txid(p.hash)&&txid(p.walletId)&&txid(p.openTxHash)&&txid(p.fromTx)&&safe(p.validUntil)&&shopid(p.shop)&&decimal(p.nonce)&&decimal(p.fee)&&['reserved','signed','sent'].includes(p.phase)&&(p.phase==='reserved'?p.cbor===null:typeof p.cbor==='string'&&p.cbor.length<=500000&&/^(?:[a-f0-9]{2})+$/.test(p.cbor)),'v3-journal');}
+ check(j.pending===null||j.pending&&typeof j.pending==='object'&&!Array.isArray(j.pending),'v3-journal');
+ if(j.pending!==null){const p=j.pending;check(j.used&&txid(p.hash)&&txid(p.walletId)&&txid(p.openTxHash)&&txid(p.fromTx)&&safe(p.validUntil)&&shopid(p.shop)&&decimal(p.nonce)&&BigInt(p.nonce)<9007199254740991n&&decimal(p.fee)&&BigInt(p.fee)>0n&&BigInt(p.fee)<=1000000n&&['reserved','signed','sent'].includes(p.phase)&&(p.phase==='reserved'?p.cbor===null:typeof p.cbor==='string'&&p.cbor.length<=500000&&/^(?:[a-f0-9]{2})+$/.test(p.cbor)),'v3-journal');}
  return j;
 }
 /*
@@ -176,8 +186,11 @@ export async function runV3Cycle({config,store,ledger,request,verifyDeployment,s
   // response cannot cause a new quote or duplicate debit attempt.
   const next={phase:'reserved',hash:checked.txHash,walletId:config.walletId,openTxHash:config.openTxHash,fromTx:latest.txHash,shop:config.shop,nonce:config.nonce,validUntil:checked.validUntil,fee:checked.feeLovelace,cbor:null};
   await save({...record.journal,used:true,pending:next});
-  await permission();check(typeof signWitness==='function'&&checked.validUntil>chain.wallSlot()+35,'v3-sign');
-  const witness=await signWitness(checked.txHash);
+  await permission();
+  const authorize=async(phase,proofHead)=>checkChargeAuthorization(await request('charge-check',{ticket:quote.ticket,txHash:quote.txHash,phase}),{quote,mandate,latest,phase,head:proofHead,wallSlot:chain.wallSlot()});
+  await authorize('before-sign',head);
+  check(typeof signWitness==='function'&&checked.validUntil>chain.wallSlot()+35,'v3-sign');
+  const witness=await signWitness(checked.txHash,{quote,latest,mandate,head,collateral,pending:structuredClone(record.journal.pending)});
   check(typeof witness==='string'&&witness.length<=16000&&/^(?:[0-9a-f]{2})+$/.test(witness),'v3-witness');
   // Current catalog HMAC/offer/price is independently verified by this API
   // at assembly, CAS-reserving this exact witnessed body.
@@ -196,10 +209,11 @@ export async function runV3Cycle({config,store,ledger,request,verifyDeployment,s
   check((await discover()).row,'v3-directory');
   const fresh=await chain.clock();await Promise.all([chain.verifyUnspent(latest),ledger.collateral(config.collateralRef,fresh)]);
   await permission();
+  await authorize('before-submit',fresh);
   check(checked.validUntil>Math.max(fresh.slot,chain.wallSlot())+15,'v3-submit-stale');
   await save({...record.journal,pending:{...signed,phase:'sent'}});
   check(validLease&&now()+10000<config.until&&checked.validUntil>chain.wallSlot()+10,'v3-submit-stale');
-  let accepted=false;try{accepted=await submit(signed.cbor,signed.hash)===signed.hash;}catch{}
+  let accepted=false;try{accepted=await submit(signed.cbor,signed.hash,{quote,latest,mandate,head,collateral,pending:structuredClone(record.journal.pending)})===signed.hash;}catch{}
   return {state:accepted?'submitted':'submission-uncertain',txHash:signed.hash};
  }finally{
   // CAS outcome uncertain: never clear or overwrite another worker's lease.
