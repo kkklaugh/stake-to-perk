@@ -13,6 +13,9 @@ export const periodNormal = 2_592_000_000;
 export const periodTest = 300_000;
 export const reserve = 5_000_000n;
 export const maxCycles = 6;
+// Testnet safety budget: separate successful network fee and phase-2 collateral loss.
+export const maxNetworkFee = 1_000_000n;
+export const maxCollateralRisk = 2_000_000n;
 const depth = 6;
 const validitySlots = 90;
 const base = 'https://preprod.koios.rest/api/v1/';
@@ -78,6 +81,31 @@ export function vaultTag(mac,policy,state) {
     'preprod',policy,state.vaultId,state.member,state.refund.payment,state.refund.stake,state.merchant.payment,
     state.merchant.stake,state.shop,state.tier,state.amount,state.cycles,state.firstDue,state.expiresAt
   ])).toString('hex');
+}
+
+/**
+ * Inspect the actual serialized transaction body, not the quote's claimed fee.
+ * Reject implicit/full collateral consumption, collateral selected from a normal
+ * spending input, and any collateral change not returned to the member/keeper.
+ */
+export function assertAutopayWalletCosts(body,{collateralInputLovelace,expectedCollateralRef,returnAddress,collateralPercent}) {
+  const fee=body.fee(), risk=body.totalCollateral(), returned=body.collateralReturn();
+  const refs=body.collateral()?.values()??[];
+  const refId=input=>String(input.transactionId())+'#'+String(input.index());
+  const normalRefs=new Set(body.inputs().values().map(refId));
+  if (typeof fee!=='bigint'||fee<1n||fee>maxNetworkFee||
+      typeof risk!=='bigint'||risk<1n||risk>maxCollateralRisk||
+      typeof collateralInputLovelace!=='bigint'||collateralInputLovelace<reserve||
+      refs.length!==1||(expectedCollateralRef!==undefined && refId(refs[0])!==expectedCollateralRef)||
+      normalRefs.has(refId(refs[0]))||!returned||returned.toCore().address!==returnAddress||
+      returned.amount().multiasset()?.size||typeof returned.amount().coin()!=='bigint'||
+      returned.amount().coin()<1n||risk+returned.amount().coin()!==collateralInputLovelace)
+    throw conflict('autopay-fee-budget');
+  if (collateralPercent!==undefined && (!Number.isSafeInteger(collateralPercent)||collateralPercent<=0||
+      risk<(fee*BigInt(collateralPercent)+99n)/100n)) throw conflict('autopay-fee-budget');
+  return {feeLovelace:String(fee),collateralAtRiskLovelace:String(risk),
+    collateralReturnLovelace:String(returned.amount().coin()),collateralReturnAddress:returnAddress,
+    collateralInputLovelace:String(collateralInputLovelace)};
 }
 
 export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher=fetch,reads=createKoiosPreprodReads(fetcher),protocolSnapshot}) {
@@ -244,9 +272,14 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
       if (error?.code==='INSUFFICIENT_FUNDS') throw conflict('no-funds');
       throw error;
     }
+    const costs=assertAutopayWalletCosts(cst.Transaction.fromCbor(built.tx).body(),{
+      collateralInputLovelace:chainCoin(coin), expectedCollateralRef:coin.input.txHash+'#'+coin.input.outputIndex,
+      returnAddress:payer.address, collateralPercent:params.collateralPercent
+    });
+    if (costs.feeLovelace!==String(built.fee)) throw conflict('autopay-fee-budget');
     const preview={network:'preprod',txHash:built.txHash,expiresAtSlot:upper,previewRecord:built.toJSON()};
     return {state,preview,summary:{action,network:'preprod',vaultId:state.vaultId,unsignedCbor:built.tx,txHash:built.txHash,
-      expiresAtSlot:upper,feeLovelace:String(built.fee),collateralInputLovelace:String(chainCoin(coin)),periodMs:period,
+      expiresAtSlot:upper,...costs,periodMs:period,
       lovelace:state.amount,cycles:state.cycles,firstDue:state.firstDue,expiresAt:state.expiresAt,
       reserveLovelace:String(reserve),depositLovelace:action==='open'?String(vaultValue(state)):null,
       refundLovelace:action==='cancel'?String(cancelValue(state)):null}};
