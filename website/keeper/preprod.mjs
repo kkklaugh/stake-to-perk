@@ -1,6 +1,6 @@
 import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {createAutopayChain} from '../.work/off-chain/scripts/autopay-chain.mjs';
+import {assertAutopayWalletCosts,createAutopayChain} from '../.work/off-chain/scripts/autopay-chain.mjs';
 import {createKoiosPreprodReads} from '../.work/off-chain/worker-beta/unsigned-preprod.ts';
 
 const require=createRequire(new URL('../../off-chain/package.json',import.meta.url));
@@ -35,7 +35,24 @@ export function assertRecoveryBody(packet,latest,policy,refundLovelace) {
   const refundAddress=cst.serializeAddress({pubKeyHash:payment,stakeCredentialHash:stake},0);
   const refunds=body.outputs().filter(out=>out.toCore().address===refundAddress &&
     !out.amount().multiasset()?.size && out.amount().coin()===refundLovelace);
-  if (String(tx.getId())!==packet.preview.txHash || body.ttl()!==packet.preview.expiresAtSlot ||
+  const summary=packet.summary;
+  let cost;
+  try {
+    const candidate=summary.collateralReturnAddress;
+    const raw=cst.deserializeAddress(candidate).toBytes();
+    // The original payment signer may use a base address with a different
+    // stake credential, but cannot change the collateral refund payment key.
+    if (raw.length!==114 || !raw.startsWith('00') || raw.slice(2,58)!==payment ||
+        !/^[0-9]{1,20}$/.test(summary.collateralInputLovelace??'')) throw Error('recovery-address');
+    cost=assertAutopayWalletCosts(body,{collateralInputLovelace:BigInt(summary.collateralInputLovelace),
+      returnAddress:candidate});
+    if (Object.entries(cost).some(([name,value])=>summary[name]!==value) ||
+        body.outputs().some(out=>![candidate,refundAddress].includes(out.toCore().address) || out.amount().multiasset()?.size))
+      throw Error('recovery-cost');
+  } catch { throw Error('recovery-preview'); }
+  if (summary.network!=='preprod'||summary.action!=='cancel'||summary.vaultId!==latest.state.vaultId||
+      summary.txHash!==packet.preview.txHash||summary.refundLovelace!==String(refundLovelace)||
+      String(tx.getId())!==packet.preview.txHash || body.ttl()!==packet.preview.expiresAtSlot ||
       !body.inputs().values().some(input=>String(input.transactionId())===txHash && input.index()===BigInt(outputIndex)) ||
       mint?.size!==1 || mint.get(policy+latest.state.vaultId)!==-1n || refunds.length!==1) throw Error('recovery-preview');
 }

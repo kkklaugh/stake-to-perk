@@ -717,10 +717,17 @@ body.v2-shell .disclosure-moving{overflow:hidden}
 }
 body.v2-shell #activation-help{max-height:180px;opacity:1;overflow:hidden;transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,margin .25s ease}
 body.v2-shell #activation-help[hidden]{display:block!important;max-height:0;opacity:0;margin:0;visibility:hidden;transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,margin .25s ease,visibility .25s allow-discrete}
-body.v2-shell #positions .position-yield-tooltip{display:block;max-height:0;opacity:0;overflow:hidden;padding:0;visibility:hidden;
- transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .18s ease,padding .25s ease,visibility .25s allow-discrete}
-body.v2-shell #positions .position-yield:has(.position-yield-info:is(:focus-visible,[aria-expanded=true])) .position-yield-tooltip{max-height:200px;opacity:1;visibility:visible;padding:6px 0 1px}
-@media(hover:hover){body.v2-shell #positions .position-yield:has(.position-yield-info:hover) .position-yield-tooltip{max-height:200px;opacity:1;visibility:visible;padding:6px 0 1px}}
+/* A help popover must never change the card or recent-activity layout. */
+body.v2-shell #positions .position-yield{position:relative}
+body.v2-shell #positions .position-yield-tooltip{
+ position:absolute;z-index:5;inset:calc(100% + 6px) 0 auto;display:block;
+ max-height:none;opacity:0;visibility:hidden;pointer-events:none;
+ padding:10px 12px;border-radius:12px;background:#153d2f;color:#f4faf0;
+ box-shadow:0 6px 18px #153d2f26;overflow-wrap:anywhere;
+ transform:translateY(-4px);transition:opacity .18s ease,transform .18s ease,visibility .18s;
+}
+body.v2-shell #positions .position-yield:has(.position-yield-info:is(:focus-visible,[aria-expanded=true])) .position-yield-tooltip{opacity:1;visibility:visible;transform:translateY(0)}
+@media(hover:hover){body.v2-shell #positions .position-yield:has(.position-yield-info:hover) .position-yield-tooltip{opacity:1;visibility:visible;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){
  body.v2-shell #activation-help,body.v2-shell #activation-help[hidden],body.v2-shell #positions .position-yield-tooltip{transition:none}
  @supports selector(details::details-content){body.v2-shell details::details-content{transition:none}}
@@ -904,3 +911,68 @@ body.v2-shell .pay-revenue .revenue-card{background:#e2eedb;color:#153d2f;border
 .pay-revenue-connect[hidden],#pay-verify[hidden]{display:none!important}
 body.v2-shell #pay-verify,body.v2-shell #pay-revenue-verify{border:0;border-radius:999px;background:#414b45;color:#fff;padding:8px 13px;font-size:.8rem;white-space:nowrap}
 .pay-revenue-connect p{font-size:.8rem;margin:0}
+
+/* Subscription portfolio: a single total with visible, distinct product categories. */
+body.v2-shell #evergreen-subscribe .subscription-overview{padding:clamp(16px,2.5vw,24px);align-items:flex-start;gap:16px;border-radius:26px}
+body.v2-shell .subscription-overview .portfolio-metric{flex:1}
+body.v2-shell .subscription-overview .subscription-count{min-width:92px;align-items:end;align-self:start}
+body.v2-shell .subscription-overview small{font-size:.68rem;line-height:1.4;max-width:38ch}
+body.v2-shell .subscription-overview .subscription-count strong{font-size:clamp(1.8rem,3.2vw,2.5rem)}
+body.v2-shell .subscription-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:12px;min-width:0}
+body.v2-shell .subscription-product{margin:0!important;background:#e9f0e8;border:0;border-radius:22px;padding:14px;box-shadow:none;display:grid;gap:12px;min-width:0}
+body.v2-shell .subscription-product-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;min-width:0}
+body.v2-shell .subscription-product-head>div{min-width:0;display:grid;gap:3px}
+body.v2-shell .subscription-product-head h3{font-size:1.3rem;line-height:1.1;letter-spacing:-.045em;color:#153d2f;margin:0}
+body.v2-shell .subscription-product-head span{font-size:.7rem;color:#52685b;line-height:1.4}
+body.v2-shell .subscription-product-head>strong{background:transparent;border:0;border-radius:0;color:#153d2f;padding:0;font-size:1.02rem;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+body.v2-shell .subscription-product-body{min-width:0;display:grid;gap:8px}
+body.v2-shell #pay-memberships{margin:0!important;background:#e9f0e8;padding:14px;box-shadow:none}
+body.v2-shell #positions{grid-template-columns:minmax(0,1fr);overflow:visible;gap:8px}
+body.v2-shell #positions .evergreen-offer{grid-template-columns:minmax(0,1fr);padding:12px;background:#f9fcf7}
+body.v2-shell #positions .position-footer{grid-column:1}
+body.v2-shell #positions .position-yield{padding:9px 10px}
+body.v2-shell #pay-positions .pay-position-card{padding:12px;background:#f9fcf7;border-radius:16px}
+body.v2-shell .subscription-product-body .portfolio-empty,body.v2-shell #pay-positions>p{font-size:.82rem;line-height:1.5;color:#607469;margin:2px 0 6px}
+body.v2-shell #pay-verify.portfolio-auth-retry{align-self:start;justify-self:start}
+body.v2-shell .subscription-product-body>p[hidden]{display:none!important}
+@media(max-width:1160px) and (min-width:761px){body.v2-shell .subscription-columns{grid-template-columns:repeat(2,minmax(0,1fr))}body.v2-shell #yield-memberships{grid-column:1/-1}}
+@media(max-width:760px){body.v2-shell .subscription-columns{grid-template-columns:minmax(0,1fr);gap:10px}body.v2-shell .subscription-product{padding:14px}body.v2-shell #evergreen-subscribe .subscription-overview{gap:10px}body.v2-shell .subscription-overview small{font-size:.67rem}}
+@media(max-width:350px){body.v2-shell .subscription-overview .subscription-count{min-width:70px}}
+
+/* Auto-renew setup uses Dyad's familiar segmented control and transaction review. */
+body.v2-shell .pay-authorize-dialog{width:min(calc(100vw - 28px),510px);max-height:calc(100dvh - 30px);overflow:auto;padding:24px;border:0;border-radius:27px;background:#f7faf3;color:#153d2f;box-shadow:0 16px 80px #173b3040}
+body.v2-shell .pay-authorize-dialog[open]{display:grid;gap:16px}
+.pay-authorize-dialog::backdrop{background:#173b306e;backdrop-filter:blur(3px)}
+.pay-authorize-dialog h2{font-size:1.3rem;margin:0;color:#153d2f}
+.pay-authorize-dialog .review-network{color:#64786a;font-size:.72rem;margin:0 0 2px}
+.pay-method-scheme{display:grid;gap:5px;padding:16px;background:#153d2f;border-radius:20px;color:#e3efda}
+.pay-method-scheme>span{font-size:.86rem;font-weight:650;overflow-wrap:anywhere}
+body.v2-shell .pay-method-scheme strong{font-size:clamp(1.7rem,5vw,2.4rem);font-weight:750;color:#d4edb7;background:none;padding:0;letter-spacing:-.04em}
+.pay-method-scheme small{font-size:.76rem}
+body.v2-shell .pay-method-switch{width:100%;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+body.v2-shell .pay-method-switch::before{width:calc((100% - 8px)/2);transform:translateX(0)}
+body.v2-shell .pay-method-switch[data-active="1"]::before{transform:translateX(100%)}
+#pay-auto-options{display:grid;gap:12px}
+#pay-auto-options[hidden],#pay-manual-options[hidden],#review-auto-details[hidden]{display:none!important}
+.pay-budget-selector,.pay-budget-summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pay-budget-selector>div{display:grid;gap:3px}
+.pay-budget-selector label,.pay-budget-summary>span{font-size:.84rem;font-weight:650}
+.pay-budget-selector small{font-size:.73rem;color:#52685b}
+.pay-budget-selector select{min-width:80px;background:#e5eee1;font-weight:700}
+.pay-budget-summary{padding:12px 14px;border-radius:16px;background:#e4efdf}
+body.v2-shell .pay-budget-summary>strong{background:none;color:#153d2f;padding:0;font-size:1.1rem;text-align:right}
+.pay-method-info{margin:0;font-size:.78rem;line-height:1.55;color:#52685b}
+body.v2-shell #pay-method-continue{width:100%;min-height:48px;border:0;border-radius:999px;background:#153d2f;color:#f5faf1;font-weight:700}
+.review-auto-details{display:grid;gap:9px;padding:2px 0}
+.review-auto-details>div{display:flex;justify-content:space-between;gap:8px;font-size:.8rem;color:#435d4e}
+.review-auto-details>div strong{font-variant-numeric:tabular-nums}
+@media(max-width:400px){body.v2-shell .pay-authorize-dialog{padding:18px;gap:12px}}
+body.v2-shell .pay-method-scheme small{color:#d9ead5}
+body.v2-shell #pay-method-continue{justify-content:center;text-align:center}
+
+/* Clear separation between paid access and refundable authorization. */
+.autopay-facts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 10px;margin:0;padding:12px;background:#e7f0e8;border-radius:13px;font-size:.77rem;color:#315e4b}
+body.v2-shell .autopay-facts dt{min-width:0;overflow-wrap:anywhere;color:#365b49;font-size:.77rem;line-height:1.4;font-weight:500}
+body.v2-shell .autopay-facts dd{min-width:0;margin:0;color:#153d2f;font-size:.82rem;line-height:1.4;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body.v2-shell .autopay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}
+body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-align:center}

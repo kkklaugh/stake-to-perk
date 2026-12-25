@@ -1,3 +1,4 @@
+import {checkAssembledPreview,checkQuoteRisk,checkWalletIntent,checkRefundIntent} from './autopay-assembly-guard.mjs';
 import assert from 'node:assert/strict';
 import {createHmac,generateKeyPairSync,sign} from 'node:crypto';
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
@@ -150,7 +151,8 @@ for (const period of [periodTest,periodNormal]) {
   const legacyClaim=await migrationCall(newHandler,'challenge',{operation:'pay-access',address:member.snapshot.changeAddress,shop});
   assert.equal((await migrationCall(newHandler,'prove',{challenge:legacyClaim.challenge,signature:{}})).state,'eligible');
   manualProof={status:'awaiting-index'};
-  assert.equal((await call('terms')).periodMs,period);
+  const publishedTerms=await call('terms');
+  assert.equal(publishedTerms.periodMs,period);
   assert.equal((await call('terms')).maxCycles,6);
   const input={shop,tier:'sPlus',cycles:2,lovelace:'3000000',wallet:member.snapshot};
   assert.equal((await call('open-quote',{...input,cycles:7})).http,400);
@@ -203,6 +205,8 @@ for (const period of [periodTest,periodNormal]) {
 
   assert.equal(draft.http,200,JSON.stringify(draft));
   assert.equal(draft.depositLovelace,'11000000');
+  checkQuoteRisk(draft,member,keeper);
+  checkWalletIntent(draft,publishedTerms,input,member);
   assert.ok(BigInt(draft.feeLovelace)>0n);
   assert.equal((await call('assemble',txWitness(keeper,draft))).code,'witness-incomplete');
   assert.equal((await call('assemble',txWitness(member,draft),'autopay','https://other.invalid')).http,403);
@@ -210,6 +214,7 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal(opened.http,200,JSON.stringify(opened));
   assert.equal(duplicate.http,200);
   assert.equal(opened.txHash,duplicate.txHash);
+  checkAssembledPreview(draft,opened);
   assert.equal(state.autopayVaults.length,1);
   assert.equal((await manualAssemble(competingManual)).code,'pay-mode-conflict');
   assert.equal((await manual('quote')).code,'pay-mode-conflict');
@@ -394,6 +399,9 @@ for (const period of [periodTest,periodNormal]) {
     returned=await call('assemble',txWitness(member,refund));
     assert.equal(returned.http,200,JSON.stringify(returned));
   }
+  checkQuoteRisk(refund,member,keeper);
+  checkRefundIntent(refund,publishedTerms,member);
+  checkAssembledPreview(refund,returned);
   const cancellation=miner(refund,returned,remaining);
   assert.ok(cancellation.some(out=>out.payment_addr.bech32===address(member.identity) && out.value==='8000000'));
   chainHeight+=6;

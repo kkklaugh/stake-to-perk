@@ -81,14 +81,26 @@
 </div>
 </section>
 <section hidden id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
-<div class="directory-heading"><h2 id="position-heading" data-text="positionHeading"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
-<p data-text="positionHelp"></p>
-<p id="position-result" role="status"></p>
-<div id="subscription-overview" class="subscription-overview" hidden>
-<div><span data-text="stakeTotal"></span><strong id="subscription-total">—</strong><small data-text="principalStillYours"></small></div>
-<div class="subscription-count"><strong id="subscription-count"></strong><span data-text="positionCount"></span></div>
+<div class="directory-heading"><h2 id="position-heading" data-text="portfolioOverview"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<div id="subscription-overview" class="subscription-overview">
+<div class="portfolio-metric"><span data-text="portfolioTotal"></span><strong id="subscription-total">—</strong><small data-text="portfolioTotalNote"></small></div>
+<div class="subscription-count"><span data-text="portfolioCount"></span><strong id="subscription-count">—</strong><small id="subscription-count-note" data-text="portfolioCountNote"></small></div>
 </div>
-<div id="positions"></div><section id="pay-memberships" class="pay-memberships" hidden><div class="events-head"><h3 data-text="payMemberships"></h3><button id="pay-verify" type="button" data-text="payVerify" hidden></button></div><div id="pay-positions"></div></section>
+<p id="position-result" role="status"></p>
+<div class="subscription-columns" id="subscription-columns">
+  <section id="pay-memberships" class="subscription-product" aria-labelledby="pay-column-heading">
+    <div class="subscription-product-head"><div><h3 id="pay-column-heading">Pay</h3><span data-text="portfolioPay"></span></div><strong id="pay-subtotal">—</strong></div>
+    <div class="subscription-product-body"><div id="pay-positions"></div><button id="pay-verify" class="portfolio-auth-retry" type="button" data-text="portfolioRetry" hidden></button></div>
+  </section>
+  <section id="stake-memberships" class="subscription-product" aria-labelledby="stake-column-heading">
+    <div class="subscription-product-head"><div><h3 id="stake-column-heading">Stake</h3><span data-text="portfolioStake"></span></div><strong id="stake-subtotal">—</strong></div>
+    <div class="subscription-product-body"><p id="stake-empty" class="portfolio-empty" role="status"></p><div id="positions"></div></div>
+  </section>
+  <section id="yield-memberships" class="subscription-product" aria-labelledby="yield-column-heading">
+    <div class="subscription-product-head"><div><h3 id="yield-column-heading">Yield</h3><span data-text="portfolioYield"></span></div><strong>—</strong></div>
+    <div class="subscription-product-body"><p class="portfolio-empty" data-text="yieldNotLive"></p></div>
+  </section>
+</div>
 <section id="subscription-events" class="subscription-events" hidden aria-labelledby="subscription-events-heading">
 <div class="events-head"><h3 id="subscription-events-heading" data-text="eventsHeading"></h3><span data-text="eventsCurrent"></span></div>
 <div id="subscription-event-list" class="subscription-event-list"></div>
@@ -171,13 +183,25 @@
 </details>
 </form></div>
 </div></section>
+<dialog id="pay-authorize-dialog" class="pay-authorize-dialog" aria-labelledby="pay-authorize-heading">
+<div class="v2-title-row"><button id="pay-method-back" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div><p class="review-network">Cardano Preprod</p><h2 id="pay-authorize-heading" data-text="payChooseMethod"></h2></div></div>
+<div class="pay-method-scheme">
+ <span id="pay-method-merchant"></span><strong id="pay-method-price">—</strong><small id="pay-method-period"></small>
+</div>
+<div id="pay-auto-options">
+<div class="pay-budget-selector"><div><label for="pay-budget-count" data-text="payBudgetPeriods"></label><small data-text="payBudgetHint"></small></div><select id="pay-budget-count"></select></div>
+<div class="pay-budget-summary"><span data-text="payBudgetTotal"></span><strong id="pay-budget-total">—</strong></div><div class="pay-budget-summary"><span data-text="payAutoLedger"></span><strong id="pay-budget-reserve">—</strong></div><div class="pay-budget-summary"><span data-text="payAutoDeposit"></span><strong id="pay-budget-deposit">—</strong></div>
+<p class="pay-method-info" data-text="payBudgetExplain"></p>
+</div>
+<button type="button" id="pay-method-continue" class="dyad-cta" data-text="payMethodContinue"></button>
+</dialog>
 <dialog id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
 <div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="review-heading-group"><p class="review-network">Cardano Preprod</p><h2 id="review-heading" data-text="reviewHeading"></h2></div></div>
 <div class="review-summary">
 <div class="review-summary-context" id="review-context-row" hidden><span data-text="merchantLabel"></span><strong id="review-context"></strong></div>
 <div class="review-summary-principal" id="review-principal-row" hidden><span id="review-principal-label" data-text="principal"></span><strong id="review-principal"></strong></div>
 <div class="review-summary-fee" id="review-activation-row" hidden><span data-text="activationFee"></span><strong id="review-activation"></strong></div>
-<div class="review-summary-fee"><span data-text="fee"></span><strong id="review-fee"></strong></div>
+<div id="review-auto-details" class="review-auto-details" hidden><div><span data-text="payRate"></span><strong id="review-auto-rate"></strong></div><div><span data-text="payBudgetPeriods"></span><strong id="review-auto-periods"></strong></div><div><span data-text="payAutoReserve"></span><strong id="review-auto-reserve"></strong></div><div><span data-text="payAutoCollateral"></span><strong id="review-auto-collateral"></strong></div><div><span data-text="payAutoCollateralRisk"></span><strong id="review-auto-collateral-risk"></strong></div><div><span data-text="payAutoCollateralReturn"></span><strong id="review-auto-collateral-return"></strong></div></div><div class="review-summary-fee"><span data-text="fee"></span><strong id="review-fee"></strong></div>
 </div>
 <p id="review-description" class="review-explanation"></p>
 <details id="review-technical" class="review-technical" hidden><summary data-text="technicalDetails"></summary><p id="review-detail"></p></details>

@@ -35,6 +35,7 @@ node --input-type=commonjs -e 'const {plan,planPolicyId}=require("../deployments
  cat "$root/recovery/bridge.txt" >> scripts/creator-runtime.mjs
  NODE_PATH="$root/google-src/node_modules" "$es" scripts/merge-witness.mjs --bundle --platform=browser --target=es2022 --format=esm --inject:./scripts/browser-globals.mjs --minify --outfile=dist/client/parity/merge-witness.mjs
  sha256sum -c "$root/recovery/modules.sha256"
+ NODE_PATH="$root/google-src/node_modules" "$es" scripts/autopay-assemble-guard.mjs --bundle --platform=browser --target=es2022 --format=esm --inject:./scripts/browser-globals.mjs --minify --outfile="$root/public/autopay-assemble-guard.mjs"
  node scripts/build.mjs
  NODE_PATH="$root/gate/node_modules:$root/google-src/node_modules:$root/../off-chain/node_modules" "$es" scripts/live-entry.mjs --bundle --platform=node --format=esm --target=es2022 --banner:js='import {createRequire as dyadBootstrapRequire} from "node:module";const require=dyadBootstrapRequire(import.meta.url);' --outfile="$root/dist/index.js"
 )

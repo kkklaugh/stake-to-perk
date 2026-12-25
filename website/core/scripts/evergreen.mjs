@@ -1,5 +1,6 @@
 import {timingSafeEqual} from 'node:crypto';
-import {createAutopayChain,periodNormal,periodTest} from './autopay-chain.mjs';
+import {createAutopayChain,periodTest} from './autopay-chain.mjs';
+import {evergreenAutopayScope} from './autopay-scope.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proof.mjs';
@@ -21,6 +22,7 @@ export async function evergreen(req) {
   const preview=env.VERCEL_ENV==='preview';
   const live=env.VERCEL_ENV==='production';
   const {origin,protocol}=new URL(req.url);
+  const scope=evergreenAutopayScope(env);if(!scope.allowed)return unavailable();
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
   const key=preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
@@ -37,13 +39,13 @@ export async function evergreen(req) {
     const oidc = productionId && id && !other.includes(id) && await getVercelOidcToken();
     // The first signed write can create the path with allowOverwrite:false.
     // Once present, privateStore updates it only with the observed ETag.
-    const store = oidc ? privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
+    const store = oidc ? privateStore(id,oidc,{path:scope.path,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
     const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
     const secret=Buffer.from(key,'hex');
     const chain=evergreenChain(fetch,Date.now,secret);
     // The short clock can only be selected in the isolated Preview environment.
-    const autopayFactory=env.DYAD_AUTOPAY_ENABLED==='1'&&!(live&&env.DYAD_AUTOPAY_TEST_PERIOD==='1') ?
-      mac=>createAutopayChain({period:preview&&env.DYAD_AUTOPAY_TEST_PERIOD==='1'?periodTest:periodNormal,tip:chain.tip,mac}) : undefined;
+    const autopayFactory=scope.enabled ?
+      mac=>createAutopayChain({period:periodTest,tip:chain.tip,mac}) : undefined;
     const token=env.DYAD_AUTOPAY_KEEPER_TOKEN;
     const keeperAccess=preview && oidc && env.VERCEL_GIT_COMMIT_REF==='staging' &&
       env.DYAD_AUTOPAY_TEST_PERIOD==='1' && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&

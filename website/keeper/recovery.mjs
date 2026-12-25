@@ -30,7 +30,10 @@ export function createRecovery(receipt,{fetcher=fetch,now=Date.now}={}) {
     const {head,latest}=await locate();
     if (member.payment!==latest.state.member) throw Error('recovery-holder');
     const {preview,summary}=await chain.quote('cancel',{wallet,vaultId,latest,head});
-    return {version:1,fromTx:latest.txHash,openTxHash,vaultId,preview,summary};
+    const packet={version:1,fromTx:latest.txHash,openTxHash,vaultId,preview,summary};
+    const state=latest.state;
+    assertRecoveryBody(packet,latest,chain.terms.policy,reserve+BigInt(state.cycles-state.paid)*BigInt(state.amount));
+    return packet;
   }
 
   async function assemble(packet,witness) {

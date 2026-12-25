@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {evergreenAutopayScope as scope} from '../core/scripts/autopay-scope.mjs';
+const preview={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging'},ns='d'.repeat(32),old='dyad-evergreen-preprod/catalog-v1.json';
+assert.deepEqual(scope(preview),{allowed:true,path:old,enabled:false});
+const isolated={...preview,DYAD_AUTOPAY_CATALOG_NAMESPACE:ns};
+assert.deepEqual(scope(isolated),{allowed:true,path:'dyad-evergreen-autopay-staging/'+ns+'/catalog-v1.json',enabled:false});
+const enabled={...isolated,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'1'};
+assert.equal(scope(enabled).enabled,true);
+assert.equal(scope(enabled).path,scope(isolated).path);
+assert.notEqual(scope(enabled).path,old);
+assert.equal(scope({...preview,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'1'}).allowed,false);
+assert.equal(scope({...enabled,VERCEL_ENV:'production'}).allowed,false);
+assert.equal(scope({...enabled,VERCEL_GIT_COMMIT_REF:'other-preview'}).allowed,false);
+assert.equal(scope({...enabled,DYAD_AUTOPAY_CATALOG_NAMESPACE:'../bad'}).allowed,false);
+assert.equal(scope({...enabled,DYAD_AUTOPAY_TEST_PERIOD:'0'}).allowed,false);
+assert.equal(scope({VERCEL_ENV:'production'}).path,old);
+console.log('Autopay scope: legacy/production isolation, exact staging flag/namespace, fail-closed invalid configuration passed');
