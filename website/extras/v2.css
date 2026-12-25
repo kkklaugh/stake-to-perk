@@ -976,3 +976,6 @@ body.v2-shell .autopay-facts dt{min-width:0;overflow-wrap:anywhere;color:#365b49
 body.v2-shell .autopay-facts dd{min-width:0;margin:0;color:#153d2f;font-size:.82rem;line-height:1.4;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 body.v2-shell .autopay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}
 body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-align:center}
+
+/* Member-funded Pay: the unused fee reserve is separate from plan price. */
+.pay-budget-summary>div{min-width:0;display:grid;gap:3px}.pay-budget-summary>div>span{font-size:.84rem;font-weight:650}.pay-budget-summary>div>small{font-size:.72rem;color:#52685b}.pay-budget-summary>strong{flex-shrink:0;font-variant-numeric:tabular-nums}.pay-budget-final{background:#153d2f;color:#e3efda}body.v2-shell .pay-budget-final>strong{color:#d4edb7}.review-auto-details>div[hidden]{display:none!important}.review-auto-details>div>span{min-width:0}.review-auto-details>div>strong{flex-shrink:0;text-align:right}

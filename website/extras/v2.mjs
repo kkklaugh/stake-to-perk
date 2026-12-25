@@ -4,13 +4,14 @@ import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHosted
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
 import {assertAssembledPreview,assertAutopayQuoteRisk,assertPinnedAutopayTerms,assertAutopayWalletIntent} from '/autopay-assemble-guard.mjs';
+import {memberFeeScheme,memberFeeTerms,memberFeeRecord,memberFeeBudget,validMemberFeeOpenQuote,validMemberFeeCancelQuote,memberFeePosition} from '/v2.member-fee.mjs';
 import {displayWalletAddress} from '/wallet-address.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
-  payAutoRefund:['預計退款（不含手續費）','Refund (before network fee)'],payAutoDeposit:['預存總額（含保留額）','Total deposit (including reserve)'],
+  payAutoRefund:['預計退款（不含手續費）','Refund (before network fee)'],payAutoDeposit:['預存總額','Total deposit'],
   payAutoLedger:['可退回的鏈上保留額','Refundable ledger reserve'],payAutoCollateral:['獨立抵押輸入（非費用）','Separate collateral input (not a fee)'],payAutoCollateralRisk:['交易失敗最高抵押損失','Maximum collateral at risk'],payAutoCollateralReturn:['抵押返還額','Collateral return'],
-  payAutoRemaining:['未使用預存款','Unused prepaid funds'],payAutoPeriodsLeft:['剩餘期數','Periods remaining'],payAutoPaidUntil:['已付資格至','Paid access until'],
+  payAutoRemaining:['未使用訂閱費','Unused subscription funds'],payBudgetNetwork:['可退手續費預算','Refundable fee budget'],payBudgetNetworkCap:['每次扣款最多 1 tADA','Up to 1 tADA per charge'],payAutoFeeRemaining:['剩餘手續費預算','Unused fee budget'],payAutoFeePaid:['已確認扣款手續費','Confirmed charge fees'],payAutoRefundable:['可退回總額','Refundable balance'],payAutoWalletFee:['本次錢包交易費','Wallet transaction fee'],payAutoLegacy:['舊版授權 · 僅供退款','Legacy authorization · recovery only'],payAutoUnknownFees:['手續費資料尚未確認','Fee details not verified'],payAutoPeriodsLeft:['剩餘期數','Periods remaining'],payAutoPaidUntil:['已付資格至','Paid access until'],
   payAutoPending:['等待首期確認','Waiting for first confirmed payment'],payAutoDue:['等待定期扣款','Waiting for scheduled charge'],payAutoExhausted:['預存用完','Budget exhausted'],payAutoInactive:['會員尚未生效','Membership not active'],
   payAutoExpired:['授權到期','Authorization expired'],payAutoCancelled:['已取消授權','Authorization canceled'],payAutoDownload:['匯出退款復原收據','Export recovery receipt'],
   payAutoOpenPending:['已有自動續訂授權；請到我的訂閱管理。','An authorization exists. Manage it in My subscriptions.'],
@@ -26,12 +27,12 @@ const copy = {
   'autopay-unavailable':['自動續訂狀態暫時無法確認，請稍後再試。','Auto-renew could not be verified. Try again later.'],
   payChooseMethod:['設定自動續訂','Set up auto-renew'],payMethodAuto:['自動續訂','Auto-renew'],payMethodManual:['單次付款','One-time payment'],
   payBudgetPeriods:['預存期數','Periods funded'],payBudgetHint:['自訂本次授權上限','Set your authorization limit'],
-  payBudgetTotal:['授權費用上限','Maximum subscription amount'],payBudgetExplain:['預算鎖在非託管合約中，僅能按期支付給這家商家。可隨時取消，取回尚未使用的款項。鏈上費用另列。','Your budget is held in a non-custodial contract for this merchant only. Cancel anytime to recover unused funds. Network fees are shown separately.'],
+  payBudgetTotal:['訂閱費預算','Subscription budget'],payBudgetExplain:['商家收到完整訂閱費；每次扣款只從手續費預算扣除實際鏈上費用。未使用款項均可退回。開通交易費另計。','The merchant receives the full plan price. Each charge uses only its actual network fee from the fee budget. Unused funds are refundable. Opening fees are separate.'],
   payManualExplain:['單次簽名與付款；到期後需自行續訂。','Sign and pay once; renew manually when it expires.'],payMethodContinue:['確認並預覽交易','Review transaction'],
   payRate:['每期費用','Price per period'],payAutoReserve:['可退回的鏈上保留額','Refundable ledger reserve'],payAutoNext:['下次扣款','Next payment'],payAutoCancel:['取消自動續訂並退款','Cancel and refund'],
   payAutoReview:['確認自動續訂授權','Review auto-renew authorization'],payAutoCancelReview:['確認取消授權','Review cancellation'],
-  payAutoOpenHelp:['簽署後建立有限額的非託管訂閱合約。只有已確認的定期付款才會開通會員。','Sign to create a capped non-custodial mandate. Membership requires a confirmed payment.'],
-  payAutoCancelHelp:['取消確認後退回未使用的款項及鏈上保留額，已付款的資格仍保留至到期。退款交易費另外計算。','Confirmed cancellation refunds unused funds and the reserve. Paid access lasts until expiry. Refund network fees are separate.'],
+  payAutoOpenHelp:['只有已確認的扣款才會開通會員；商家收到完整訂閱費，未使用手續費與保留額可退回。','Membership starts after a confirmed charge. The merchant receives the full price; unused fees and the reserve are refundable.'],
+  payAutoCancelHelp:['取消後退回未用訂閱費、未用手續費及保留額；已付款資格保留至到期。退款交易費由錢包另付。','Cancellation refunds unused subscription funds, unused fees and the reserve. Paid access lasts until expiry. The wallet pays the cancellation fee separately.'],payAutoCancelHelpLegacy:['取消確認後退回未用款項與保留額；已付款資格保留至到期。退款交易費另計。','Cancellation refunds unused funds and reserve. Paid access lasts until expiry. Network fees are separate.'],
   payAutoPrepared:['自動續訂授權','Auto-renew authorization'],payAutoCancelSuccess:['已取消自動續訂','Auto-renew canceled'],
   payAutoOpenSuccess:['自動續訂授權已確認','Auto-renew authorized'],payAutoOpenSuccessHelp:['已確認預存授權，付款資格以鏈上實際扣款為準。','Your funding authorization is confirmed. Access depends on the actual confirmed payment.'],
   payAutoCancelSuccessHelp:['已取消未來扣款，退款以鏈上交易為準。','Future charges are canceled; refund is recorded on-chain.'],
@@ -454,7 +455,8 @@ function safeReceipt(tx){
   return record;
 }
 function validRecovery(r){
- if(r?.version!==1||r.network!=='preprod'||![300000,2592000000].includes(r.periodMs)||!hash32.test(r.vaultId??'')||!hash32.test(r.openTxHash??'')||!/^([a-f0-9]{56})$/.test(r.policy??'')||r.scheme!=='dyad-autopay-v1'||!/^addr_test1[a-z0-9]+$/.test(r.scriptAddress??''))return null;
+ if(r?.version!==1||r.network!=='preprod'||![300000,2592000000].includes(r.periodMs)||!hash32.test(r.vaultId??'')||!hash32.test(r.openTxHash??'')||!/^([a-f0-9]{56})$/.test(r.policy??'')||!['dyad-autopay-v1',memberFeeScheme].includes(r.scheme)||!/^addr_test1[a-z0-9]+$/.test(r.scriptAddress??''))return null;
+ if(r.scheme===memberFeeScheme)try{assertPinnedAutopayTerms({...r,feePayer:'member-vault',feeBudgetPerCycleLovelace:'1000000',reserveLovelace:'5000000',minCycles:1,maxCycles:6});}catch{return null;}
  const {version,network,scheme,periodMs,policy,scriptAddress,vaultId,openTxHash}=r;return {version,network,scheme,periodMs,policy,scriptAddress,vaultId,openTxHash};
 }
 function exportRecovery(r){
@@ -578,8 +580,17 @@ function render() {
     $('review-principal-label').textContent=t(automatic?(opening?'payAutoDeposit':'payAutoRefund'):quote.action==='pay'?'payPrice':quote.action==='exit'?'exitPrincipal':'principal');
     $('review-principal').textContent=reviewAmount==null?'':tAda(reviewAmount);
     $('review-fee').textContent=tAda(quote.feeLovelace);
+    $('review-fee-label').textContent=t(automatic?'payAutoWalletFee':'fee');
     $('review-auto-details').hidden=!automatic;
     if(automatic){
+      const fees=memberFeeRecord(quote);
+      $('review-auto-principal-row').hidden=!fees;$('review-auto-fee-row').hidden=!fees;
+      if(fees){
+        $('review-auto-principal-label').textContent=t(opening?'payBudgetTotal':'payAutoRemaining');
+        $('review-auto-principal').textContent=tAda(opening?quote.paymentPrincipalLovelace:quote.remainingLovelace);
+        $('review-auto-fee-label').textContent=t(opening?'payBudgetNetwork':'payAutoFeeRemaining')+(opening?' · '+t('payBudgetNetworkCap'):'');
+        $('review-auto-fee-budget').textContent=tAda(opening?quote.feeBudgetLovelace:quote.feeRemainingLovelace);
+      }
       $('review-auto-rate').textContent=tAda(quote.lovelace)+' · '+payPeriodLabel(quote.periodMs);
       $('review-auto-periods').textContent=String(quote.cycles);
       $('review-auto-reserve').textContent=tAda(quote.reserveLovelace);
@@ -589,7 +600,7 @@ function render() {
     }
     $('review-activation-row').hidden=quote.action!=='join';
     $('review-activation').textContent=quote.activationMode==='charged'?tAda(quote.activationLovelace):t(quote.activationMode==='waived'?'activationWaived':'activationOff');
-    $('review-description').textContent=t(automatic?(opening?'payAutoOpenHelp':'payAutoCancelHelp'):quote.action==='pay'?'payReview':quote.action==='join'?'joinReview':quote.action==='exit'?'exitReview':'setupReview')+(quote.action==='join'&&quote.activationMode==='charged'?' '+t('activationPaidHint'):'');
+    $('review-description').textContent=t(automatic?(opening?'payAutoOpenHelp':memberFeeRecord(quote)?'payAutoCancelHelp':'payAutoCancelHelpLegacy'):quote.action==='pay'?'payReview':quote.action==='join'?'joinReview':quote.action==='exit'?'exitReview':'setupReview')+(quote.action==='join'&&quote.activationMode==='charged'?' '+t('activationPaidHint'):'');
     $('review-technical').hidden=!(quote.hybridAddress||quote.pool);
     $('review-detail').textContent=quote.hybridAddress||quote.pool||'';
   }else{if(review.open)review.close();review.hidden=true;}
@@ -956,7 +967,7 @@ function renderPayPositions(){
     const value=item.lovelace??item.pendingLovelace;
     if(/^\d+$/.test(String(value??''))){const price=make('strong',tAda(value));price.className='pay-position-price';top.append(price);}
     row.append(top);
-    if(!item.pendingTxHash&&(!autopayConfig||!payEligible(item))&&item.tier&&payListings.some(x=>x.id===item.shop&&x.offers.some(o=>o.id===item.tier))){
+    if(!item.pendingTxHash&&memberFeeTerms(autopayConfig)&&autopayConfig.enrollmentOpen===true&&!payEligible(item)&&item.tier&&payListings.some(x=>x.id===item.shop&&x.offers.some(o=>o.id===item.tier))){
       const actions=make('div');actions.className='position-actions';
       actions.append(button(t(autopayConfig?'payMethodAuto':'payRenew'),()=>choose(item.shop,item.tier,'pay')));row.append(actions);
     }
@@ -969,14 +980,21 @@ function renderPayPositions(){
     if(amountOK(item.lovelace)){const amount=make('strong',tAda(item.lovelace));amount.className='pay-position-price';top.append(amount);}row.append(top);
     const facts=make('dl');facts.className='autopay-facts';
     const fact=(label,value)=>{if(value==null)return;facts.append(make('dt',t(label)),make('dd',value));};
-    fact('payAutoRemaining',amountOK(item.remainingLovelace)?tAda(item.remainingLovelace):null);
+    const feeDetails=memberFeePosition(item);
+    fact('payAutoRemaining',feeDetails?tAda(feeDetails.unusedPrincipal):amountOK(item.remainingLovelace)?tAda(item.remainingLovelace):null);
+    if(feeDetails){
+      fact('payAutoFeeRemaining',tAda(feeDetails.unusedFee));
+      fact('payAutoFeePaid',tAda(feeDetails.networkFeePaid));
+      fact('payAutoRefundable',tAda(feeDetails.refundable));
+    }else if(memberFeeRecord(item)){texts.append(make('p',t('payAutoUnknownFees')));}
+    else if(item.recoveryReceipt?.scheme==='dyad-autopay-v1')texts.append(make('p',t('payAutoLegacy')));
     fact('payAutoLedger',amountOK(item.refundableLovelace)&&BigInt(item.refundableLovelace)>0n&&amountOK(item.reserveLovelace)?tAda(item.reserveLovelace):null);
     fact('payAutoPeriodsLeft',Number.isSafeInteger(item.remainingCycles)?String(item.remainingCycles):null);
     fact('payAutoNext',item.nextDue?displayDate(item.nextDue):null);
     fact('payAutoPaidUntil',item.paidUntil?displayDate(item.paidUntil):null);
     if(facts.children.length)row.append(facts);
     const actions=make('div');actions.className='position-actions autopay-actions';
-    if(validPortfolio()&&payMemberState==='ready'&&item.confirmed===true&&amountOK(item.refundableLovelace)&&BigInt(item.refundableLovelace)>0n)actions.append(button(t('payAutoCancel'),()=>prepare({action:'autopay-cancel',shop:item.shop,tier:item.tier,vaultId:item.vaultId,refundLovelace:item.refundableLovelace})));
+    if(validPortfolio()&&payMemberState==='ready'&&item.recoveryReceipt?.scheme===autopayConfig?.scheme&&item.recoveryReceipt?.policy===autopayConfig?.policy&&item.confirmed===true&&amountOK(item.refundableLovelace)&&BigInt(item.refundableLovelace)>0n)actions.append(button(t('payAutoCancel'),()=>prepare({action:'autopay-cancel',shop:item.shop,tier:item.tier,vaultId:item.vaultId,refundLovelace:item.refundableLovelace})));
     if(validRecovery(item.recoveryReceipt))actions.append(button(t('payAutoDownload'),()=>exportRecovery(item.recoveryReceipt)));
     if(actions.children.length)row.append(actions);rows.push(row);
   }
@@ -1194,10 +1212,10 @@ async function readAutopayTerms(){
  autopayTermsRequest=(async()=>{
    try{
      const terms=await request(AUTO+'/terms');
-     if(terms.scheme!=='dyad-autopay-v1'||![300000,2592000000].includes(terms.periodMs)||terms.minCycles!==1||terms.maxCycles!==6||terms.reserveLovelace!=='5000000'||!/^([a-f0-9]{56})$/.test(terms.policy??''))throw Error('terms');
-     assertPinnedAutopayTerms(terms);if(publicPreprod&&terms.periodMs!==2592000000)throw Error('public-period');autopayConfig=terms;autopayChecked=true;
+     if((terms.scheme!=='dyad-autopay-v1'&&!memberFeeTerms(terms))||![300000,2592000000].includes(terms.periodMs)||terms.minCycles!==1||terms.maxCycles!==6||terms.reserveLovelace!=='5000000'||!/^([a-f0-9]{56})$/.test(terms.policy??''))throw Error('terms');
+     assertPinnedAutopayTerms(terms);if(publicPreprod&&terms.periodMs!==2592000000)throw Error('public-period');autopayConfig={...terms,enrollmentOpen:memberFeeTerms(terms)&&terms.enrollmentOpen===true};autopayChecked=true;
    }catch(error){
-     if(!publicPreprod&&!autopayConfig&&['autopay-disabled','autopay-not-found','not-found'].includes(error?.code)){autopayChecked=true;return;}
+     if(!autopayConfig&&['autopay-disabled','autopay-not-found','not-found'].includes(error?.code)){autopayChecked=true;return;}
      if(!autopayConfig){autopayChecked=false;throw error;}
      // Existing terms keep previously authorized cancellation/read available; stale health cannot open a new vault.
      autopayConfig={...autopayConfig,enrollmentOpen:false};
@@ -1268,17 +1286,17 @@ function choose(merchant,tier,mode='stake') {
   if(!lovelace)return;
   if(mode==='pay'&&autopayPositions.some(p=>p.shop===merchant&&autoLive(p))){feedback='payAutoOpenPending';setView('subscriptions',{push:true});feedback='payAutoOpenPending';render();return;}
   if(mode==='pay'&&(!autopayChecked||autopayConfig&&payMemberState!=='ready')){feedback='autopay-unavailable';render();void readPayPositions();return;}
-  if(mode==='pay'&&publicPreprod&&!autopayConfig){feedback='autopay-enrollment-paused';render();return;}
+  if(mode==='pay'&&!memberFeeTerms(autopayConfig)){feedback='autopay-enrollment-paused';render();return;}
   if(mode==='pay'&&autopayConfig){
     if(payMemberships.some(p=>p.shop===merchant&&payEligible(p))){setView('subscriptions',{push:true});feedback='payAutoActiveManual';render();return;}
     const selection={shop,tier,lovelace},active=session.current;
     void readAutopayTerms().then(()=>{
       if(session.current!==active||shop!==merchant||selectedTier!==tier||(view==='catalog'&&marketMode!=='pay'))return;
-      if(autopayConfig?.enrollmentOpen!==true){feedback='autopay-enrollment-paused';render();return;}
+      if(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true){feedback='autopay-enrollment-paused';render();return;}
       openPayMethod(selection);
     }).catch(()=>{feedback='autopay-enrollment-paused';render();});return;
   }
-  void prepare({action:mode==='pay'?'pay':'join',shop,tier,lovelace});
+  if(mode!=='pay')void prepare({action:'join',shop,tier,lovelace});
 }
 function payPeriodLabel(ms){
   if(!Number.isSafeInteger(ms)||ms<=0)return language?'Period confirmed at checkout':'實際週期以交易預覽為準';
@@ -1287,7 +1305,7 @@ function payPeriodLabel(ms){
   return language?'Testnet · '+(ms/1000)+' sec':'測試網 · '+(ms/1000)+' 秒';
 }
 function openPayMethod(selection){
-  if(!session.current||!autopayConfig||autopayConfig.enrollmentOpen!==true||busy)return;
+  if(!session.current||!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||busy)return;
   payMethodSelection=selection;
   const count=$('pay-budget-count');
   const max=Math.min(12,Math.max(1,Number(autopayConfig.maxCycles)||6));
@@ -1304,10 +1322,12 @@ function renderPayMethod(){
   $('pay-method-merchant').textContent=name+' · '+tier;
   $('pay-method-price').textContent=tAda(lovelace);
   $('pay-method-period').textContent=payPeriodLabel(autopayConfig?.periodMs);
-  const reserve=BigInt(autopayConfig.reserveLovelace);
-  $('pay-budget-total').textContent=Number.isSafeInteger(count)&&count>0?tAda(BigInt(lovelace)*BigInt(count)):'—';
-  $('pay-budget-reserve').textContent=tAda(reserve);
-  $('pay-budget-deposit').textContent=Number.isSafeInteger(count)&&count>0?tAda(BigInt(lovelace)*BigInt(count)+reserve):'—';
+  const budget=memberFeeBudget(autopayConfig,lovelace,count);
+  $('pay-budget-total').textContent=budget?tAda(budget.paymentPrincipalLovelace):'—';
+  $('pay-budget-fees').textContent=budget?tAda(budget.feeBudgetLovelace):'—';
+  $('pay-budget-reserve').textContent=budget?tAda(budget.reserveLovelace):'—';
+  $('pay-budget-deposit').textContent=budget?tAda(budget.depositLovelace):'—';
+  $('pay-method-continue').disabled=!budget||autopayConfig?.enrollmentOpen!==true;
 }
 function closePayMethod(){
   const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;
@@ -1379,7 +1399,7 @@ async function prove(operation,params={},mode='stake') {
 }
 async function prepare(input) {
   if (receiptState==='awaiting') return;
-  if((publicPreprod&&input.action==='pay')||input.action==='autopay-open'&&autopayConfig?.enrollmentOpen!==true){
+  if(input.action==='pay'||input.action==='autopay-open'&&(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true)){
     feedback='autopay-enrollment-paused';render();return;
   }
   return run(async active=>{
@@ -1402,10 +1422,10 @@ async function prepare(input) {
     if(input.action==='pay'&&result.lovelace!==input.lovelace||input.action==='join'&&result.principalLovelace!==input.lovelace)throw Object.assign(Error('quote amount'),{code:'price-changed'});
     if(auto){
       if(result.network!=='preprod'||!hash32.test(result.vaultId??'')||!amountOK(result.lovelace)||!amountOK(result.feeLovelace)||!amountOK(result.collateralInputLovelace)||result.reserveLovelace!==autopayConfig?.reserveLovelace||result.periodMs!==autopayConfig?.periodMs)throw Error('autopay quote');
-      if(input.action==='autopay-open'&&(result.lovelace!==input.lovelace||result.cycles!==input.cycles||!amountOK(result.depositLovelace)||BigInt(result.depositLovelace)!==BigInt(input.lovelace)*BigInt(input.cycles)+BigInt(result.reserveLovelace)))throw Object.assign(Error('quote amount'),{code:'price-changed'});
+      if(input.action==='autopay-open'&&!validMemberFeeOpenQuote(autopayConfig,result,input))throw Object.assign(Error('quote amount'),{code:'price-changed'});
       try{assertAutopayQuoteRisk(result,displayWalletAddress(wallet.changeAddress),wallet.utxos);}catch{throw Object.assign(Error('autopay risk'),{code:'autopay-fee-budget'});}
       try{assertAutopayWalletIntent(result,autopayConfig,input,wallet,displayWalletAddress(wallet.changeAddress));}catch{throw Object.assign(Error('autopay transaction intent'),{code:'witness-mismatch'});}
-      if(input.action==='autopay-cancel'&&(result.vaultId!==input.vaultId||result.refundLovelace!==input.refundLovelace))throw Object.assign(Error('quote amount'),{code:'autopay-state-changed'});
+      if(input.action==='autopay-cancel'&&(result.vaultId!==input.vaultId||result.refundLovelace!==input.refundLovelace||memberFeeTerms(autopayConfig)&&!validMemberFeeCancelQuote(result)))throw Object.assign(Error('quote amount'),{code:'autopay-state-changed'});
     }
     quote={...result,action:input.action,shop:input.shop,tier:input.tier};
     render();
@@ -1415,6 +1435,7 @@ async function prepare(input) {
 async function sign() {
   const prepared=quote;
   if (!prepared || receiptState==='awaiting') return;
+  if(prepared.action==='autopay-open'&&(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||!memberFeeRecord(prepared))){feedback='autopay-enrollment-paused';render();return;}
   return run(async active=>{
     const witness=await session.sign(prepared.unsignedCbor,{identityOnly:true});
     if (!await recheck(active)) return;
@@ -1518,7 +1539,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
   $('pay-budget-count').onchange=renderPayMethod;
   $('pay-method-continue').onclick=()=>{
-    if(!payMethodSelection||autopayConfig?.enrollmentOpen!==true)return;
+    if(!payMethodSelection||!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||!memberFeeBudget(autopayConfig,payMethodSelection.lovelace,Number($('pay-budget-count').value)))return;
     const input={...payMethodSelection,action:'autopay-open',cycles:Number($('pay-budget-count').value)};
     closePayMethod();void prepare(input);
   };
