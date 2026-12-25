@@ -904,3 +904,30 @@ body.v2-shell .pay-revenue .revenue-card{background:#e2eedb;color:#153d2f;border
 .pay-revenue-connect[hidden],#pay-verify[hidden]{display:none!important}
 body.v2-shell #pay-verify,body.v2-shell #pay-revenue-verify{border:0;border-radius:999px;background:#414b45;color:#fff;padding:8px 13px;font-size:.8rem;white-space:nowrap}
 .pay-revenue-connect p{font-size:.8rem;margin:0}
+
+/* Subscription portfolio: a single total with visible, distinct product categories. */
+body.v2-shell #evergreen-subscribe .subscription-overview{padding:clamp(16px,2.5vw,24px);align-items:flex-start;gap:16px;border-radius:26px}
+body.v2-shell .subscription-overview .portfolio-metric{flex:1}
+body.v2-shell .subscription-overview .subscription-count{min-width:92px;align-items:end;align-self:start}
+body.v2-shell .subscription-overview small{font-size:.68rem;line-height:1.4;max-width:38ch}
+body.v2-shell .subscription-overview .subscription-count strong{font-size:clamp(1.8rem,3.2vw,2.5rem)}
+body.v2-shell .subscription-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:12px;min-width:0}
+body.v2-shell .subscription-product{margin:0!important;background:#e9f0e8;border:0;border-radius:22px;padding:14px;box-shadow:none;display:grid;gap:12px;min-width:0}
+body.v2-shell .subscription-product-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;min-width:0}
+body.v2-shell .subscription-product-head>div{min-width:0;display:grid;gap:3px}
+body.v2-shell .subscription-product-head h3{font-size:1.3rem;line-height:1.1;letter-spacing:-.045em;color:#153d2f;margin:0}
+body.v2-shell .subscription-product-head span{font-size:.7rem;color:#52685b;line-height:1.4}
+body.v2-shell .subscription-product-head>strong{background:transparent;border:0;border-radius:0;color:#153d2f;padding:0;font-size:1.02rem;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+body.v2-shell .subscription-product-body{min-width:0;display:grid;gap:8px}
+body.v2-shell #pay-memberships{margin:0!important;background:#e9f0e8;padding:14px;box-shadow:none}
+body.v2-shell #positions{grid-template-columns:minmax(0,1fr);overflow:visible;gap:8px}
+body.v2-shell #positions .evergreen-offer{grid-template-columns:minmax(0,1fr);padding:12px;background:#f9fcf7}
+body.v2-shell #positions .position-footer{grid-column:1}
+body.v2-shell #positions .position-yield{padding:9px 10px}
+body.v2-shell #pay-positions .pay-position-card{padding:12px;background:#f9fcf7;border-radius:16px}
+body.v2-shell .subscription-product-body .portfolio-empty,body.v2-shell #pay-positions>p{font-size:.82rem;line-height:1.5;color:#607469;margin:2px 0 6px}
+body.v2-shell #pay-verify.portfolio-auth-retry{align-self:start;justify-self:start}
+body.v2-shell .subscription-product-body>p[hidden]{display:none!important}
+@media(max-width:1160px) and (min-width:761px){body.v2-shell .subscription-columns{grid-template-columns:repeat(2,minmax(0,1fr))}body.v2-shell #yield-memberships{grid-column:1/-1}}
+@media(max-width:760px){body.v2-shell .subscription-columns{grid-template-columns:minmax(0,1fr);gap:10px}body.v2-shell .subscription-product{padding:14px}body.v2-shell #evergreen-subscribe .subscription-overview{gap:10px}body.v2-shell .subscription-overview small{font-size:.67rem}}
+@media(max-width:350px){body.v2-shell .subscription-overview .subscription-count{min-width:70px}}

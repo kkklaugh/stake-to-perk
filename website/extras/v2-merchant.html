@@ -81,14 +81,26 @@
 </div>
 </section>
 <section hidden id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
-<div class="directory-heading"><h2 id="position-heading" data-text="positionHeading"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
-<p data-text="positionHelp"></p>
-<p id="position-result" role="status"></p>
-<div id="subscription-overview" class="subscription-overview" hidden>
-<div><span data-text="stakeTotal"></span><strong id="subscription-total">—</strong><small data-text="principalStillYours"></small></div>
-<div class="subscription-count"><strong id="subscription-count"></strong><span data-text="positionCount"></span></div>
+<div class="directory-heading"><h2 id="position-heading" data-text="portfolioOverview"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<div id="subscription-overview" class="subscription-overview">
+<div class="portfolio-metric"><span data-text="portfolioTotal"></span><strong id="subscription-total">—</strong><small data-text="portfolioTotalNote"></small></div>
+<div class="subscription-count"><span data-text="portfolioCount"></span><strong id="subscription-count">—</strong><small id="subscription-count-note" data-text="portfolioCountNote"></small></div>
 </div>
-<div id="positions"></div><section id="pay-memberships" class="pay-memberships" hidden><div class="events-head"><h3 data-text="payMemberships"></h3><button id="pay-verify" type="button" data-text="payVerify" hidden></button></div><div id="pay-positions"></div></section>
+<p id="position-result" role="status"></p>
+<div class="subscription-columns" id="subscription-columns">
+  <section id="pay-memberships" class="subscription-product" aria-labelledby="pay-column-heading">
+    <div class="subscription-product-head"><div><h3 id="pay-column-heading">Pay</h3><span data-text="portfolioPay"></span></div><strong id="pay-subtotal">—</strong></div>
+    <div class="subscription-product-body"><div id="pay-positions"></div><button id="pay-verify" class="portfolio-auth-retry" type="button" data-text="portfolioRetry" hidden></button></div>
+  </section>
+  <section id="stake-memberships" class="subscription-product" aria-labelledby="stake-column-heading">
+    <div class="subscription-product-head"><div><h3 id="stake-column-heading">Stake</h3><span data-text="portfolioStake"></span></div><strong id="stake-subtotal">—</strong></div>
+    <div class="subscription-product-body"><p id="stake-empty" class="portfolio-empty" role="status"></p><div id="positions"></div></div>
+  </section>
+  <section id="yield-memberships" class="subscription-product" aria-labelledby="yield-column-heading">
+    <div class="subscription-product-head"><div><h3 id="yield-column-heading">Yield</h3><span data-text="portfolioYield"></span></div><strong>—</strong></div>
+    <div class="subscription-product-body"><p class="portfolio-empty" data-text="yieldNotLive"></p></div>
+  </section>
+</div>
 <section id="subscription-events" class="subscription-events" hidden aria-labelledby="subscription-events-heading">
 <div class="events-head"><h3 id="subscription-events-heading" data-text="eventsHeading"></h3><span data-text="eventsCurrent"></span></div>
 <div id="subscription-event-list" class="subscription-event-list"></div>

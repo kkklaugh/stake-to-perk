@@ -6,6 +6,15 @@ import {mergeWitness} from '/parity/merge-witness.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
+  portfolioOverview:['訂閱總覽','Subscription overview'],portfolioTotal:['總訂閱金額','Total subscription amount'],
+  portfolioTotalNote:['當期 Pay 費用 ＋ Stake 本金（非總支出）','Current Pay fees + Stake principal (not total spending)'],
+  portfolioCount:['訂閱數量','Subscriptions'],portfolioCountNote:['有效及待確認方案','Active and pending plans'],
+  portfolioPay:['當期已付費用','Current paid fees'],portfolioStake:['質押本金','Stake principal'],portfolioYield:['收益部位','Yield positions'],
+  yieldNotLive:['尚未開放 Yield 訂閱。','Yield subscriptions are not yet available.'],
+  portfolioRetry:['重試登入驗證','Retry wallet verification'],portfolioConnecting:['正在確認錢包身份…','Verifying wallet identity…'],
+  portfolioRetryHint:['登入驗證未完成。請重試，才能查看私人 Pay 訂閱。','Wallet verification did not complete. Retry to view private Pay memberships.'],
+  payEventExpiry:['會員資格到期日','Membership expires'],payEventPending:['付款待確認','Payment pending'],payEventActive:['會員付款已確認','Membership payment confirmed'],
+
   payRevenueTitle:['Pay 已確認收款','Confirmed Pay receipts'],payRevenueNote:['累計鏈上確認的直接付款，不包含質押本金或手續費。','Cumulative confirmed direct payments, excluding stake principal and network fees.'],
   payRevenueMembers:['有效 Pay 會員','Active Pay members'],payRevenueMembersNote:['目前仍在已付費期間的會員。','Memberships within their paid access period.'],
   payRevenuePartial:['歷史資料僅涵蓋已保留及新增的確認收款。','Historical coverage includes retained and new confirmed receipts only.'],
@@ -38,7 +47,7 @@ const copy = {
 
   mobileCatalog:['商家','Shop'],mobileSubscriptions:['訂閱','Subs'],mobileTechnology:['技術','Learn'],mobileMerchant:['商家端','Merchant'],mobileSettings:['設定','Settings'],
   stakeTotal:['目前訂閱本金','Subscription principal'],principalStillYours:['本金仍由你掌控 · Preprod','Still under your control · Preprod'],positionCount:['筆訂閱部位','positions'],
-  eventsHeading:['近期狀態','Recent activity'],eventsCurrent:['鏈上查核','Chain status'],eventsNote:['只列目前部位的查核狀態；預估日期不代表收益入帳或資格開通。','Current positions only. Estimated dates do not establish payout or access.'],
+  eventsHeading:['近期狀態','Recent activity'],eventsCurrent:['鏈上查核','Chain status'],eventsNote:['列出目前訂閱的鏈上狀態；質押預估日期不代表收益入帳。','Current subscription chain status. Estimated stake dates do not imply payout.'],
   eventVerified:['已核對會員資格','Membership verified'],eventWaiting:['等待快照／鏈上核對','Awaiting snapshot / verification'],eventUnconfirmed:['交易待確認','Awaiting confirmation'],eventInactive:['目前未符合資格','Currently ineligible'],eventWindow:['預估本期收益計算截止','Estimated end of reward window'],eventEstimate:['預估','Estimate'],
 
   navCatalog:['商家總覽','Marketplace'],
@@ -280,7 +289,7 @@ let walletState='noWallet', memberState='noWallet', creatorState='noWallet', dir
 let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let marketMode='stake',merchantMode='stake';
-let portfolioPass=null,portfolioExpiry=0;
+let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
 const validPortfolio=()=>Boolean(portfolioPass&&Date.now()<portfolioExpiry-5000);
 const payEligible=position=>position.state==='eligible'&&Number(position.expiresAt)>Date.now();
 let payListings=[],payMemberships=[],payDirectoryState='checking',payMemberState='noWallet',payPositionRequest=0,lastPayDirectoryCheck=0,lastPayPositionCheck=0;
@@ -649,7 +658,7 @@ function setView(next,{push=true}={}){
     setMobileMenu(false);
     render();
     if(view==='catalog'&&Date.now()-lastDirectoryCheck>=90000)void readDirectory();
-    if(view==='subscriptions'&&session.current&&Date.now()-lastPositionCheck>=45000)void readPosition(true);
+    if(view==='subscriptions'&&session.current){if(Date.now()-lastPositionCheck>=45000)void readPosition(true);if(validPortfolio()&&Date.now()-lastPayPositionCheck>=45000)void readPayPositions();}
     if(view==='merchant'&&session.current){
       if(Date.now()-lastCreatorCheck>=90000)void readCreator();
       if(revenueTab&&Date.now()-lastRevenueCheck>=60000)void readRevenue();
@@ -770,13 +779,22 @@ function updateRewardCounters(){
 }
 function renderSubscriptionOverview(){
   const positions=membershipGroups.flatMap(g=>g.positions.map(p=>({group:g,p})));
-  const known=Boolean(session.current)&&positions.length>0&&memberState!=='unknown';
-  $('subscription-overview').hidden=!known;
-  $('subscription-events').hidden=!known;
-  if(!known){$('subscription-event-list').replaceChildren();return;}
-  const total=positions.reduce((sum,{p})=>sum+(/^[0-9]+$/.test(p.lovelace)?BigInt(p.lovelace):0n),0n);
-  $('subscription-total').textContent=tAda(total.toString());
-  $('subscription-count').textContent=String(positions.length);
+  const connected=Boolean(session.current);
+  const stakeKnown=connected&&['eligible','pending','inactive'].includes(memberState);
+  const payKnown=connected&&validPortfolio()&&payMemberState==='ready';
+  const stakeTotal=positions.reduce((sum,{p})=>sum+(/^\d+$/.test(p.lovelace)?BigInt(p.lovelace):0n),0n);
+  const currentPay=payMemberships.filter(payEligible),payKnownAmounts=currentPay.every(p=>/^\d+$/.test(String(p.lovelace??'')));
+  const payTotal=currentPay.reduce((sum,p)=>sum+(/^\d+$/.test(String(p.lovelace??''))?BigInt(p.lovelace):0n),0n);
+  const livePay=payMemberships.filter(p=>payEligible(p)||hash32.test(p.pendingTxHash??''));
+  const totalCount=membershipGroups.filter(g=>g.positions.length).length+new Set(livePay.map(p=>p.shop)).size;
+  $('subscription-total').textContent=stakeKnown&&payKnown&&payKnownAmounts?tAda(stakeTotal+payTotal):'—';
+  $('subscription-count').textContent=stakeKnown&&payKnown?String(totalCount):'—';
+  $('stake-subtotal').textContent=stakeKnown?tAda(stakeTotal):'—';
+  $('pay-subtotal').textContent=payKnown&&payKnownAmounts?tAda(payTotal):'—';
+  $('stake-empty').hidden=positions.length>0;
+  $('stake-empty').textContent=connected?t(memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':'noMemberships'):t('noWallet');
+  $('subscription-events').hidden=!connected||!(positions.length||livePay.length);
+  if($('subscription-events').hidden){$('subscription-event-list').replaceChildren();return;}
   const rows=[];
   for(const {group,p} of positions){
     const row=make('div');row.className='subscription-event';
@@ -795,10 +813,26 @@ function renderSubscriptionOverview(){
       future.append(calendar,description,make('span',t('eventEstimate')));rows.push(future);
     }
   }
+  for(const p of livePay){
+    const row=make('div');row.className='subscription-event';
+    const mark=make('span',payEligible(p)?'✓':'·');mark.className='event-mark';mark.setAttribute('aria-hidden','true');
+    const details=make('div');details.className='event-copy';
+    const shopName=p.merchantName??payListings.find(x=>x.id===p.shop)?.name??t('shopUnknown');
+    details.append(make('h4',shopName+(p.tier?' · '+p.tier:'')+' · Pay'),make('p',t(p.pendingTxHash?'payEventPending':'payEventActive')));
+    const amount=p.pendingTxHash?p.pendingLovelace:p.lovelace;
+    row.append(mark,details,make('span',/^\d+$/.test(String(amount??''))?tAda(amount):'—'));rows.push(row);
+    if(payEligible(p)&&Number.isSafeInteger(p.expiresAt)){
+      const future=make('div');future.className='subscription-event';
+      const d=new Date(p.expiresAt),cal=make('span');cal.className='event-calendar';
+      cal.append(make('span',d.toLocaleDateString(language?'en-US':'zh-TW',{month:'short'})),make('strong',String(d.getDate())));
+      const detail=make('div');detail.className='event-copy';detail.append(make('h4',t('payEventExpiry')),make('p',shopName+' · Pay'));
+      future.append(cal,detail,make('span',d.toLocaleDateString(language?'en-US':'zh-TW')));rows.push(future);
+    }
+  }
   $('subscription-event-list').replaceChildren(...rows);
 }
 function renderPosition() {
-  const state=!session.current?'noWallet':memberState==='checking'?'checking':memberState==='unknown'?'updateFailed':membershipGroups.length||payMemberships.length?'':'noMemberships';
+  const state=!session.current?'noWallet':portfolioAuthorizing?'portfolioConnecting':memberState==='checking'||payMemberState==='checking'?'checking':memberState==='unknown'||payMemberState==='unknown'?'updateFailed':'';
   $('position-result').hidden=!state;
   $('position-result').textContent=state?t(state):'';
   rewardCounters=[];
@@ -836,11 +870,10 @@ function renderPosition() {
 }
 function renderPayPositions(){
   const section=$('pay-memberships');
-  const help=$('evergreen-subscribe').querySelector('[data-text=positionHelp]');
-  if(help)help.textContent=t(payMemberships.length?'allMembershipHelp':'positionHelp');
-  section.hidden=!session.current;
-  if(!session.current)return;
-  $('pay-verify').hidden=validPortfolio();$('pay-verify').disabled=busy||receiptState==='awaiting';
+  section.hidden=false;
+  $('pay-verify').hidden=!session.current||validPortfolio()||portfolioAuthorizing;
+  $('pay-verify').disabled=busy||receiptState==='awaiting';
+  if(!session.current){$('pay-positions').replaceChildren(make('p',t('noWallet')));return;}
   const rows=payMemberships.map(item=>{
     const row=make('article');row.className='pay-position-card';
     const top=make('div');top.className='pay-position-top';
@@ -860,7 +893,7 @@ function renderPayPositions(){
     }
     return row;
   });
-  if(!rows.length)rows.push(make('p',t(!validPortfolio()?'payVerifyHint':payMemberState==='checking'?'checking':payMemberState==='unknown'?'payUnavailable':'payNoMemberships')));
+  if(!rows.length)rows.push(make('p',t(portfolioAuthorizing?'portfolioConnecting':!validPortfolio()?'portfolioRetryHint':payMemberState==='checking'?'checking':payMemberState==='unknown'?'payUnavailable':'payNoMemberships')));
   else if(!validPortfolio())rows.unshift(make('p',t('payStale')));
   $('pay-positions').replaceChildren(...rows);
 }
@@ -883,7 +916,7 @@ function renderRevenue(){
   $('revenue-data').hidden=!d;
   $('revenue-status').textContent=!session.current?t('revenueConnect'):revenueLoading?t('checking'):revenueError?t(revenueError):'';
   $('revenue-updated').textContent=d?t('revenueUpdated')+' · '+new Date(d.observedAt).toLocaleString(language?'en-US':'zh-TW',{hour:'2-digit',minute:'2-digit'})+' · Epoch '+d.epoch:'';
-  $('pay-revenue-connect').hidden=!session.current||validPortfolio();$('pay-revenue-verify').disabled=busy||receiptState==='awaiting';
+  $('pay-revenue-connect').hidden=!session.current||validPortfolio()||portfolioAuthorizing;$('pay-revenue-verify').disabled=busy||receiptState==='awaiting';
   const payRevenue=d?.payRevenue;
   const payTotal=payRevenue?.confirmedLovelace??d?.payConfirmedTotal??d?.payConfirmedLovelace;
   const payMembers=payRevenue?.activeMembers??d?.payActiveMembers;
@@ -947,7 +980,7 @@ function clearWallet(state) {
   clearHostedConnection();
   walletState=state;
   memberState=creatorState='noWallet';
-  merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];receiptArchive=[];payMemberships=[];portfolioPass=null;portfolioExpiry=0;payMemberState='noWallet';payPositionRequest++;applyPayProfile(null);
+  merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];receiptArchive=[];payMemberships=[];portfolioPass=null;portfolioExpiry=0;portfolioAuthorizing=false;payMemberState='noWallet';payPositionRequest++;applyPayProfile(null);
   profileLoading=false;revenueData=null;revenueLoading=false;revenueError=null;lastRevenueCheck=0;
   busy=false;
   feedback='';
@@ -994,9 +1027,13 @@ async function connect(providerId) {
   render();
   walletUi.connected();
   void readCreator(merchantPage);
-  if(merchantPage&&revenueTab)void readRevenue();
-  void readPosition(view==='subscriptions');void readPayPositions();
+  void readPosition(view==='subscriptions');
   void syncPublicProfile(session.current);
+  // Wallet consent precedes one address-bound, read-only identity signature.
+  // Never issue another signature automatically on navigation or polling.
+  await authorizePayPortfolio();
+  if(token!==generation||!session.current)return;
+  if(merchantPage&&revenueTab&&!validPortfolio())void readRevenue();
   if (receipt) void checkReceipt();
   if(choice&&!merchantPage&&receiptState!=='awaiting')choose(choice.merchant,choice.tier,choice.mode);
 }
@@ -1062,6 +1099,10 @@ async function readPosition(foreground=false) {
 }
 async function readPayDirectory(foreground=false){return readDirectory(foreground);}
 async function authorizePayPortfolio(){
+  if(!session.current||portfolioAuthorizing||busy)return;
+  if(validPortfolio()){void readPayPositions();return;}
+  const token=generation;
+  portfolioAuthorizing=true;payMemberState='checking';render();
   await run(async active=>{
     const {changeAddress:address}=await session.snapshot({identityOnly:true});
     const challenge=await request(API+'/challenge',{operation:'pay-portfolio',address});
@@ -1077,6 +1118,7 @@ async function authorizePayPortfolio(){
     await readPayPositions();
     if(revenueTab)await readRevenue();
   });
+  if(token===generation){portfolioAuthorizing=false;if(!validPortfolio())payMemberState='auth';render();}
 }
 async function readPayPositions(){
   const active=session.current;if(!active)return;
@@ -1294,7 +1336,7 @@ window.addEventListener('focus',()=>{if(session.current) void recheck(session.cu
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate();});
 {
   $('merchant-settings-tab').onclick=()=>{revenueTab=false;renderRevenue();};
-  $('merchant-revenue-tab').onclick=()=>{revenueTab=true;renderRevenue();if(Date.now()-lastRevenueCheck>=60000)void readRevenue();};
+  $('merchant-revenue-tab').onclick=()=>{revenueTab=true;renderRevenue();if(Date.now()-lastRevenueCheck>=60000||validPortfolio()&&revenueData?.payConfirmedTotal==null)void readRevenue();};
   $('refresh-revenue').onclick=()=>readRevenue();
   $('pay-revenue-verify').onclick=authorizePayPortfolio;
   $('pay-verify').onclick=authorizePayPortfolio;
