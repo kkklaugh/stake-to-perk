@@ -153,6 +153,12 @@ const recoveryQuote=await recovery.quote('close',{wallet:owner.snapshot(),latest
 assert.equal(recoveryQuote.summary.balanceBeforeLovelace,(await show()).balanceLovelace);
 const close=recoveryQuote;await mine(close,owner);height+=7;assert.equal(close.summary.balanceAfterLovelace,'0');assert.equal(BigInt(close.summary.refundLovelace),15000000n-chargeFee-BigInt(close.summary.feeLovelace));
 assert.equal((await show()).state,'closed');assert.equal((await account.access(record,shop.id,owner.identity)).length,1);
+// Either CAS claimant can win. The simulated direct charge consumes the
+// prior input; the competing cancelled ticket (if it won CAS) is conservatively
+// pending until its exact TTL+margin and independent absence proof.
+const immediatelyClosed=await api('status',{...receiptArgs,wallet:owner.snapshot()},origin);
+assert.equal(immediatelyClosed.receipt.state,'confirmed');
+now=Math.max(now,timing.timeAt(pendingRecord.until+121));
 const closedStatus=await api('status',{...receiptArgs,wallet:owner.snapshot()},origin);
 assert.equal(closedStatus.state,'closed');assert.equal(closedStatus.receipt.state,'confirmed');
 catalog.payWallets[0].pending={txHash:'cf'.repeat(32),fromTx:close.summary.txHash,action:'close',until:timing.slotAt(now)-121};
