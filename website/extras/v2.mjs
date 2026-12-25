@@ -1,4 +1,5 @@
 import {bindPullRefresh} from '/v2.pull-refresh.mjs';
+import {bindPayWalletV3} from '/v2.pay-wallet.mjs';
 import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
@@ -264,7 +265,7 @@ const copy = {
   missing:['找不到可用的擴充錢包。','No supported wallet extension found.'],
   error:['錢包或 Preprod 暫時無法完成查詢。','The wallet or Preprod could not complete the request.'],
   googleFailed:['Google 錢包未能連線。','Google wallet could not connect.'],
-  google:['使用 Google 錢包','Use Google wallet'], googleName:['Google 錢包','Google wallet'],
+  googlePrimary:["登入 Google","Continue with Google"],googleSecondary:["其他 Cardano 錢包","Other Cardano wallets"],google:['使用 Google 錢包','Use Google wallet'], googleName:['Google 錢包','Google wallet'],
   googleComing:['正在查詢 Google 錢包。','Checking Google wallet.'],
   googleUnavailable:['這個網址尚無 Google 錢包設定。','Google wallet is not configured for this origin.'],
   installed:['已安裝','Installed'], switchWallet:['切換錢包','Switch wallet'], disconnect:['中斷連線','Disconnect'],
@@ -1011,6 +1012,7 @@ function renderPosition() {
   renderPayPositions();
 }
 function renderPayPositions(){
+  v3Wallet.render();
   const section=$('pay-memberships');
   section.hidden=false;
   $('pay-verify').hidden=!session.current||validPortfolio()||portfolioAuthorizing;
@@ -1148,6 +1150,7 @@ function clearWallet(state) {
   }
   generation++;positionRequest++;foregroundJobs.clear();successNotice=null;freshJoin=null;freshReceipt=null;receiptChecking=false;creatorRequest=false;waitDismissed=false;manualWaitOpen=false;resetIsland();
   session.disconnect();
+  v3Wallet.clear();
   closePayMethod();
   clearHostedConnection();
   walletState=state;
@@ -1211,6 +1214,7 @@ async function connect(providerId) {
 }
 const walletUi=walletControls({session,connect,t,hosted:{id:walletProviderID,prepare:prepareHostedWallet},
   disconnect:()=>clearWallet('noWallet'),recheck});
+const v3Wallet=bindPayWalletV3({request,context:()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:()=>session.snapshot({identityOnly:true})}:null,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
 
 async function readCreator(foreground=false,showWait=foreground) {
   const active=session.current,token=generation;
@@ -1240,7 +1244,8 @@ async function readDirectory(foreground=false,showWait=foreground) {
     const result=await request(API);
     if (!Array.isArray(result.listings)) throw Error();
     listings=result.listings;
-    await readAutopayTerms().catch(()=>{});
+    await Promise.all([readAutopayTerms().catch(()=>{}),v3Wallet.readTerms()]);
+    void v3Wallet.read();
     payListings=listings.filter(x=>Array.isArray(x.payOffers)&&x.payOffers.length).map(x=>({...x,offers:x.payOffers}));
     listings=listings.filter(x=>Array.isArray(x.offers)&&x.offers.length);
     directoryState=payDirectoryState='ready';lastPayDirectoryCheck=lastDirectoryCheck;
@@ -1324,6 +1329,7 @@ async function readPayPositions(){
     if(!Array.isArray(result.memberships)||!Array.isArray(auto.positions))throw Error();
     if(token===payPositionRequest&&await recheck(active)){
       payMemberships=result.memberships;autopayPositions=auto.positions;payMemberState='ready';
+      void v3Wallet.read();
       const pending=payMemberships.find(p=>hash32.test(p.pendingTxHash??''));
       if(pending&&receiptState!=='awaiting'&&!quote){
         receipt={action:'pay',shop:pending.shop,txHash:pending.pendingTxHash,tier:pending.pendingTier??pending.tier,recordedAt:Date.now()};
@@ -1350,6 +1356,7 @@ function choose(merchant,tier,mode='stake') {
   const lovelace=selected?offerAmount(selected,mode):null;
   if(!lovelace)return;
   if(mode==='pay'&&autopayPositions.some(p=>p.shop===merchant&&autoLive(p))){feedback='payAutoOpenPending';setView('subscriptions',{push:true});feedback='payAutoOpenPending';render();return;}
+  if(mode==='pay'&&v3Wallet.enabled()){if(payMemberships.some(p=>p.shop===merchant&&payEligible(p))){setView('subscriptions',{push:true});return;}v3Wallet.choose({shop,tier,lovelace,merchantName:payListings.find(x=>x.id===shop)?.name??t('shopUnknown')});return;}
   if(mode==='pay'&&(!autopayChecked||autopayConfig&&payMemberState!=='ready')){feedback='autopay-unavailable';render();void readPayPositions();return;}
   if(mode==='pay'&&!memberFeeTerms(autopayConfig)){feedback='autopay-enrollment-paused';render();return;}
   if(mode==='pay'&&autopayConfig){

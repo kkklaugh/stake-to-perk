@@ -1170,3 +1170,25 @@ body.v2-shell[data-v2-input=pointer] :is(button,a[href],summary,[role=tab],#wall
     position:absolute!important;inset:auto!important
   }
 }
+
+/* Pay Smart Wallet feature-gated UI; no changes to legacy V2 cards. */
+.v3-wallet-card{background:#d4e8d2;color:#173e30;padding:18px;border-radius:24px;margin-bottom:12px;min-width:0}
+.v3-wallet-heading,.v3-wallet-mandate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.v3-wallet-heading h4,.v3-wallet-heading h2,.v3-wallet-mandate-head h5{margin:0;font-weight:700;font-size:1rem}.v3-wallet-heading h2{font-size:1.2rem}
+.v3-wallet-badge{font-size:.69rem;font-weight:700;color:#3b6550;background:#edf4e9;padding:.34rem .55rem;border-radius:999px}
+.v3-wallet-balance-label{display:block;font-size:.78rem;margin-top:16px}.v3-wallet-balance{display:block;font-size:clamp(1.5rem,4vw,2.4rem);line-height:1.2;font-weight:750;overflow-wrap:anywhere}.v3-wallet-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0}
+.v3-wallet-fact{display:grid;gap:4px;min-width:0;font-size:.76rem}.v3-wallet-fact strong{font-size:.88rem;overflow-wrap:anywhere}.v3-wallet-note{font-size:.78rem;color:#375c49;margin:8px 0;line-height:1.45}
+.v3-wallet-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.v3-wallet-actions button,.v3-wallet-secondary{min-height:44px;flex:auto;border:0;border-radius:12px;background:#3d5a4a;color:white;padding:10px 13px;font:inherit;font-size:.84rem}.v3-wallet-actions .dyad-cta{background:#153e2e;color:#fff}
+.v3-wallet-mandate{background:#eff7e8;padding:12px;border-radius:16px;margin-top:9px;min-width:0}.v3-wallet-warning{font-size:.84rem;background:#f7e7c9;color:#694b1a;padding:10px;border-radius:12px}
+#pay-smart-wallet-dialog{box-sizing:border-box;max-width:min(28rem,calc(100vw - 24px));width:100%;max-height:calc(100dvh - 28px);border:0;border-radius:24px;padding:18px;background:#f4f7f0;color:#173e30;overflow:auto}
+#pay-smart-wallet-dialog::backdrop{background:#183d2e75;backdrop-filter:blur(4px)}.v3-wallet-review{display:grid;gap:12px}.v3-wallet-review label{display:grid;gap:6px;font-size:.85rem}.v3-wallet-review input{width:100%;box-sizing:border-box;padding:12px;border:0;border-radius:12px;background:#e2ebdc;color:#173e30;font:inherit}.v3-wallet-review details{background:#e6efe0;padding:12px;border-radius:14px}.v3-wallet-review details p{font-size:.8rem}.v3-wallet-review button{min-height:44px;border-radius:13px;border:0}.v3-wallet-review button:disabled{opacity:.68;cursor:not-allowed}
+#v2-wallet-primary{margin:8px 0 12px}#wallet-chooser .google-wallet{background:#153f30;color:#fff;margin:0}#wallet-chooser .google-wallet:hover{background:#24533f}#wallet-chooser .google-wallet .wallet-choice-meta{color:#d4edb7}.wallet-secondary-heading{font-size:.8rem;font-weight:650;margin:12px 0 4px;color:#476053}
+
+/* Keep figures clean, compact and distinct from legacy pill labels. */
+#pay-smart-wallet .v3-wallet-card strong,#pay-smart-wallet-dialog .v3-wallet-review strong{background:none;padding:0;border-radius:0;color:#153e30;min-height:0}
+#pay-smart-wallet .v3-wallet-balance{font-size:clamp(1.9rem,5vw,2.6rem);font-weight:750}
+#pay-smart-wallet-dialog .v3-wallet-review>.v3-wallet-fact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:10px}
+#pay-smart-wallet-dialog .v3-wallet-review>.v3-wallet-fact strong{text-align:right;white-space:normal}
+#pay-smart-wallet-dialog .v3-wallet-heading{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center}
+#pay-smart-wallet-dialog .v3-wallet-heading>button{width:auto;min-width:44px;padding:10px}
+#pay-smart-wallet-dialog .v3-wallet-heading .v3-wallet-badge{grid-column:2;justify-self:start}
+#pay-smart-wallet-dialog .v3-wallet-review{gap:10px}

@@ -154,7 +154,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
     paintStatus();
     trigger.setAttribute('aria-expanded','true');
     const focus=document.body.classList.contains('v2-shell')&&document.body.dataset.v2Input==='pointer'
-      ?get('wallet-chooser-title'):(choices.querySelector('button') || (!hostedButton?.disabled&&hostedButton) || get('wallet-close'));
+      ?get('wallet-chooser-title'):((!hostedButton?.disabled&&hostedButton) || choices.querySelector('button') || get('wallet-close'));
     focus.focus({preventScroll:true});
     void prepareHostedChoice();
   }
