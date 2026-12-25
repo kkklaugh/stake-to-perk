@@ -18,6 +18,8 @@ export const maxNetworkFee = 1_000_000n;
 export const maxCollateralRisk = 2_000_000n;
 const depth = 6;
 const validitySlots = 90;
+export const chargeValiditySlots = 120;
+export const chargeQuoteMarginSlots = 35;
 const base = 'https://preprod.koios.rest/api/v1/';
 const conflict = code => Object.assign(Error(code),{code});
 const matches = (pattern,value) => typeof value==='string' && pattern.test(value);
@@ -144,6 +146,8 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
     return {...head,now};
   }
 
+  const wallSlot=()=>timing.slotAt(clockNow());
+
   function readOutput(row,vaultId,txHash) {
     const asset=row.asset_list?.find(asset=>asset.policy_id===policy && asset.asset_name===vaultId);
     if (!asset) return null;
@@ -245,10 +249,24 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
     datum:{type:'inline',data:datum(state)}});
 
   async function quote(action,{wallet,offer,shop,cycles,vaultId,latest,head}) {
-    const {payer,available,coin}=await payerInputs(wallet);
-    const {params,costModels}=await getProtocol(head.epoch);
+    // Complete provider-heavy wallet/protocol reads before starting a keeper charge's
+    // short validity window. Member open/cancel retain their existing 90-slot path.
+    // The caller has already verified the complete asset history/current vault.
+    // Independently re-check that exact confirmed out-ref is still unspent,
+    // in parallel with wallet and protocol reads (a successor must spend it).
+    const [{payer,available,coin},{params,costModels}]=await Promise.all([
+      payerInputs(wallet),getProtocol(head.epoch),action==='charge'?verifyUnspent(latest):null]);
     const builder=new TxBuilder({network:'preprod',params,costModels});
-    const lower=head.slot,upper=head.slot+validitySlots;
+    let quoteHead=head;
+    if(action==='charge') {
+      // The final provider round trip anchors validity; no remote read follows
+      // until after local transaction construction/evaluation.
+      quoteHead=await clock();
+      if(quoteHead.epoch!==head.epoch||quoteHead.slot<head.slot)throw conflict('autopay-state-changed');
+    }
+    const lower=quoteHead.slot,upper=action==='charge'?
+      Math.min(lower+chargeValiditySlots,timing.slotAt(latest.state.expiresAt)):lower+validitySlots;
+    if(action==='charge'&&(upper<=lower||upper<=wallSlot()+chargeQuoteMarginSlots))throw conflict('autopay-quote-stale');
     let state,parts;
     if (action==='open') {
       const seed=available[0];
@@ -270,7 +288,7 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
         parts=[unlock,guard.pubKey({keyHash:payer.paymentHash}),mint.plutus({script,redeemer:{data:mConStr1([])},
           assets:{[vaultId]:-1n}}),output({address:addressFor(state.refund),value:{lovelace:cancelValue(state)}})];
       } else {
-        if (state.paid>=state.cycles || head.now<state.nextDue || timing.timeAt(upper)>state.expiresAt) throw conflict('autopay-not-due');
+        if (state.paid>=state.cycles || quoteHead.now<state.nextDue || timing.timeAt(upper)>state.expiresAt) throw conflict('autopay-not-due');
         const next={...state,paid:state.paid+1,nextDue:timing.timeAt(upper)+period};
         parts=[unlock,output({address:addressFor(state.merchant),value:{lovelace:BigInt(state.amount)}}),makeVaultOutput(next)];
       }
@@ -290,14 +308,25 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
       returnAddress:payer.address, collateralPercent:params.collateralPercent
     });
     if (costs.feeLovelace!==String(built.fee)) throw conflict('autopay-fee-budget');
+    if(action==='charge'&&upper<=wallSlot()+chargeQuoteMarginSlots)throw conflict('autopay-quote-stale');
     const preview={network:'preprod',txHash:built.txHash,expiresAtSlot:upper,previewRecord:built.toJSON()};
     return {state,preview,summary:{action,network:'preprod',vaultId:state.vaultId,unsignedCbor:built.tx,txHash:built.txHash,
-      expiresAtSlot:upper,...costs,periodMs:period,
+      expiresAtSlot:upper,validFromSlot:lower,...costs,periodMs:period,
       lovelace:state.amount,cycles:state.cycles,firstDue:state.firstDue,expiresAt:state.expiresAt,
       reserveLovelace:String(reserve),depositLovelace:action==='open'?String(vaultValue(state)):null,
       refundLovelace:action==='cancel'?String(cancelValue(state)):null}};
   }
 
+  async function verifyUnspent(latest) {
+    const ref=latest?.utxo?.input;
+    if(!latest?.confirmed||!matches(hash32,ref?.txHash)||!index(ref?.outputIndex))throw conflict('autopay-state-changed');
+    // Koios utxo_info returns both spent and unspent outputs; require the
+    // explicit unspent flag, never infer it from the presence of an old output.
+    const rows=await request('utxo_info',{_utxo_refs:[ref.txHash+'#'+ref.outputIndex],_extended:false});
+    if(rows.length!==1||rows[0].tx_hash!==ref.txHash||rows[0].tx_index!==ref.outputIndex||rows[0].is_spent!==false)
+      throw conflict('autopay-state-changed');
+    return true;
+  }
   async function verifyAbsent(openTxHash) {
     if (!matches(hash32,openTxHash)) throw Error('vault-history');
     const records=await request('tx_info',{_tx_hashes:[openTxHash],_inputs:true,_assets:true,_scripts:true});
@@ -305,5 +334,5 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
     // are not proof that the asset history is absent. Keep it blocked.
     if (records.length!==0) throw Error('vault-history');
   }
-  return {terms,clock,observe,display,quote,verifyAbsent,authentic:state=>vaultTag(mac,policy,state)===state.tag,assemble:assembleWalletWitness};
+  return {terms,clock,wallSlot,observe,display,quote,verifyAbsent,verifyUnspent,authentic:state=>vaultTag(mac,policy,state)===state.tag,assemble:assembleWalletWitness};
 }

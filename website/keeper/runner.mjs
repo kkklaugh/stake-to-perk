@@ -2,6 +2,9 @@ const hexId=/^[a-f0-9]{64}$/;
 const maxAttempts=3;
 const dailyCap=8;
 const slotMargin=120;
+const chargeValiditySlots=120;
+const prePersistMargin=35;
+const preSendMargin=15;
 const safeTime=number=>Number.isSafeInteger(number)&&number>=0;
 const id=value=>typeof value==='string'&&hexId.test(value);
 const positiveAmount=value=>typeof value==='string'&&/^[1-9][0-9]{0,15}$/.test(value);
@@ -38,6 +41,7 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
   const head=await chain.clock();
   let current=validateJournal(journal);
   const started=now();
+  const currentSlot=()=>{const local=chain.wallSlot();if(!safeTime(local))throw Error('keeper-clock');return Math.max(head.slot,local);};
   if (current.attempted.some(time=>time>started+5000)) throw Error('keeper-clock');
   const advance=async updates=>{
     current={...current,...updates};
@@ -67,11 +71,15 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
       return 'superseded';
     }
     if (head.slot>=pending.validUntil+slotMargin) {
+      // An absent asset event is not proof that this signed transaction was absent.
+      // If the independent tx lookup is nonempty/unavailable, preserve pending.
+      if(!history.latest.confirmed||!history.latest.utxo)throw Error('keeper-index');
+      await Promise.all([chain.verifyAbsent(pending.txHash),chain.verifyUnspent(history.latest)]);
       await advance({pending:null});
       emit('expired-unconfirmed',{vaultId:pending.vaultId,txHash:pending.txHash});
       return 'expired-unconfirmed';
     }
-    if (head.slot+15>=pending.validUntil || now()<pending.retryAt || pending.attempts>=maxAttempts ||
+    if (currentSlot()+preSendMargin>=pending.validUntil || now()<pending.retryAt || pending.attempts>=maxAttempts ||
         !allowSubmit()) return 'awaiting-confirmation';
     return send(pending);
   }
@@ -85,7 +93,7 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
     if (!indexedOpen(proof,row) || !proof.latest.confirmed || !proof.latest.utxo) continue;
     const {latest}=proof;
     if (latest.state.paid>=latest.state.cycles || head.now<latest.state.nextDue ||
-        head.now+90_000>latest.state.expiresAt) continue;
+        head.now+prePersistMargin*1000>=latest.state.expiresAt) continue;
     const cursor=i===page.vaults.length-1?page.next:row.vaultId;
     if (!allowSubmit()) {
       emit('due',{vaultId:row.vaultId,nextDue:latest.state.nextDue});
@@ -93,8 +101,12 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
     }
     const signed=await prepare(row,latest,head);
     if (!allowSubmit()) return 'permission-ended';
-    if (signed.validUntil<=head.slot+15 || signed.validUntil>head.slot+90 ||
-        signed.txHash===latest.txHash || signed.txHash===row.openTxHash) throw Error('keeper-quote');
+    if(!safeTime(signed.validFromSlot)||!safeTime(signed.validUntil)||signed.validFromSlot<head.slot||
+       signed.validUntil<=signed.validFromSlot||signed.validUntil-signed.validFromSlot>chargeValiditySlots||
+       signed.txHash===latest.txHash||signed.txHash===row.openTxHash)throw Error('keeper-quote');
+    // Never journal an already unusable freshly prepared quote. After this point
+    // only the exact persisted bytes may be retried or reconciled.
+    if(signed.validUntil<=currentSlot()+prePersistMargin)return 'quote-stale';
     const pending={vaultId:row.vaultId,openTxHash:row.openTxHash,fromTx:latest.txHash,
       txHash:signed.txHash,signedCbor:signed.signedCbor,validUntil:signed.validUntil,
       feeLovelace:signed.feeLovelace,attempts:0,retryAt:0};
@@ -107,9 +119,11 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
   async function send(pending) {
     // Save the same signed bytes and retry count before any network send.
     if (!allowSubmit()) return 'permission-ended';
+    if(currentSlot()+preSendMargin>=pending.validUntil)return 'awaiting-confirmation';
     const next={...pending,attempts:pending.attempts+1,retryAt:now()+25_000};
     await advance({pending:next});
     if (!allowSubmit()) return 'permission-ended';
+    if(currentSlot()+preSendMargin>=pending.validUntil)return 'awaiting-confirmation';
     let accepted=false;
     try { accepted=(await submit(pending.signedCbor,pending.txHash))===pending.txHash; }
     catch { /* A timeout or rejection does not prove the transaction is absent. */ }

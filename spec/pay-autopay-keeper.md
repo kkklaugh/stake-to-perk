@@ -218,3 +218,7 @@ payment key must use its original funded account/key when recovering; a
 different payment credential is deliberately rejected even if the stake
 credential matches. Preserve the original wallet access and the public
 recovery receipt. No private key or seed should be passed to Dyad's CLI.
+
+### Charge validity under provider latency
+
+Charges independently require the last confirmed vault out-ref to be explicitly unspent via Koios `utxo_info` (`is_spent === false`), in parallel with wallet/protocol reads. A fresh verified Preprod tip then anchors construction; a changed epoch or regressing tip fails closed. The charge validity interval is at most 120 slots (120 seconds, unchanged validator), cut off by the authorized expiry and not before the due time. At least 35 slots of local wall-clock validity must remain before signing/persisting a new charge; the runner and submitter recheck 15 and 10 slots respectively before attempting to send. An already persisted signed transaction is never regenerated on an uncertain result; expiry plus 120-slot margin requires independently absent transaction and explicitly unspent original confirmed vault before releasing pending state. Member open/cancel retain the existing 90-slot interval. Provider outage/ambiguous response never proves absence.

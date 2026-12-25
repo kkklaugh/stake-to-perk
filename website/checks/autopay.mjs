@@ -54,7 +54,8 @@ for (const period of [periodTest,periodNormal]) {
   let now=fixtureNow,revision=0,state=storeState(shop),fail=false;
   let chainHeight=2000,manualSerial=0,manualProof={status:'awaiting-index'},hideAssetHistory=false;
   const history=[];
-  const tip=()=>({epoch:333,slot:timing.slotAt(now),height:chainHeight,blockTime:now/1000});
+  let epoch=333,protocolDelay=0,protocolEpochChange=false,tipLag=0,utxoStateOverride=null;
+  const tip=()=>({epoch,slot:timing.slotAt(now-tipLag),height:chainHeight,blockTime:(now-tipLag)/1000});
   const chainFetch=async(url,options={})=>{
     if (fail) return Response.json({}, {status:503});
     if (url.includes('asset_txs?')) {
@@ -63,6 +64,13 @@ for (const period of [periodTest,periodNormal]) {
       const includes=asset=>asset.asset_name===id&&asset.policy_id===policy;
       const direct=history.filter(row=>row.assets_minted.some(includes)||row.outputs.some(out=>out.asset_list.some(includes)));
       return Response.json(direct.map(row=>({tx_hash:row.tx_hash})).reverse());
+    }
+    if(url.endsWith('/utxo_info')){
+      const [ref]=JSON.parse(options.body)._utxo_refs,[tx_hash,raw]=ref.split('#'),tx_index=Number(raw);
+      const found=history.find(row=>row.tx_hash===tx_hash)?.outputs?.find(out=>out.tx_index===tx_index);
+      if(!found)return Response.json([]);
+      const spent=history.some(row=>row.inputs?.some(i=>i.tx_hash===tx_hash&&i.tx_index===tx_index));
+      return Response.json([{tx_hash,tx_index,is_spent:utxoStateOverride??spent}]);
     }
     assert.ok(url.endsWith('/tx_info'));
     const hashes=JSON.parse(options.body)._tx_hashes;
@@ -73,7 +81,7 @@ for (const period of [periodTest,periodNormal]) {
     state=checkEvergreenState(next);revision++;return true;
   }};
   let live;
-  const protocolSnapshot=async()=>({params:DEFAULT_PROTOCOL_PARAMETERS,costModels:[DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST]});
+  const protocolSnapshot=async()=>{now+=protocolDelay;if(protocolEpochChange)epoch++;return {params:DEFAULT_PROTOCOL_PARAMETERS,costModels:[DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST]};};
   const protocolWire={
     epoch_no:333,min_fee_a:44,min_fee_b:155381,coins_per_utxo_size:4310,max_tx_size:16384,max_val_size:5000,
     max_block_size:98304,max_bh_size:1100,key_deposit:2000000,pool_deposit:500000000,
@@ -249,6 +257,27 @@ for (const period of [periodTest,periodNormal]) {
   let charged,collected,cycle,stopKeeper=false;
   let preprodFetcher;
   now=draft.firstDue;
+  // Actual Plutus-evaluated transaction construction with slow protocol reads:
+  // fresh validity starts AFTER the delay, never at the old observation tip.
+  const chargeInput={...request,wallet:keeper.snapshot};
+  const initialDue=now;protocolDelay=45_000;
+  const delayed=await call('charge-quote',chargeInput);
+  assert.equal(delayed.http,200,JSON.stringify(delayed));
+  assert.equal(delayed.validFromSlot,timing.slotAt(initialDue+45_000));
+  assert.equal(delayed.expiresAtSlot-delayed.validFromSlot,120);
+  const delayedBody=cst.Transaction.fromCbor(delayed.unsignedCbor).body();
+  assert.equal(delayedBody.validityStartInterval(),delayed.validFromSlot);assert.equal(delayedBody.ttl(),delayed.expiresAtSlot);
+  protocolDelay=0;now=initialDue;protocolEpochChange=true;
+  assert.equal((await call('charge-quote',chargeInput)).code,'autopay-state-changed');
+  epoch=333;protocolEpochChange=false;utxoStateOverride=true;
+  assert.equal((await call('charge-quote',chargeInput)).code,'autopay-state-changed');
+  utxoStateOverride=null;now=draft.expiresAt-20_000;
+  assert.equal((await call('charge-quote',chargeInput)).code,'autopay-quote-stale');
+  // Old verified tip may be within provider tolerance, but a short residual
+  // wall-clock validity is not allowed to become a new signed pending tx.
+  now=initialDue+100_000;tipLag=90_000;
+  assert.equal((await call('charge-quote',chargeInput)).code,'autopay-quote-stale');
+  tipLag=0;now=initialDue;
   if (period===periodTest) {
     let journal=initialJournal(),submissions=[],events=[];
     preprodFetcher=async(url,options)=>{
