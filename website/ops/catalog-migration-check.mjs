@@ -4,11 +4,11 @@ import {migrationConfig,migrateCatalogOnce,confirmCanonicalFreeze} from './catal
 import {migrationStatus,migrationStatusPath} from './catalog-migration-status.mjs';
 import {canonicalPreprod} from '../core/scripts/autopay-scope.mjs';
 const legacy='dyad-evergreen-preprod/catalog-v1.json',ns='a'.repeat(32),target='dyad-evergreen-autopay-production/'+ns+'/catalog-v1.json';
-const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'main',DYAD_AUTOPAY_RELEASE_MODE:'freeze',
+const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'review/member-fee-freeze-status-20261225',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:'a'.repeat(40),DYAD_AUTOPAY_RELEASE_MODE:'freeze',
  DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:ns,DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'1000',DYAD_CATALOG_MIGRATION_NOT_BEFORE_MS:'301000',DYAD_CATALOG_MIGRATION_UNTIL_MS:'400000',
  DYAD_CATALOG_STORE_ID:'store_test123456',VERCEL_DEPLOYMENT_ID:'dpl_fixture'};
 const config=migrationConfig(env,302000);
-for(const patch of [{VERCEL_ENV:'preview'},{DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'20000'},{DYAD_AUTOPAY_RELEASE_MODE:'maintenance'},{DYAD_AUTOPAY_ENABLED:'1'},{DYAD_CATALOG_MIGRATION_ARMED:undefined},{DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:'../bad'},{DYAD_GATE_PUBLIC_STORE_ID:'test123456'},{DYAD_AUTOPAY_CATALOG_NAMESPACE:ns},{BLOB_READ_WRITE_TOKEN:'dummy'}])assert.throws(()=>migrationConfig({...env,...patch},302000));
+for(const patch of [{VERCEL_ENV:'preview'},{VERCEL_GIT_COMMIT_REF:'main'},{VERCEL_GIT_COMMIT_SHA:'b'.repeat(40)},{DYAD_CATALOG_MIGRATION_DEPLOYMENT_SHA:undefined},{DYAD_AUTOPAY_ENROLLMENT:'1'},{DYAD_AUTOPAY_TEST_PERIOD:'1'},{DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'20000'},{DYAD_AUTOPAY_RELEASE_MODE:'maintenance'},{DYAD_AUTOPAY_ENABLED:'1'},{DYAD_CATALOG_MIGRATION_ARMED:undefined},{DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:'../bad'},{DYAD_GATE_PUBLIC_STORE_ID:'test123456'},{DYAD_AUTOPAY_CATALOG_NAMESPACE:ns},{BLOB_READ_WRITE_TOKEN:'dummy'}])assert.throws(()=>migrationConfig({...env,...patch},302000));
 assert.throws(()=>migrationConfig(env,400000));
 assert.doesNotThrow(()=>migrationConfig({...env,DYAD_CATALOG_MIGRATION_UNTIL_MS:'2101000'},302000));
 assert.throws(()=>migrationConfig({...env,DYAD_CATALOG_MIGRATION_UNTIL_MS:'2101001'},302000));

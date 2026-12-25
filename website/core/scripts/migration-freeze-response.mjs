@@ -1,11 +1,12 @@
-import {canonicalPreprod,evergreenAutopayScope} from './autopay-scope.mjs';
+import {canonicalPreprod} from './autopay-scope.mjs';
+import {temporaryEvergreenScope} from './migration-freeze-scope.mjs';
 
 // Temporary freeze-build only. The deployment ID is not a credential.
 // Only the controlled deliberately invalid challenge can attest canonical freeze.
 export async function migrationFreezeResponse(req,env=process.env){
  const headers={'cache-control':'no-store'};
  const url=new URL(req.url),deployment=env.VERCEL_DEPLOYMENT_ID;
- const scope=evergreenAutopayScope(env,url.origin);
+ const scope=temporaryEvergreenScope(env,url.origin);
  if(scope.allowed&&scope.readOnly&&env.VERCEL_ENV==='production'&&env.DYAD_AUTOPAY_RELEASE_MODE==='freeze'&&
    /^dpl_[A-Za-z0-9]+$/.test(deployment??'')&&url.origin===canonicalPreprod&&
    url.pathname==='/api/v2/evergreen/challenge'&&!url.search&&req.method==='POST'&&

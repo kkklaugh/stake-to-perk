@@ -1,7 +1,8 @@
 import {timingSafeEqual} from 'node:crypto';
 import {migrationFreezeResponse} from './migration-freeze-response.mjs';
+import {temporaryEvergreenScope} from './migration-freeze-scope.mjs';
 import {createAutopayChain,memberFeeScheme} from './autopay-chain.mjs';
-import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
+import {canonicalPreprod,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
 import {createAutopayHealth,createAutopayHealthBridge} from './autopay-health.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
@@ -25,7 +26,7 @@ export async function evergreen(req) {
   const normalPreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-normal';
   const feePreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-member-fee';
   const {origin,protocol}=new URL(req.url);
-  const scope=evergreenAutopayScope(env,origin);if(!scope.allowed)return unavailable();
+  const scope=temporaryEvergreenScope(env,origin);if(!scope.allowed)return unavailable();
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
   if(scope.readOnly&&!freezeReadOnlyRequest(req))return migrationFreezeResponse(req,env);
@@ -99,7 +100,7 @@ export async function evergreenSubscriptionVolume(){
   if(env.VERCEL_ENV!=='production'||!id||forbidden.includes(id)||env.BLOB_READ_WRITE_TOKEN)throw Error('volume store');
   const oidc=await getVercelOidcToken();
   if(!oidc)throw Error('volume store');
-  const scope=evergreenAutopayScope(env,canonical);
+  const scope=temporaryEvergreenScope(env,canonical);
   if(!scope.allowed)throw Error('volume scope');
   const store=privateStore(id,oidc,{path:scope.path,initial:scope.migrated?unavailableStore:emptyEvergreen,
     validate:state=>requireMonthlyCatalog(checkEvergreenState(state),scope)});

@@ -4,6 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {checkEvergreenState} from '../core/scripts/evergreen-core.mjs';
 import {canonicalWriteETag} from '../core/scripts/blob-cas.mjs';
 import {canonicalPreprod,legacyCatalogPath,normalPeriodMs,requireMonthlyCatalog} from '../core/scripts/autopay-scope.mjs';
+import {temporaryFreezeAllowed} from '../core/scripts/migration-freeze-scope.mjs';
 const maxBytes=196608;
 const namespacePattern=/^[a-f0-9]{32}$/;
 const storeId=value=>/^(?:store_)?[A-Za-z0-9_-]{8,80}$/.test(value??'')?value.replace(/^store_/,''):null;
@@ -16,9 +17,7 @@ export function migrationConfig(env=process.env,now=Date.now()){
   const frozenSince=Number(env.DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS);
   const id=storeId(env.DYAD_CATALOG_STORE_ID),deployment=env.VERCEL_DEPLOYMENT_ID;
   const forbidden=[env.BLOB_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID,env.DYAD_EVERGREEN_PREVIEW_STORE_ID].map(storeId);
-  if(env.DYAD_CATALOG_MIGRATION_ARMED!=='1'||env.VERCEL_ENV!=='production'||env.VERCEL_GIT_COMMIT_REF!=='main'||
-    env.DYAD_AUTOPAY_RELEASE_MODE!=='freeze'||env.DYAD_AUTOPAY_ENABLED==='1'||env.DYAD_AUTOPAY_ENROLLMENT==='1'||
-    env.DYAD_AUTOPAY_TEST_PERIOD==='1'||env.DYAD_AUTOPAY_CATALOG_NAMESPACE||env.BLOB_READ_WRITE_TOKEN||
+  if(env.DYAD_CATALOG_MIGRATION_ARMED!=='1'||!temporaryFreezeAllowed(env,canonicalPreprod)||env.BLOB_READ_WRITE_TOKEN||
     !namespacePattern.test(ns??'')||!id||forbidden.includes(id)||!/^dpl_[A-Za-z0-9]+$/.test(deployment??'')||
     !Number.isSafeInteger(frozenSince)||frozenSince<=0||!Number.isSafeInteger(from)||frozenSince>from-300_000||!Number.isSafeInteger(until)||until<=from||until-from>1_800_000||now<from||now>=until)
     fail('migration-not-armed');
