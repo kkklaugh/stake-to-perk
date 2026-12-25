@@ -12,7 +12,7 @@ const copy = {
   payVerify:['驗證錢包','Verify wallet'],payVerifyHint:['簽署一次訊息即可查看私人的 Pay 訂閱與收款，不花費 ADA。','Sign one message to view your private Pay memberships and receipts. No ADA is spent.'],
   payRevenueAuth:['驗證錢包後查看 Pay 的實收費用與有效會員。','Verify your wallet to view confirmed Pay receipts and active members.'],
   payStale:['需要重新驗證才可更新會員資訊。','Verify again to refresh membership information.'],
-  modePayTitle:['按月付費會員','Pay membership'],modePayBody:['直接付款予商家，鏈上確認後開通 30 天。','Pay the merchant directly for 30 days of access after confirmation.'],
+  modePayTitle:['按月付費','Pay membership'],modePayBody:['直接付款給商家，確認後享有 30 天會員資格。','Pay the merchant directly. Access lasts 30 days after confirmation.'],
   modeStakeTitle:['質押換會員','Stake membership'],modeStakeBody:['質押本金仍由你掌控，收益轉讓給商家。','Keep control of your principal and share staking rewards.'],
   modeYieldTitle:['收益換會員','Yield membership'],modeYieldBody:['規劃中，尚未開放。','In development, not available yet.'],
   modePayUnit:['每 30 天','Per 30 days'],modeStakeUnit:['質押本金','Stake principal'],modeYieldUnit:['即將推出','Coming later'],
@@ -698,7 +698,6 @@ function renderMarketMode(){
   const mode=pay?'Pay':supported?'Stake':'Yield';
   $('mode-heading').textContent=t('mode'+mode+'Title');
   $('mode-description').textContent=t('mode'+mode+'Body');
-  $('mode-unit').textContent=t('mode'+mode+'Unit');
   $('stake-directory').hidden=!supported;
   $('tier-mainnet').hidden=true;
   $('directory-status').hidden=!supported;

@@ -859,12 +859,17 @@ body.v2-shell .market-mode-switch button:focus-visible{outline:2px solid #315b47
 }
 @media(prefers-reduced-motion:reduce){body.v2-shell .shell-links a{transition:none}}
 
-/* Pay and Stake share the workspace, but payments are distinct from stake principal. */
-.mode-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:18px;background:#edf4e8;color:#173b30}
-.mode-intro>div{display:grid;gap:5px;min-width:0}
-.mode-intro strong{font-size:1rem;font-weight:750}
-.mode-intro div span{font-size:.78rem;line-height:1.45;color:#486251}
-.mode-label{font-size:.72rem;font-weight:650;white-space:nowrap;color:#3e554a;background:#d7e8d8;padding:7px 10px;border-radius:999px}
+/* The marketplace toolbar and mode description stay quiet so the merchant cards lead. */
+body.v2-shell .market-toolbar{display:flex;align-items:center;gap:12px;justify-content:space-between;min-width:0}
+body.v2-shell .market-toolbar .market-mode-switch{flex:1;max-width:360px;min-width:0;width:auto}
+body.v2-shell .market-toolbar .directory-refresh{flex:none;margin:0;align-self:center}
+body.v2-shell .market-status{margin:0;color:#486251;font-size:.78rem}
+body.v2-shell .market-status:empty{display:none}
+body.v2-shell .mode-intro{display:grid;gap:5px;padding:3px 2px 8px;margin:0;background:transparent;border:0;border-radius:0;box-shadow:none;min-width:0}
+body.v2-shell .mode-intro h3{margin:0;padding:0;background:transparent;border:0;color:#153d2f;font-weight:740;font-size:1.08rem;line-height:1.25;letter-spacing:-.02em}
+body.v2-shell .mode-intro p{margin:0;padding:0;max-width:58ch;color:#65766b;font-size:.82rem;line-height:1.48}
+@media(max-width:760px){body.v2-shell .market-toolbar .market-mode-switch{max-width:none}body.v2-shell .mode-intro{padding:0 3px 6px;gap:4px}body.v2-shell .mode-intro h3{font-size:1.02rem}}
+
 .plan-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 body.v2-shell .merchant-mode-switch{width:min(100%,200px);grid-template-columns:repeat(2,minmax(0,1fr));align-self:center}
 body.v2-shell .merchant-mode-switch::before{width:calc((100% - 8px)/2)}
@@ -884,8 +889,6 @@ body.v2-shell .tier-input-wrap input{width:100%;min-width:0;padding:8px 2px;font
 .pay-position-top strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:760px){
   #pay-tier-fields,#tier-fields{grid-template-columns:1fr}
-  .mode-intro{padding:12px 14px;gap:8px}
-  .mode-label{padding:6px 8px;font-size:.7rem}
   body.v2-shell .merchant-mode-switch{width:100%}
   .pay-position-card{background:#e9f0e8}
 }

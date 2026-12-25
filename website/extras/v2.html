@@ -64,20 +64,17 @@
 <main class="shell-main">
 <div class="intro"><div class="v2-title-row"><a class="v2-back" id="shell-back" hidden href="/v2" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" data-text="navCatalog">商家總覽</h1></div></div>
 <div class="evergreen-workspace" id="browse-view">
-<section class="directory marketplace-directory" aria-labelledby="directory-heading">
-<div class="directory-heading">
-<div><h2 id="directory-heading" data-text="directory"></h2><p id="directory-status" role="status"></p></div>
-<button id="retry" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="retry"></span></button>
-</div>
-<div class="market-mode-switch" id="market-mode-switch" data-active="1" role="group" aria-label="Subscription mode">
+<section class="directory marketplace-directory" aria-labelledby="shell-title">
+<div class="market-toolbar"><div class="market-mode-switch" id="market-mode-switch" data-active="1" role="group" aria-label="Subscription mode">
 <button type="button" data-market-mode="pay" aria-pressed="false" aria-label="Pay">Pay</button>
 <button type="button" data-market-mode="stake" aria-pressed="true" aria-label="Stake">Stake</button>
 <button type="button" data-market-mode="yield" aria-pressed="false" aria-label="Yield">Yield</button>
-</div>
+</div><button id="retry" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="retry"></span></button></div>
+<p id="directory-status" class="market-status" role="status"></p>
 <p id="tier-mainnet" class="portal-inline-status"></p>
-<div id="mode-intro" class="mode-intro"><div><strong id="mode-heading"></strong><span id="mode-description"></span></div><span class="mode-label" id="mode-unit"></span></div>
+<div id="mode-intro" class="mode-intro"><h3 id="mode-heading"></h3><p id="mode-description"></p></div>
 <div class="directory-grid" id="stake-directory">
-<div class="directory-shared" tabindex="0" role="region" aria-labelledby="directory-heading">
+<div class="directory-shared" tabindex="0" role="region" aria-labelledby="shell-title">
 <p id="shared-help" role="status"></p>
 <div class="shared-list" id="shared-list"></div>
 </div>
