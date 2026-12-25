@@ -183,13 +183,29 @@
 </details>
 </form></div>
 </div></section>
+<dialog id="pay-authorize-dialog" class="pay-authorize-dialog" aria-labelledby="pay-authorize-heading">
+<div class="v2-title-row"><button id="pay-method-back" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div><p class="review-network">Cardano Preprod</p><h2 id="pay-authorize-heading" data-text="payChooseMethod"></h2></div></div>
+<div class="pay-method-scheme">
+ <span id="pay-method-merchant"></span><strong id="pay-method-price">—</strong><small id="pay-method-period"></small>
+</div>
+<div id="pay-method-switch" class="market-mode-switch pay-method-switch" data-active="0" role="group" aria-label="Pay method">
+<button type="button" data-pay-method="auto" aria-pressed="true" data-text="payMethodAuto"></button><button type="button" data-pay-method="manual" aria-pressed="false" data-text="payMethodManual"></button>
+</div>
+<div id="pay-auto-options">
+<div class="pay-budget-selector"><div><label for="pay-budget-count" data-text="payBudgetPeriods"></label><small data-text="payBudgetHint"></small></div><select id="pay-budget-count"></select></div>
+<div class="pay-budget-summary"><span data-text="payBudgetTotal"></span><strong id="pay-budget-total">—</strong></div>
+<p class="pay-method-info" data-text="payBudgetExplain"></p>
+</div>
+<p id="pay-manual-options" class="pay-method-info" data-text="payManualExplain" hidden></p>
+<button type="button" id="pay-method-continue" class="dyad-cta" data-text="payMethodContinue"></button>
+</dialog>
 <dialog id="evergreen-review" class="directory" hidden aria-labelledby="review-heading">
 <div class="v2-title-row"><button id="cancel-transaction" class="v2-back" type="button" data-back="cancel" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="review-heading-group"><p class="review-network">Cardano Preprod</p><h2 id="review-heading" data-text="reviewHeading"></h2></div></div>
 <div class="review-summary">
 <div class="review-summary-context" id="review-context-row" hidden><span data-text="merchantLabel"></span><strong id="review-context"></strong></div>
 <div class="review-summary-principal" id="review-principal-row" hidden><span id="review-principal-label" data-text="principal"></span><strong id="review-principal"></strong></div>
 <div class="review-summary-fee" id="review-activation-row" hidden><span data-text="activationFee"></span><strong id="review-activation"></strong></div>
-<div class="review-summary-fee"><span data-text="fee"></span><strong id="review-fee"></strong></div>
+<div id="review-auto-details" class="review-auto-details" hidden><div><span data-text="payRate"></span><strong id="review-auto-rate"></strong></div><div><span data-text="payBudgetPeriods"></span><strong id="review-auto-periods"></strong></div><div><span data-text="payAutoReserve"></span><strong id="review-auto-reserve"></strong></div></div><div class="review-summary-fee"><span data-text="fee"></span><strong id="review-fee"></strong></div>
 </div>
 <p id="review-description" class="review-explanation"></p>
 <details id="review-technical" class="review-technical" hidden><summary data-text="technicalDetails"></summary><p id="review-detail"></p></details>

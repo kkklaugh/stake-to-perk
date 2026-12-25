@@ -931,3 +931,34 @@ body.v2-shell .subscription-product-body>p[hidden]{display:none!important}
 @media(max-width:1160px) and (min-width:761px){body.v2-shell .subscription-columns{grid-template-columns:repeat(2,minmax(0,1fr))}body.v2-shell #yield-memberships{grid-column:1/-1}}
 @media(max-width:760px){body.v2-shell .subscription-columns{grid-template-columns:minmax(0,1fr);gap:10px}body.v2-shell .subscription-product{padding:14px}body.v2-shell #evergreen-subscribe .subscription-overview{gap:10px}body.v2-shell .subscription-overview small{font-size:.67rem}}
 @media(max-width:350px){body.v2-shell .subscription-overview .subscription-count{min-width:70px}}
+
+/* Auto-renew setup uses Dyad's familiar segmented control and transaction review. */
+body.v2-shell .pay-authorize-dialog{width:min(calc(100vw - 28px),510px);max-height:calc(100dvh - 30px);overflow:auto;padding:24px;border:0;border-radius:27px;background:#f7faf3;color:#153d2f;box-shadow:0 16px 80px #173b3040}
+body.v2-shell .pay-authorize-dialog[open]{display:grid;gap:16px}
+.pay-authorize-dialog::backdrop{background:#173b306e;backdrop-filter:blur(3px)}
+.pay-authorize-dialog h2{font-size:1.3rem;margin:0;color:#153d2f}
+.pay-authorize-dialog .review-network{color:#64786a;font-size:.72rem;margin:0 0 2px}
+.pay-method-scheme{display:grid;gap:5px;padding:16px;background:#153d2f;border-radius:20px;color:#e3efda}
+.pay-method-scheme>span{font-size:.86rem;font-weight:650;overflow-wrap:anywhere}
+body.v2-shell .pay-method-scheme strong{font-size:clamp(1.7rem,5vw,2.4rem);font-weight:750;color:#d4edb7;background:none;padding:0;letter-spacing:-.04em}
+.pay-method-scheme small{font-size:.76rem}
+body.v2-shell .pay-method-switch{width:100%;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+body.v2-shell .pay-method-switch::before{width:calc((100% - 8px)/2);transform:translateX(0)}
+body.v2-shell .pay-method-switch[data-active="1"]::before{transform:translateX(100%)}
+#pay-auto-options{display:grid;gap:12px}
+#pay-auto-options[hidden],#pay-manual-options[hidden],#review-auto-details[hidden]{display:none!important}
+.pay-budget-selector,.pay-budget-summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pay-budget-selector>div{display:grid;gap:3px}
+.pay-budget-selector label,.pay-budget-summary>span{font-size:.84rem;font-weight:650}
+.pay-budget-selector small{font-size:.73rem;color:#52685b}
+.pay-budget-selector select{min-width:80px;background:#e5eee1;font-weight:700}
+.pay-budget-summary{padding:12px 14px;border-radius:16px;background:#e4efdf}
+body.v2-shell .pay-budget-summary>strong{background:none;color:#153d2f;padding:0;font-size:1.1rem;text-align:right}
+.pay-method-info{margin:0;font-size:.78rem;line-height:1.55;color:#52685b}
+body.v2-shell #pay-method-continue{width:100%;min-height:48px;border:0;border-radius:999px;background:#153d2f;color:#f5faf1;font-weight:700}
+.review-auto-details{display:grid;gap:9px;padding:2px 0}
+.review-auto-details>div{display:flex;justify-content:space-between;gap:8px;font-size:.8rem;color:#435d4e}
+.review-auto-details>div strong{font-variant-numeric:tabular-nums}
+@media(max-width:400px){body.v2-shell .pay-authorize-dialog{padding:18px;gap:12px}}
+body.v2-shell .pay-method-scheme small{color:#d9ead5}
+body.v2-shell #pay-method-continue{justify-content:center;text-align:center}

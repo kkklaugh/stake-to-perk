@@ -6,6 +6,18 @@ import {mergeWitness} from '/parity/merge-witness.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
+  payChooseMethod:['選擇續訂方式','Choose payment method'],payMethodAuto:['自動續訂','Auto-renew'],payMethodManual:['單次付款','One-time payment'],
+  payBudgetPeriods:['預存期數','Periods funded'],payBudgetHint:['自訂本次授權上限','Set your authorization limit'],
+  payBudgetTotal:['授權費用上限','Maximum subscription amount'],payBudgetExplain:['預算鎖在非託管合約中，僅能按期支付給這家商家。可隨時取消，取回尚未使用的款項。鏈上費用另列。','Your budget is held in a non-custodial contract for this merchant only. Cancel anytime to recover unused funds. Network fees are shown separately.'],
+  payManualExplain:['單次簽名與付款；到期後需自行續訂。','Sign and pay once; renew manually when it expires.'],payMethodContinue:['確認並預覽交易','Review transaction'],
+  payRate:['每期費用','Price per period'],payAutoReserve:['預存餘額','Reserved budget'],payAutoNext:['下次扣款','Next payment'],payAutoCancel:['取消自動續訂並退款','Cancel and refund'],
+  payAutoReview:['確認自動續訂授權','Review auto-renew authorization'],payAutoCancelReview:['確認取消授權','Review cancellation'],
+  payAutoOpenHelp:['簽署後建立有限額的非託管訂閱合約。只有已確認的定期付款才會開通會員。','Sign to create a capped non-custodial mandate. Membership requires a confirmed payment.'],
+  payAutoCancelHelp:['取消後不再扣款，未使用費用退回原錢包，已付款的資格仍保留至到期。','Cancel future charges, return unused funds to the original wallet, and keep paid access until expiry.'],
+  payAutoPrepared:['自動續訂授權','Auto-renew authorization'],payAutoCancelSuccess:['已取消自動續訂','Auto-renew canceled'],
+  payAutoOpenSuccess:['自動續訂授權已確認','Auto-renew authorized'],payAutoOpenSuccessHelp:['已確認預存授權，付款資格以鏈上實際扣款為準。','Your funding authorization is confirmed. Access depends on the actual confirmed payment.'],
+  payAutoCancelSuccessHelp:['已取消未來扣款，退款以鏈上交易為準。','Future charges are canceled; refund is recorded on-chain.'],
+
   portfolioOverview:['訂閱總覽','Subscription overview'],portfolioTotal:['總訂閱金額','Total subscription amount'],
   portfolioTotalNote:['當期 Pay 費用 ＋ Stake 本金（非總支出）','Current Pay fees + Stake principal (not total spending)'],
   portfolioCount:['訂閱數量','Subscriptions'],portfolioCountNote:['有效及待確認方案','Active and pending plans'],
@@ -290,6 +302,7 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let marketMode='stake',merchantMode='stake';
 let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
+let autopayConfig=null,payMethodSelection=null,payMethod='auto';
 const validPortfolio=()=>Boolean(portfolioPass&&Date.now()<portfolioExpiry-5000);
 const payEligible=position=>position.state==='eligible'&&Number(position.expiresAt)>Date.now();
 let payListings=[],payMemberships=[],payDirectoryState='checking',payMemberState='noWallet',payPositionRequest=0,lastPayDirectoryCheck=0,lastPayPositionCheck=0;
@@ -573,6 +586,7 @@ function render() {
     refreshState('check-position',memberState==='checking',!session.current||busy);
   }
   renderShell();
+  renderPayMethod();
   decorateActions();
   renderWait();
 }
@@ -977,6 +991,7 @@ function applyPayProfile(value){
 function clearWallet(state) {
   generation++;positionRequest++;foregroundJobs.clear();successNotice=null;freshJoin=null;freshReceipt=null;receiptChecking=false;creatorRequest=false;waitDismissed=false;manualWaitOpen=false;resetIsland();
   session.disconnect();
+  closePayMethod();
   clearHostedConnection();
   walletState=state;
   memberState=creatorState='noWallet';
@@ -1068,6 +1083,7 @@ async function readDirectory(foreground=false) {
     const result=await request(API);
     if (!Array.isArray(result.listings)) throw Error();
     listings=result.listings;
+    autopayConfig=result.autopay?.enabled===true?result.autopay:null;
     payListings=listings.filter(x=>Array.isArray(x.payOffers)&&x.payOffers.length).map(x=>({...x,offers:x.payOffers}));
     listings=listings.filter(x=>Array.isArray(x.offers)&&x.offers.length);
     directoryState=payDirectoryState='ready';lastPayDirectoryCheck=lastDirectoryCheck;
@@ -1156,7 +1172,41 @@ function choose(merchant,tier,mode='stake') {
   const selected=(mode==='pay'?payListings:listings).find(x=>x.id===shop)?.offers.find(x=>x.id===tier);
   const lovelace=selected?offerAmount(selected,mode):null;
   if(!lovelace)return;
+  if(mode==='pay'&&autopayConfig){openPayMethod({shop,tier,lovelace});return;}
   void prepare({action:mode==='pay'?'pay':'join',shop,tier,lovelace});
+}
+function payPeriodLabel(ms){
+  if(!Number.isSafeInteger(ms)||ms<=0)return language?'Period confirmed at checkout':'實際週期以交易預覽為準';
+  if(ms%86400000===0)return language?'Every '+(ms/86400000)+' days':'每 '+(ms/86400000)+' 天';
+  if(ms%60000===0)return language?'Testnet · '+(ms/60000)+' min':'測試網 · '+(ms/60000)+' 分鐘';
+  return language?'Testnet · '+(ms/1000)+' sec':'測試網 · '+(ms/1000)+' 秒';
+}
+function openPayMethod(selection){
+  if(!session.current||!autopayConfig||busy)return;
+  payMethodSelection=selection;payMethod='auto';
+  const count=$('pay-budget-count');
+  const max=Math.min(12,Math.max(1,Number(autopayConfig.maxPeriods)||6));
+  count.replaceChildren(...Array.from({length:max},(_,i)=>{const option=make('option',String(i+1));option.value=String(i+1);return option;}));
+  count.value=String(Math.min(3,max));
+  renderPayMethod();
+  $('pay-authorize-dialog').showModal();
+}
+function renderPayMethod(){
+  if(!payMethodSelection)return;
+  const {shop,tier,lovelace}=payMethodSelection;
+  const isAuto=payMethod==='auto',count=Number($('pay-budget-count').value);
+  $('pay-method-switch').dataset.active=isAuto?'0':'1';
+  for(const b of $('pay-method-switch').querySelectorAll('[data-pay-method]'))b.setAttribute('aria-pressed',String(b.dataset.payMethod===payMethod));
+  const name=payListings.find(x=>x.id===shop)?.name??t('shopUnknown');
+  $('pay-method-merchant').textContent=name+' · '+tier;
+  $('pay-method-price').textContent=tAda(lovelace);
+  $('pay-method-period').textContent=isAuto?payPeriodLabel(autopayConfig?.periodMs):t('modePayUnit');
+  $('pay-auto-options').hidden=!isAuto;
+  $('pay-manual-options').hidden=isAuto;
+  $('pay-budget-total').textContent=Number.isSafeInteger(count)&&count>0?tAda(BigInt(lovelace)*BigInt(count)):'—';
+}
+function closePayMethod(){
+  const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;
 }
 async function run(task) {
   const active=session.current;
@@ -1318,7 +1368,7 @@ $('v2-status-close').onclick=dismissWait;
 $('island-action').onclick=dismissIsland;
 $('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});
 function autoUpdate(){
-  if(document.hidden||busy||quote||$('wallet-chooser').open)return;
+  if(document.hidden||busy||quote||$('wallet-chooser').open||$('pay-authorize-dialog').open)return;
   const now=Date.now();
   if(receiptState==='awaiting'&&!receiptChecking&&now-lastReceiptCheck>=12000)void checkReceipt();
   if(view==='catalog'&&marketMode==='stake'&&now-lastDirectoryCheck>=90000)void readDirectory();
@@ -1340,6 +1390,16 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('refresh-revenue').onclick=()=>readRevenue();
   $('pay-revenue-verify').onclick=authorizePayPortfolio;
   $('pay-verify').onclick=authorizePayPortfolio;
+  $('pay-method-back').onclick=closePayMethod;
+  $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
+  for(const b of $('pay-method-switch').querySelectorAll('[data-pay-method]'))b.onclick=()=>{payMethod=b.dataset.payMethod;renderPayMethod();};
+  $('pay-budget-count').onchange=renderPayMethod;
+  $('pay-method-continue').onclick=()=>{
+    if(!payMethodSelection)return;
+    const input={...payMethodSelection,action:payMethod==='auto'?'autopay-open':'pay'};
+    if(payMethod==='auto')input.periods=Number($('pay-budget-count').value);
+    closePayMethod();void prepare(input);
+  };
   setInterval(updateRevenueCounter,1000);
   for(const mode of ['stake','pay'])for(const tier of tiers){
     const pay=mode==='pay',prefix=pay?'pay-':'';
