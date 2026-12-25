@@ -10,6 +10,8 @@ const env={DYAD_CATALOG_MIGRATION_ARMED:'1',VERCEL_ENV:'production',VERCEL_GIT_C
 const config=migrationConfig(env,302000);
 for(const patch of [{VERCEL_ENV:'preview'},{DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS:'20000'},{DYAD_AUTOPAY_RELEASE_MODE:'maintenance'},{DYAD_AUTOPAY_ENABLED:'1'},{DYAD_CATALOG_MIGRATION_ARMED:undefined},{DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE:'../bad'},{DYAD_GATE_PUBLIC_STORE_ID:'test123456'},{DYAD_AUTOPAY_CATALOG_NAMESPACE:ns},{BLOB_READ_WRITE_TOKEN:'dummy'}])assert.throws(()=>migrationConfig({...env,...patch},302000));
 assert.throws(()=>migrationConfig(env,400000));
+assert.doesNotThrow(()=>migrationConfig({...env,DYAD_CATALOG_MIGRATION_UNTIL_MS:'2101000'},302000));
+assert.throws(()=>migrationConfig({...env,DYAD_CATALOG_MIGRATION_UNTIL_MS:'2101001'},302000));
 const owner='00'+'1'.repeat(56)+'2'.repeat(56),shop='3'.repeat(32);
 const state={version:'dyad-evergreen-v1',shops:[{id:shop,address:owner,public:false,name:'Fixture merchant',offers:[],payOffers:[{id:'sPlus',perks:'Fixture perk',lovelace:'2000000'}]}],consumed:[['A'.repeat(22),12345]],joins:[{key:'4'.repeat(64),txHash:'5'.repeat(64),until:500}],payments:[{key:'6'.repeat(64),txHash:'7'.repeat(64),shop,tier:'sPlus',lovelace:'2000000',ownerAddress:owner,expiresAtSlot:700}],paySessions:[{id:'B'.repeat(22),expires:500}],payRevenue:{coverage:'all-recorded',entries:[{shop,lovelace:'2000000',count:1}]},futureField:{mustPreserve:['x',true,12]}};
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),raw=Buffer.from(JSON.stringify(state,null,2));
@@ -61,3 +63,14 @@ response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.
 assert.equal(poll.writes(),1);
 poll.blobs.set(legacy,raw);poll.blobs.delete(target);response=await migrationStatus(statusReq(),statusOptions);assert.equal(response.status,503);assert.equal(poll.writes(),1);
 console.log('Read-only capability exact authorization, namespace freeze and original source ETag identity pass; absent/tampered/wrong-host/expired states never write.');
+
+// The scheduler's private log is intentionally just a boolean, even if the
+// internal copy evidence contains merchant counts, hashes and ETags.
+const {runPrivateMigration}=await import('./catalog-migration-run.mjs');
+const logged=fixture(),reports=[];
+const runOpts={metadata:{name:'dyad-catalog-migrate-once'},env:statusEnv,getOidc:async()=> 'fixture-only',
+  sdk:logged.sdk,confirmFrozen:async()=>true,now:()=>logged.time,report:msg=>reports.push(JSON.parse(msg))};
+assert.equal(await runPrivateMigration(runOpts),'copied');
+assert.equal(await runPrivateMigration(runOpts),'existing-identical');
+assert.deepEqual(reports,[{verified:true},{verified:true}]);assert.equal(logged.writes(),1);
+console.log('Automatic two-tick arm, exact 30-minute cap and minimal private boolean log passed.');
