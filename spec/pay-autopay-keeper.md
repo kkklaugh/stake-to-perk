@@ -183,3 +183,23 @@ restores a saved receipt in a separate recovery instance, verifies that a
 different signer cannot withdraw, and balances the exact remaining amount
 plus the 5 tADA reserve against the cancellation output. The fixture
 also verifies the paid period remains valid until its own deadline.
+
+### Member-side network fee and collateral safety
+
+Opening and cancellation quotes are rejected unless the actual serialized
+transaction fee is at most 1 tADA, the phase-2 collateral loss is at most
+2 tADA, exactly one separate verified pure-tADA collateral input is used,
+and all unused collateral is returned to the payer. The fee and collateral
+return values are checked against the serialized body, not estimates.
+`collateralInputLovelace` is the total selected UTxO value;
+`collateralAtRiskLovelace` is the maximum forfeiture if phase-2 validation
+fails, and `collateralReturnLovelace` is the return amount in that case.
+These are distinct from the 5 tADA refundable vault reserve. Normal success
+still spends the network fee but does not consume the collateral input.
+
+Recovery requires the **original payment key** and two distinct confirmed
+pure-tADA wallet inputs. A wallet that rotates its displayed receive/change
+payment key must use its original funded account/key when recovering; a
+different payment credential is deliberately rejected even if the stake
+credential matches. Preserve the original wallet access and the public
+recovery receipt. No private key or seed should be passed to Dyad's CLI.
