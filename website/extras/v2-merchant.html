@@ -196,7 +196,9 @@
 <div id="pay-auto-options">
 <div class="pay-budget-selector"><div><label for="pay-budget-count" data-text="payBudgetPeriods"></label><small data-text="payBudgetHint"></small></div><select id="pay-budget-count"></select></div>
 <div class="pay-budget-summary"><span data-text="payBudgetTotal"></span><strong id="pay-budget-total">—</strong></div><div class="pay-budget-summary"><div><span data-text="payBudgetNetwork"></span><small data-text="payBudgetNetworkCap"></small></div><strong id="pay-budget-fees">—</strong></div><div class="pay-budget-summary"><span data-text="payAutoLedger"></span><strong id="pay-budget-reserve">—</strong></div><div class="pay-budget-summary pay-budget-final"><span data-text="payAutoDeposit"></span><strong id="pay-budget-deposit">—</strong></div>
-<p class="pay-method-info" data-text="payBudgetExplain"></p>
+<div class="pay-budget-summary"><div><span data-text="payFundingMinimum"></span><small data-text="payFundingMinimumHelp"></small></div><strong id="pay-funding-minimum">—</strong></div>
+<section id="pay-funding-guide" class="pay-funding-guide" hidden aria-live="polite"><strong id="pay-funding-title"></strong><p id="pay-funding-explain"></p><p id="pay-funding-google" data-text="payFundingGoogle" hidden></p><div id="pay-funding-address-row" hidden><label for="pay-funding-address" data-text="payFundingAddress"></label><input id="pay-funding-address" type="text" readonly autocomplete="off" spellcheck="false"><button type="button" id="pay-funding-copy" data-text="payFundingCopy"></button><span id="pay-funding-copy-status" role="status"></span></div><p data-text="payFundingWait"></p><small data-text="payFundingNoCharge"></small></section>
+<p id="pay-budget-normal-explain" class="pay-method-info" data-text="payBudgetExplain"></p>
 </div>
 <button type="button" id="pay-method-continue" class="dyad-cta" data-text="payMethodContinue"></button>
 </dialog>

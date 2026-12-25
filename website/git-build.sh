@@ -23,3 +23,4 @@ node checks/autopay-health.mjs
 node --experimental-transform-types checks/autopay-member-fee.mjs
 
 node checks/v2-member-fee.mjs
+node checks/autopay-funding.mjs

@@ -20,6 +20,7 @@ const copy = {
   'pay-autopay-required':['Pay 已統一自動續訂，請重新開啟方案。','Pay now uses auto-renew. Reopen the plan to continue.'],
   'pay-mode-conflict':['這家商家已有有效或待確認的其他付款方式，請先處理現有訂閱。','This merchant has an active or pending payment in another mode. Manage that subscription first.'],
   'autopay-fee-budget':['交易費或抵押風險超出安全上限，目前不能簽署。','The fee or collateral exposure exceeds the safe limit. Signing is unavailable.'],
+  payFundingLayoutTitle:['需要獨立的 5 tADA 抵押','Separate collateral needed (5 tADA)'],payFundingMinimum:['最低額（另加費用與找零）','Minimum before fees/change'],payFundingMinimumHelp:['存入額 + 5 tADA 抵押，非費用。','Deposit + 5 tADA collateral, not a fee.'],payFundingRetry:['重新試算','Retry review'],payFundingNoCharge:['試算未送出交易或扣費。','No transaction or fee was incurred.'],payFundingAddress:['你的 Preprod 收款地址','Your Preprod receiving address'],payFundingCopy:['複製地址','Copy address'],payFundingCopied:['已複製','Copied'],payFundingCopyManual:['請長按地址複製','Press and hold the address to copy'],payFundingSteps:['餘額足夠時，另轉 5 tADA 至自己的收款地址，保留另一筆足額純 tADA 付款。','Send 5 tADA to your own Preprod address separately; keep enough plain tADA for payment.'],payFundingGoogle:['若 Google 錢包無法轉帳，從另一個 Preprod 錢包轉入 tADA。','No send option in Google wallet? Send from another Preprod wallet.'],payFundingWait:['鏈上確認後重新試算。僅限 Preprod 測試 tADA。','Wait for confirmation, then retry. Preprod test tADA only.'],payFundingLowHelp:['補充純 tADA，並預留開啟費用與找零；總餘額可能包含其他資產。','Add plain tADA plus opening fee/change. Total balance may include other assets.'],payFundingPendingHelp:['剛拆分或轉入的資金可能尚未確認，請等候同步。','Recent funds may be unconfirmed or not yet synced.'], 'autopay-funding-shortfall':['可用純 tADA 不足以支付存入額及獨立抵押。','Confirmed plain tADA is below the deposit plus separate collateral.'],
   'autopay-collateral':['需要兩筆獨立的已確認 tADA 輸出，其中一筆至少 5 tADA 作抵押。','Two confirmed pure tADA outputs are required, one at least 5 tADA for collateral.'],
   'autopay-open-pending':['已有未完成的自動續訂授權。','An authorization is already pending.'],
   'autopay-state-changed':['鏈上狀態已更新，請重新預覽交易。','On-chain state has changed; review a fresh transaction.'],
@@ -327,7 +328,8 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false,subscriptionReads=0;
 let marketMode='stake',merchantMode='stake';
 let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
-let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null;
+let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null,payFundingIssue=null,payFundingCopyFeedback='';
+const payFundingCodes=new Set(['autopay-collateral','autopay-funding-shortfall','no-funds','unverified-wallet']);
 const autoEligible=p=>p.eligible===true&&Number(p.paidUntil)>Date.now()&&amountOK(p.lovelace);
 const autoLive=p=>autoEligible(p)||!['cancelled','opening-expired'].includes(p.state);
 const autopayLabel=p=>p.state==='cancelled'?'payAutoCancelled':p.state==='opening-expired'||p.state==='expired'?'payAutoExpired':p.state==='completed'?'payAutoExhausted':p.state==='pending-confirmation'||p.state==='awaiting-index'||!p.paidCycles?'payAutoPending':p.state==='due'?'payAutoDue':autoEligible(p)?'payActive':'payAutoInactive';
@@ -1369,13 +1371,13 @@ function payPeriodLabel(ms){
   if(ms%60000===0)return language?'Testnet · '+(ms/60000)+' min':'測試網 · '+(ms/60000)+' 分鐘';
   return language?'Testnet · '+(ms/1000)+' sec':'測試網 · '+(ms/1000)+' 秒';
 }
-function openPayMethod(selection){
+function openPayMethod(selection,issue=null,previousCycles=null){
   if(!session.current||!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||busy)return;
-  payMethodSelection=selection;
+  payMethodSelection=selection;payFundingIssue=issue;payFundingCopyFeedback='';
   const count=$('pay-budget-count');
   const max=Math.min(12,Math.max(1,Number(autopayConfig.maxCycles)||6));
   count.replaceChildren(...Array.from({length:max},(_,i)=>{const option=make('option',String(i+1));option.value=String(i+1);return option;}));
-  count.value=String(Math.min(3,max));
+  count.value=String(Number.isSafeInteger(previousCycles)&&previousCycles>=1&&previousCycles<=max?previousCycles:Math.min(3,max));
   renderPayMethod();
   $('pay-authorize-dialog').showModal();
 }
@@ -1392,10 +1394,21 @@ function renderPayMethod(){
   $('pay-budget-fees').textContent=budget?tAda(budget.feeBudgetLovelace):'—';
   $('pay-budget-reserve').textContent=budget?tAda(budget.reserveLovelace):'—';
   $('pay-budget-deposit').textContent=budget?tAda(budget.depositLovelace):'—';
+  $('pay-funding-minimum').textContent=budget?tAda((BigInt(budget.depositLovelace)+5000000n).toString()):'—';
+  $('pay-funding-guide').hidden=!payFundingIssue;
+  if(payFundingIssue){
+    $('pay-funding-title').textContent=t(payFundingIssue==='autopay-collateral'?'payFundingLayoutTitle':payFundingIssue);
+    $('pay-funding-explain').textContent=t(payFundingIssue==='unverified-wallet'?'payFundingPendingHelp':payFundingIssue==='autopay-funding-shortfall'||payFundingIssue==='no-funds'?'payFundingLowHelp':'payFundingSteps');
+    $('pay-funding-google').hidden=payFundingIssue==='unverified-wallet'||session.current?.id!==walletProviderID;
+    const address=displayWalletAddress(session.current?.address??'');const usable=typeof address==='string'&&/^addr_test1[0-9a-z]+$/.test(address);
+    $('pay-funding-address-row').hidden=!usable;$('pay-funding-address').value=usable?address:'';
+    $('pay-funding-copy-status').textContent=payFundingCopyFeedback?t(payFundingCopyFeedback):'';
+  }
+  $('pay-method-continue').textContent=t(payFundingIssue?'payFundingRetry':'payMethodContinue');
   $('pay-method-continue').disabled=!budget||autopayConfig?.enrollmentOpen!==true;
 }
 function closePayMethod(){
-  const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;
+  const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;payFundingIssue=null;payFundingCopyFeedback='';$('pay-funding-address').value='';
 }
 async function run(task) {
   const active=session.current;
@@ -1463,12 +1476,13 @@ async function prove(operation,params={},mode='stake') {
   });
 }
 async function prepare(input) {
-  if (receiptState==='awaiting') return;
+  if (receiptState==='awaiting'||busy) return;
   if(input.action==='pay'||input.action==='autopay-open'&&(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true)){
     feedback='autopay-enrollment-paused';render();return;
   }
-  return run(async active=>{
-    const wallet=await session.snapshot(input.action==='exit'?{identityOnly:true}:{});
+  const startingWallet=session.current;
+  await run(async active=>{
+    const wallet=await session.snapshot(input.action==='exit'?{identityOnly:true}:input.action==='autopay-open'?{allowEmpty:true}:{});
     if(input.action==='pay'){
       const state=await request(API+'/pay-status',{shop:input.shop,wallet:{networkId:wallet.networkId,changeAddress:wallet.changeAddress}});
       if(!await recheck(active))return;
@@ -1496,6 +1510,9 @@ async function prepare(input) {
     render();
     // The modal remains focus-trapped; the grip becomes enabled when preparation completes.
   });
+  if(input.action==='autopay-open'&&session.current===startingWallet&&startingWallet&&!quote&&!busy&&receiptState!=='awaiting'&&payFundingCodes.has(feedback)&&view==='catalog'&&marketMode==='pay'&&shop===input.shop&&selectedTier===input.tier){
+    openPayMethod({shop:input.shop,tier:input.tier,lovelace:input.lovelace},feedback,input.cycles);
+  }
 }
 async function sign() {
   const prepared=quote;
@@ -1603,6 +1620,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('pay-method-back').onclick=closePayMethod;
   $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
   $('pay-budget-count').onchange=renderPayMethod;
+  $('pay-funding-copy').onclick=async()=>{const active=session.current,address=$('pay-funding-address').value;if(!active||!payFundingIssue||!/^addr_test1[0-9a-z]+$/.test(address)||!await recheck(active)||displayWalletAddress(active.address)!==address)return;try{await navigator.clipboard.writeText(address);if(session.current===active)payFundingCopyFeedback='payFundingCopied';}catch{if(session.current===active){$('pay-funding-address').focus();$('pay-funding-address').select();payFundingCopyFeedback='payFundingCopyManual';}}if(session.current===active)renderPayMethod();};
   $('pay-method-continue').onclick=()=>{
     if(!payMethodSelection||!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||!memberFeeBudget(autopayConfig,payMethodSelection.lovelace,Number($('pay-budget-count').value)))return;
     const input={...payMethodSelection,action:'autopay-open',cycles:Number($('pay-budget-count').value)};
