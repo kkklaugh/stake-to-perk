@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 test -f ../off-chain/package-lock.json
 test -f ../on-chain/aiken.lock
+# Framework Other expects a static output directory; expose only this harmless file.
+test -f public/robots.txt
+test "$(find public -mindepth 1 -maxdepth 1 -print)" = public/robots.txt
+test ! -L public/robots.txt
 mkdir -p generated ../website/.work/tools ../website/.work/off-chain/scripts ../website/.work/off-chain/worker-beta ../website/.work/blueprint
 archive=aiken-x86_64-unknown-linux-musl.tar.gz
 curl -fLsS --retry 2 --max-time 90 "https://github.com/aiken-lang/aiken/releases/download/v1.1.24/$archive" -o "../website/.work/tools/$archive"
