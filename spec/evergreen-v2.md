@@ -1,5 +1,7 @@
 # V2 evergreen memberships on Cardano Preprod
 
+The amounts below are the original defaults. For merchant-configured Stake
+thresholds and direct payments, see [V2 Pay and Stake tiers](pay-stake-tiers-v2.md).
 The V2 marketplace uses three fixed test thresholds. The Mainnet amounts are
 product specifications and have no transaction route in this implementation.
 

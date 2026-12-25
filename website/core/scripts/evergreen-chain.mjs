@@ -2,8 +2,9 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 import {deserializeAddress} from '@meshsdk/core';
 import {hybridAddress,stakeAddress} from '../src/subscription.ts';
 import {assembleWalletWitness,createKoiosPreprodReads} from '../worker-beta/unsigned-preprod.ts';
+import {buildPay} from '../worker-beta/pay-preprod.ts';
 import {buildEvergreenExit,buildEvergreenJoin} from '../worker-beta/evergreen-preprod.ts';
-import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate,activationQuote,tiers,evaluateEligibility} from './evergreen-policy.mjs';
+import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate,activationQuote,tiers,evaluateEligibility,stakeMarkerAmount,validTierLovelace} from './evergreen-policy.mjs';
 import {evergreenStartBlock,evergreenVolumeFromTransactions} from './evergreen-volume-core.mjs';
 
 const base = 'https://preprod.koios.rest/api/v1/';
@@ -97,8 +98,8 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
   }
   function parsePosition(tx,outputIndex,member,expected) {
     const mark = tx?.metadata?.['674']?.msg;
-    if (!Array.isArray(mark) || ![5,10].includes(mark.length) || mark[0]!==version || mark[1]!==network ||
-        !hash28.test(mark[2]) || !hash28.test(mark[3]) || !getTier(mark[4]) || tx.valid_contract===false ||
+    const lovelace = stakeMarkerAmount(mark);
+    if (!lovelace || !hash28.test(mark[2]) || !hash28.test(mark[3]) || tx.valid_contract===false ||
         tx.collateral_inputs?.length || tx.plutus_contracts?.length) return null;
     const owner = {payment:mark[2],stake:mark[3]};
     if (expected && (owner.payment!==expected.payment || owner.stake!==expected.stake) || isSelf(member,owner)) return null;
@@ -107,21 +108,20 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
     if (outputs?.length!==1 || !tx.inputs?.length ||
         !tx.inputs.every(row=>paymentAt(row.payment_addr?.bech32)===member.payment)) return null;
     const [output] = outputs;
-    const lovelace = getTier(mark[4]).lovelace;
     if (output.tx_hash!==tx.tx_hash || output.tx_index!==outputIndex || output.value!==lovelace || !plain(output)) return null;
-    const legacy=mark.length===5;
+    const legacy=mark.length===5,custom=mark.length===11;
     let instantVerified=false,activationLovelace=null;
-    if(!legacy && mark[5]==='instant-v1' && (mark[6]===String(tx.epoch_no)||mark[8]==='0'&&mark[6]===String(tx.epoch_no-1)) && decimal.test(mark[7]??'') &&
-      Number(mark[7])>=tx.tx_timestamp && Number(mark[7])-tx.tx_timestamp<=360 && decimal.test(mark[8]??'') && hash32.test(mark[9]??'')){
-      const authenticated=authenticate(mark.slice(0,9),member);
+    if(!legacy && (custom?mark[5]==='instant-v2':mark[5]==='instant-v1') && (mark[6]===String(tx.epoch_no)||mark[8]==='0'&&mark[6]===String(tx.epoch_no-1)) && decimal.test(mark[7]??'') &&
+      Number(mark[7])>=tx.tx_timestamp && Number(mark[7])-tx.tx_timestamp<=360 && decimal.test(mark[8]??'') && hash32.test(mark.at(-1)??'')){
+      const authenticated=authenticate(mark.slice(0,-1),member);
       const paid=mark[8],recipient=hybridAddress(owner.payment,owner.stake);
       const feeOutputs=tx.outputs.filter(row=>row.payment_addr?.bech32===recipient);
-      if(authenticated&&timingSafeEqual(Buffer.from(authenticated,'hex'),Buffer.from(mark[9],'hex'))&&
+      if(authenticated&&timingSafeEqual(Buffer.from(authenticated,'hex'),Buffer.from(mark.at(-1),'hex'))&&
          (paid==='0'?feeOutputs.length===0:feeOutputs.length===1&&feeOutputs[0].value===paid&&plain(feeOutputs[0]))){
         instantVerified=true;activationLovelace=paid;
       }
     }
-    return {txHash:tx.tx_hash,outputIndex,tier:mark[4],lovelace,epoch:tx.epoch_no,owner,block:tx.block_height,createdAt:tx.tx_timestamp,legacy,instantVerified,activationLovelace};
+    return {txHash:tx.tx_hash,outputIndex,tier:mark[4],lovelace,epoch:tx.epoch_no,owner,block:tx.block_height,createdAt:tx.tx_timestamp,legacy,custom,instantVerified,activationLovelace};
   }
   // Query several hybrid addresses at once; no full-catalog N+1 indexer polling.
   async function positionsMany(owners,member) {
@@ -139,7 +139,7 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
           row.is_spent!==false||live.has(reference(tx_hash,tx_index)))throw Error('live output');
         counts.set(address,(counts.get(address)??0)+1);
         if(counts.get(address)>=25)throw Error('live outputs exceed bound');
-        if(plain(row)&&['10000000','50000000','200000000'].includes(value))live.set(reference(tx_hash,tx_index),row);
+        if(plain(row)&&validTierLovelace(value))live.set(reference(tx_hash,tx_index),row);
       }
       const hashes=[...new Set([...live.values()].map(row=>row.tx_hash))];
       const txs=new Map();
@@ -294,11 +294,11 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
     const members=new Map();
     for(const p of positions){
       const amount=BigInt(p.lovelace);total+=amount;
-      if(evaluateEligibility({...distribution,offers:[{id:p.tier}],positions:[p]}).state==='eligible')active+=amount;
+      if(evaluateEligibility({...distribution,offers:[{id:p.tier,lovelace:p.lovelace}],positions:[p]}).state==='eligible')active+=amount;
       else if(head.epoch<p.epoch+2)pending+=amount;
       else unknown+=amount;
       const prev=members.get(p.payment);
-      if(!prev||BigInt(getTier(prev).lovelace)<amount)members.set(p.payment,p.tier);
+      if(!prev||tiers.findIndex(t=>t.id===prev)<tiers.findIndex(t=>t.id===p.tier))members.set(p.payment,p.tier);
     }
     if(active && (!decimal.test(distribution.activeStake??'')||active>BigInt(distribution.activeStake))){
       unknown+=active;active=0n;
@@ -374,7 +374,8 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
     async join(wallet,owner,tier,activationFee) {
       // Existing historical/test fixtures retain the original marker. Public quotes
       // always pass an explicit merchant policy and must be authenticated.
-      if(activationFee===undefined)return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
+      if(activationFee===undefined && tier.lovelace===getTier(tier.id)?.lovelace)
+        return buildEvergreenJoin({...chain,tip},wallet,owner.payment,owner.stake,tier.lovelace,marker(owner,tier.id));
       const member=walletIdentity(wallet.changeAddress);
       if(!secret||!member)throw Object.assign(Error('activation'),{code:'activation-unavailable'});
       const head=await tip();
@@ -393,12 +394,33 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
           epochStart:epoch.start_time,epochEnd:epoch.end_time,coinsPerUtxoSize:Number(params.coinsPerUtxoSize)});
         if(!fee)throw Object.assign(Error('activation'),{code:'activation-unavailable'});
       }
-      const mark=[...marker(owner,tier.id),'instant-v1',String(head.epoch),String(now+300),fee.activationLovelace];
+      const custom=tier.lovelace!==getTier(tier.id)?.lovelace;
+      const mark=[...marker(owner,tier.id),custom?'instant-v2':'instant-v1',String(head.epoch),String(now+300),fee.activationLovelace,
+        ...(custom?[tier.lovelace]:[])];
       const signature=authenticate(mark,member);
       const checkedTip=async()=>{const current=await tip();if(activationFee&&(current.epoch!==head.epoch||epochEnd-Math.floor(clock()/1000)<130))
         throw Object.assign(Error('epoch transition'),{code:'epoch-transition'});return current;};
       const preview=await buildEvergreenJoin({...chain,tip:checkedTip},wallet,owner.payment,owner.stake,tier.lovelace,[...mark,signature],fee.activationLovelace);
       return {...preview,...fee};
+    },
+    pay(wallet,owner,lovelace,invoice) {
+      return buildPay({...chain,tip},wallet,owner.payment,owner.stake,lovelace,invoice);
+    },
+    async payReceipt(expected,member) {
+      const [head,txs]=await Promise.all([tip(),txInfo([expected.txHash])]);
+      const tx=txs.get(expected.txHash);
+      if (!tx) return {status:head.slot>=expected.expiresAtSlot+120?'expired':'awaiting-index'};
+      if (head.height-tx.block_height<6) return {status:'awaiting-index'};
+      const owner=walletIdentity(expected.ownerAddress);
+      const recipient=owner&&hybridAddress(owner.payment,owner.stake);
+      const outputs=tx.outputs?.filter(row=>row.payment_addr?.bech32===recipient);
+      if (!recipient || !index(tx.absolute_slot) || tx.absolute_slot>=expected.expiresAtSlot ||
+          tx.valid_contract===false || tx.collateral_inputs?.length || tx.plutus_contracts?.length || tx.assets_minted?.length ||
+          !tx.inputs?.length || !tx.inputs.every(row=>paymentAt(row.payment_addr?.bech32)===member.payment) ||
+          outputs?.length!==1 || !plain(outputs[0]) || outputs[0].tx_hash!==expected.txHash ||
+          outputs[0].value!==expected.lovelace || tx.outputs.some(row=>
+            row.payment_addr?.bech32!==recipient && paymentAt(row.payment_addr?.bech32)!==member.payment)) return {status:'unverified'};
+      return {status:'confirmed',confirmedAt:tx.tx_timestamp*1000};
     },
     async exit(wallet,hash,outputIndex) {
       const tx = (await txInfo([hash])).get(hash);

@@ -35,6 +35,13 @@ for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/con
 assert.equal((await api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path=/api/v2/directory/update',{
  method:'POST',headers:{origin:'https://archive.invalid'},body:'{}'
 }))).status,405);
+for (const action of ['quote','assemble','confirm','status','access-check']) {
+ const response=await api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path=/api/v2/evergreen/pay-'+action,{
+  method:'POST',headers:{origin:'https://archive.invalid','content-type':'application/json'},body:'{}'
+ }));
+ assert.equal(response.status,503,action);
+ assert.equal((await response.json()).code,'directory-unavailable',action);
+}
 process.env.DYAD_GOOGLE_PROJECT_ID='offline-production-id';
 assert.equal((await get('/api/google-wallet/config')).status,503);
 process.env.DYAD_GOOGLE_PREVIEW_PROJECT_ID='offline-test-id';

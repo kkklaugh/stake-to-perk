@@ -14,3 +14,4 @@ node checks/archive.mjs
 node checks/hosted-sign-data.mjs
 
 node checks/partner-api.mjs
+node checks/evergreen-pay.mjs

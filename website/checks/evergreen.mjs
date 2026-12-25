@@ -34,7 +34,7 @@ const holder=async(address,message)=>({address,message:message.toString('hex')})
 const chain={tip,merchantRevenue:async owner=>{assert.equal(owner.payment,'11'.repeat(28));assert.equal(owner.stake,'22'.repeat(28));return {memberCount:3,principalLovelace:'150000000',accountAvailableLovelace:'70743390'};},registered:async()=>{if(stakeQueryFailures>0){stakeQueryFailures--;throw Error("temporary provider outage");}return currentlyDelegated;},verifyMerchant:async()=>delegationVerified,observe:async()=>structuredClone(txStatus),
   hasPosition:async(o)=>Boolean((o.payment==='55'.repeat(28)?otherStatus:txStatus).positions.length),
   observeMany:async(owners)=>new Map(owners.map(o=>[o.payment,structuredClone(o.payment==='55'.repeat(28)?otherStatus:txStatus)])),
-  join:async(_w,_o,tier)=>({action:'join',network:'preprod',txHash:tiers.indexOf(tier).toString().repeat(64),expiresAtSlot:slot+1,unsignedCbor:'00',
+  join:async(_w,_o,tier)=>({action:'join',network:'preprod',txHash:tiers.findIndex(item=>item.id===tier.id).toString().repeat(64),expiresAtSlot:slot+1,unsignedCbor:'00',
     principalLovelace:tier.lovelace,previewRecord:{fixture:true}}),
   exit:async(_w,hash,out)=>({action:'exit',network:'preprod',txHash:hash,expiresAtSlot:slot+1,unsignedCbor:'00',
     previewRecord:{out}}),

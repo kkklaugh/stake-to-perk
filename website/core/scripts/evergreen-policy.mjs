@@ -12,19 +12,37 @@ export const decimal = /^(0|[1-9][0-9]{0,19})$/;
 export const index = n => Number.isSafeInteger(n) && n >= 0;
 export const getTier = id => tiers.find(tier => tier.id === id);
 
-export function normalizeOffers(value) {
-  if (!Array.isArray(value) || !value.length || value.length > tiers.length) return null;
+export const validTierLovelace = value => typeof value==='string' && decimal.test(value) &&
+  BigInt(value)>=2_000_000n && BigInt(value)<=1_000_000_000_000n;
+export const stakeLovelace = offer => offer.lovelace ?? getTier(offer.id).lovelace;
+export const stakeOffer = (offers,id) => offers.find(x=>x.id===id && x.enabled!==false);
+
+// Original fixed markers stay readable. The versioned native marker binds the exact new amount.
+export function stakeMarkerAmount(mark) {
+  if (!Array.isArray(mark) || mark[0]!==version || mark[1]!==network || !getTier(mark[4])) return null;
+  if (mark.length===5 || mark.length===10) return getTier(mark[4]).lovelace;
+  return mark.length===11 && mark[5]==='instant-v2' && validTierLovelace(mark[9]) && hash32.test(mark[10]??'') ? mark[9] : null;
+}
+
+export function normalizeOffers(value,{pay=false}={}) {
+  if (!Array.isArray(value) || value.length > tiers.length) return null;
   const byId = new Map();
   for (const item of value) {
     if (!item || typeof item!=='object') return null;
-    const {id,perks}=item;
-    if (!getTier(id) || byId.has(id) || typeof perks !== 'string' || perks.length > 400 ||
-        /[\p{Cc}\p{Cf}]/u.test(perks)) return null;
+    const {id,perks,lovelace,enabled}=item;
+    if (!getTier(id) || byId.has(id) || (enabled!==undefined && typeof enabled!=='boolean') ||
+        (lovelace!==undefined && !validTierLovelace(lovelace)) || (pay && enabled!==false && lovelace===undefined) ||
+        typeof perks !== 'string' || perks.length > 400 || /[\p{Cc}\p{Cf}]/u.test(perks)) return null;
     const text = perks.normalize('NFC').trim();
-    if (!text || [...text].length > 200) return null;
-    byId.set(id,text);
+    if ((!text && enabled!==false) || [...text].length > 200) return null;
+    byId.set(id,{id,perks:text,...(lovelace===undefined?{}:{lovelace}),...(enabled===undefined?{}:{enabled})});
   }
-  return tiers.filter(tier=>byId.has(tier.id)).map(tier=>({id:tier.id,perks:byId.get(tier.id)}));
+  const result=tiers.filter(tier=>byId.has(tier.id)).map(tier=>byId.get(tier.id));
+  if (!pay) {
+    const active=result.filter(o=>o.enabled!==false);
+    if(active.some((o,i)=>i>0 && BigInt(stakeLovelace(o))<=BigInt(stakeLovelace(active[i-1])))) return null;
+  }
+  return result;
 }
 
 export function walletIdentity(address) {
@@ -34,6 +52,17 @@ export function walletIdentity(address) {
 export const isSelf = (member, shop) => member.payment === shop.payment || member.stake === shop.stake;
 const included = n => n != null && index(n);
 
+function positionAmount(p) {
+  const tier=getTier(p.tier);
+  if (!tier || (p.custom===true ? !validTierLovelace(p.lovelace) : p.lovelace!==tier.lovelace)) return null;
+  return BigInt(p.lovelace);
+}
+
+function enabledThresholds(offers) {
+  return offers.filter(o=>o.enabled!==false && getTier(o.id))
+    .map(o=>({id:o.id,principal:BigInt(stakeLovelace(o))}));
+}
+
 /**
  * An exact unspent outpoint created in epoch N necessarily also existed at every intervening
  * boundary. Its current inclusion and exact creation epoch must both come from the ledger.
@@ -41,14 +70,13 @@ const included = n => n != null && index(n);
  * epoch, observed no earlier than N+2. Amounts from different outpoints are never combined.
  */
 export function evaluateEligibility({offers, positions, activeEpoch, activeStake}) {
-  const enabled = new Set(offers.map(x=>x.id));
-  const live = positions.filter(p=>p.live && getTier(p.tier));
+  const enabled = enabledThresholds(offers);
   const eligible = [];
   const pending = [];
-  for (const p of live) {
-    if (p.lovelace !== getTier(p.tier).lovelace) continue;
-    const target = BigInt(p.lovelace);
-    const available = tiers.filter(tier=>enabled.has(tier.id) && BigInt(tier.lovelace) <= target);
+  for (const p of positions) {
+    const target=p.live?positionAmount(p):null;
+    if (target===null) continue;
+    const available = enabled.filter(tier=>tier.principal<=target);
     if (!available.length) continue;
     const qualified = p.confirmed && included(p.epoch) && included(activeEpoch) &&
       activeEpoch >= p.epoch + 2 && typeof activeStake === 'string' &&
@@ -106,9 +134,9 @@ export function activationQuote({lovelace,annualRate,nowSeconds,epochStart,epoch
 }
 export function evaluateAccess({offers,positions,activeEpoch,activeStake,freeLegacy=false}) {
   const established=evaluateEligibility({offers,positions,activeEpoch,activeStake});
-  const instant=positions.filter(p=>p.live && (p.transactionConfirmed??p.confirmed) && (p.instantVerified || freeLegacy&&p.legacy===true) &&
-    getTier(p.tier)?.lovelace===p.lovelace);
-  const eligible=tiers.filter(t=>offers.some(o=>o.id===t.id) && instant.some(p=>BigInt(p.lovelace)>=BigInt(t.lovelace)));
+  const instant=positions.filter(p=>p.live && (p.transactionConfirmed??p.confirmed) && (p.instantVerified || freeLegacy&&p.legacy===true))
+    .map(positionAmount).filter(n=>n!==null);
+  const eligible=enabledThresholds(offers).filter(t=>instant.some(n=>n>=t.principal));
   const best=tiers.findLast(t=>t.id===established.tier||eligible.some(x=>x.id===t.id))?.id??null;
   const pendingTier=established.pendingTier&&(!best||tiers.findIndex(t=>t.id===established.pendingTier)>tiers.findIndex(t=>t.id===best))?established.pendingTier:null;
   return {state:best?'eligible':pendingTier?'pending':'inactive',tier:best,pendingTier};

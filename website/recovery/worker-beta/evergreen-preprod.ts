@@ -7,7 +7,7 @@ import {assertCoinOnly,chainCoin,decimal,decodeWallet,fail,hash28,hash32,integer
 export async function buildEvergreenJoin(chain:PreprodReads,wallet:unknown,creator:string,stake:string,
  principal:string,marker:readonly string[],activationLovelace:string="0"):Promise<Preview & {outputIndex:number}>{
  const payer=await decodeWallet(wallet,true);
- if(!hash28(creator)||!hash28(stake)||!decimal(principal)||!["10000000","50000000","200000000"].includes(principal)||
+ if(!hash28(creator)||!hash28(stake)||!decimal(principal)||(BigInt(principal)<2_000_000n||BigInt(principal)>1_000_000_000_000n)||
     payer.paymentHash===creator||payer.stakeHash===stake)fail("same-role","Use a separate Preprod member account.");
  const hybrid=cst.serializeAddress({pubKeyHash:payer.paymentHash,stakeCredentialHash:stake},0);
  if(!decimal(activationLovelace)||BigInt(activationLovelace)>BigInt(principal))fail("activation-unavailable","Invalid activation fee.");

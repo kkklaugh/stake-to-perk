@@ -205,3 +205,50 @@ assert.equal(dashboard.activationLovelace,feeReceipt.metadata[674].msg[8]);
 assert.equal(dashboard.accountAvailableLovelace,'3000000');
 assert.doesNotMatch(JSON.stringify(dashboard),new RegExp(memberPayment));
 console.log('Merchant dashboard: verified activation from spent join, active and pending distinction, duplicate members, full account balance and no identifiers passed.');
+
+// Exact custom Stake UTxO, authenticated V2 instant marker, and independent exit.
+const custom={...tiers[0],lovelace:'13000000'};
+const customQuote=await paidChain.join(wallet,owner,custom,false);
+const customTx=Serialization.Transaction.fromCbor(customQuote.unsignedCbor);
+const customMsg=customTx.toCore().auxiliaryData.blob.get(674n).get('msg');
+assert.equal(customMsg[5],'instant-v2');
+assert.equal(customMsg[9],custom.lovelace);
+assert.equal(customTx.body().outputs()[customQuote.outputIndex].amount().coin(),13000000n);
+const customProof=record(customQuote.txHash,997,10,now);
+customProof.metadata={674:{msg:customMsg}};
+customProof.outputs=customTx.body().outputs().map((o,i)=>({...row(customQuote.txHash,o.amount().coin(),o.address().toBech32()),
+  tx_index:i,payment_addr:{bech32:o.address().toBech32()}}));
+transactions.set(customQuote.txHash,customProof);
+live=customProof.outputs.filter(o=>o.address===hybrid);
+const customObserved=await paidChain.observe(owner,memberAddress);
+assert.equal(customObserved.positions[0].lovelace,custom.lovelace);
+assert.equal(customObserved.positions[0].instantVerified,true);
+const customExit=await chain.exit(wallet,customQuote.txHash,customQuote.outputIndex);
+assert.equal((await chain.assemble(customExit,asWitness(customExit.txHash))).txHash,customExit.txHash);
+live=[];
+
+// Direct Pay delivers the exact price to the merchant and is confirmed only from this ledger hash.
+const payment=await chain.pay(wallet,owner,'3500000',['dyad-pay-v1','shop','sPlus','test-invoice']);
+const paymentTx=Serialization.Transaction.fromCbor(payment.unsignedCbor);
+const merchantOutputs=paymentTx.body().outputs().filter(o=>o.address().toBech32()===merchantAddress);
+assert.equal(merchantOutputs.length,1);
+assert.equal(merchantOutputs[0].amount().coin(),3500000n);
+assert.equal(payment.recipientAddress,merchantAddress);
+assert(paymentTx.body().outputs().every(o=>[merchantAddress,ordinary].includes(o.address().toBech32())));
+assert.equal((await chain.assemble(payment,asWitness(payment.txHash))).txHash,payment.txHash);
+const expected={txHash:payment.txHash,expiresAtSlot:payment.expiresAtSlot,ownerAddress:'00'+merchantPayment+merchantStake,lovelace:'3500000'};
+assert.equal((await chain.payReceipt(expected,memberAddress)).status,'awaiting-index');
+const paymentProof=record(payment.txHash,head.block_no-1,head.epoch_no,now);
+paymentProof.absolute_slot=head.abs_slot-1;
+paymentProof.outputs=paymentTx.body().outputs().map((o,i)=>({...row(payment.txHash,o.amount().coin(),o.address().toBech32()),
+  tx_index:i,payment_addr:{bech32:o.address().toBech32()}}));
+transactions.set(payment.txHash,paymentProof);
+assert.equal((await chain.payReceipt(expected,memberAddress)).status,'awaiting-index');
+paymentProof.block_height=head.block_no-6;
+assert.deepEqual(await chain.payReceipt(expected,memberAddress),{status:'confirmed',confirmedAt:now*1000});
+assert.equal((await chain.payReceipt({...expected,lovelace:'3500001'},memberAddress)).status,'unverified');
+assert.equal((await chain.payReceipt({...expected,ownerAddress:'00'+memberPayment+memberStake},memberAddress)).status,'unverified');
+transactions.delete(payment.txHash);
+head.abs_slot=payment.expiresAtSlot+120;
+assert.equal((await chain.payReceipt(expected,memberAddress)).status,'expired');
+console.log('Custom Stake exact output/exit and native Pay recipient/amount/witness/confirmation passed.');
