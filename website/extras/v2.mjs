@@ -3,12 +3,13 @@ import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
-import {assertAssembledPreview} from '/autopay-assemble-guard.mjs';
+import {assertAssembledPreview,assertAutopayQuoteRisk} from '/autopay-assemble-guard.mjs';
+import {displayWalletAddress} from '/wallet-address.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
 const copy = {
   payAutoRefund:['預計退款（不含手續費）','Refund (before network fee)'],payAutoDeposit:['預存總額（含保留額）','Total deposit (including reserve)'],
-  payAutoLedger:['可退回的鏈上保留額','Refundable ledger reserve'],payAutoCollateral:['獨立抵押輸入（非費用）','Separate collateral input (not a fee)'],
+  payAutoLedger:['可退回的鏈上保留額','Refundable ledger reserve'],payAutoCollateral:['獨立抵押輸入（非費用）','Separate collateral input (not a fee)'],payAutoCollateralRisk:['交易失敗最高抵押損失','Maximum collateral at risk'],payAutoCollateralReturn:['抵押返還額','Collateral return'],
   payAutoRemaining:['未使用預存款','Unused prepaid funds'],payAutoPeriodsLeft:['剩餘期數','Periods remaining'],payAutoPaidUntil:['已付資格至','Paid access until'],
   payAutoPending:['等待首期確認','Waiting for first confirmed payment'],payAutoDue:['等待定期扣款','Waiting for scheduled charge'],payAutoExhausted:['預存用完','Budget exhausted'],payAutoInactive:['會員尚未生效','Membership not active'],
   payAutoExpired:['授權到期','Authorization expired'],payAutoCancelled:['已取消授權','Authorization canceled'],payAutoDownload:['匯出退款復原收據','Export recovery receipt'],
@@ -580,6 +581,8 @@ function render() {
       $('review-auto-periods').textContent=String(quote.cycles);
       $('review-auto-reserve').textContent=tAda(quote.reserveLovelace);
       $('review-auto-collateral').textContent=tAda(quote.collateralInputLovelace);
+      $('review-auto-collateral-risk').textContent=tAda(quote.collateralAtRiskLovelace);
+      $('review-auto-collateral-return').textContent=tAda(quote.collateralReturnLovelace);
     }
     $('review-activation-row').hidden=quote.action!=='join';
     $('review-activation').textContent=quote.activationMode==='charged'?tAda(quote.activationLovelace):t(quote.activationMode==='waived'?'activationWaived':'activationOff');
@@ -1387,6 +1390,7 @@ async function prepare(input) {
     if(auto){
       if(result.network!=='preprod'||!hash32.test(result.vaultId??'')||!amountOK(result.lovelace)||!amountOK(result.feeLovelace)||!amountOK(result.collateralInputLovelace)||result.reserveLovelace!==autopayConfig?.reserveLovelace||result.periodMs!==autopayConfig?.periodMs)throw Error('autopay quote');
       if(input.action==='autopay-open'&&(result.lovelace!==input.lovelace||result.cycles!==input.cycles||!amountOK(result.depositLovelace)||BigInt(result.depositLovelace)!==BigInt(input.lovelace)*BigInt(input.cycles)+BigInt(result.reserveLovelace)))throw Object.assign(Error('quote amount'),{code:'price-changed'});
+      try{assertAutopayQuoteRisk(result,displayWalletAddress(wallet.changeAddress),wallet.utxos);}catch{throw Object.assign(Error('autopay risk'),{code:'autopay-fee-budget'});}
       if(input.action==='autopay-cancel'&&(result.vaultId!==input.vaultId||result.refundLovelace!==input.refundLovelace))throw Object.assign(Error('quote amount'),{code:'autopay-state-changed'});
     }
     quote={...result,action:input.action,shop:input.shop,tier:input.tier};

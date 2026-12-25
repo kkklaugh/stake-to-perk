@@ -1,7 +1,7 @@
 // Invoked by the real offline Plutus transaction fixture after the web bundle is built.
 import assert from 'node:assert/strict';
 import {cst} from '../../off-chain/node_modules/@meshsdk/core/dist/index.js';
-import {assertAssembledPreview} from '../public/autopay-assemble-guard.mjs';
+import {assertAssembledPreview,assertAutopayQuoteRisk} from '../public/autopay-assemble-guard.mjs';
 
 export function checkAssembledPreview(draft,opened){
  assert.equal(assertAssembledPreview(draft.unsignedCbor,opened.signedCbor,opened.txHash),opened.signedCbor);
@@ -12,4 +12,13 @@ export function checkAssembledPreview(draft,opened){
  assert.throws(()=>assertAssembledPreview(draft.unsignedCbor,altered(2,[0xf4]),opened.txHash),/differs/);
  const onlyKeys='a100'+cst.Transaction.fromCbor(opened.signedCbor).witnessSet().vkeys().toCbor();
  assert.throws(()=>assertAssembledPreview(draft.unsignedCbor,altered(1,Buffer.from(onlyKeys,'hex')),opened.txHash),/script witnesses differ/);
+}
+
+export function checkQuoteRisk(quote,member,other){
+ const payer=member.utxos[0].output.address;
+ assert.equal(assertAutopayQuoteRisk(quote,payer,member.snapshot.utxos),true);
+ assert.throws(()=>assertAutopayQuoteRisk({...quote,feeLovelace:'1'},payer,member.snapshot.utxos),/budget mismatch/);
+ assert.throws(()=>assertAutopayQuoteRisk({...quote,collateralAtRiskLovelace:'2000001'},payer,member.snapshot.utxos),/budget mismatch/);
+ assert.throws(()=>assertAutopayQuoteRisk({...quote,collateralReturnAddress:other.utxos[0].output.address},payer,member.snapshot.utxos),/return mismatch/);
+ assert.throws(()=>assertAutopayQuoteRisk(quote,payer,other.snapshot.utxos),/owned pure/);
 }
