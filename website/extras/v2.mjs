@@ -3,7 +3,7 @@ import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
-import {assertAssembledPreview,assertAutopayQuoteRisk} from '/autopay-assemble-guard.mjs';
+import {assertAssembledPreview,assertAutopayQuoteRisk,assertPinnedAutopayTerms,assertAutopayWalletIntent} from '/autopay-assemble-guard.mjs';
 import {displayWalletAddress} from '/wallet-address.mjs';
 import {getTier,hash32,merchantId,tiers,version,walletIdentity,estimateEpochReward} from '/evergreen-policy.mjs';
 
@@ -15,6 +15,7 @@ const copy = {
   payAutoExpired:['授權到期','Authorization expired'],payAutoCancelled:['已取消授權','Authorization canceled'],payAutoDownload:['匯出退款復原收據','Export recovery receipt'],
   payAutoOpenPending:['已有自動續訂授權；請到我的訂閱管理。','An authorization exists. Manage it in My subscriptions.'],
   payAutoActiveManual:['已有生效的單次付款會員，請到期後再建立自動續訂。','A one-time membership is active. Start auto-renew after it expires.'],
+  'pay-autopay-required':['Pay 已統一自動續訂，請重新開啟方案。','Pay now uses auto-renew. Reopen the plan to continue.'],
   'pay-mode-conflict':['這家商家已有有效或待確認的其他付款方式，請先處理現有訂閱。','This merchant has an active or pending payment in another mode. Manage that subscription first.'],
   'autopay-fee-budget':['交易費或抵押風險超出安全上限，目前不能簽署。','The fee or collateral exposure exceeds the safe limit. Signing is unavailable.'],
   'autopay-collateral':['需要兩筆獨立的已確認 tADA 輸出，其中一筆至少 5 tADA 作抵押。','Two confirmed pure tADA outputs are required, one at least 5 tADA for collateral.'],
@@ -22,7 +23,7 @@ const copy = {
   'autopay-state-changed':['鏈上狀態已更新，請重新預覽交易。','On-chain state has changed; review a fresh transaction.'],
   'autopay-not-spendable':['等待鏈上確認後才能退款。','Wait for confirmation before refunding.'],
   'autopay-unavailable':['自動續訂狀態暫時無法確認，請稍後再試。','Auto-renew could not be verified. Try again later.'],
-  payChooseMethod:['選擇續訂方式','Choose payment method'],payMethodAuto:['自動續訂','Auto-renew'],payMethodManual:['單次付款','One-time payment'],
+  payChooseMethod:['設定自動續訂','Set up auto-renew'],payMethodAuto:['自動續訂','Auto-renew'],payMethodManual:['單次付款','One-time payment'],
   payBudgetPeriods:['預存期數','Periods funded'],payBudgetHint:['自訂本次授權上限','Set your authorization limit'],
   payBudgetTotal:['授權費用上限','Maximum subscription amount'],payBudgetExplain:['預算鎖在非託管合約中，僅能按期支付給這家商家。可隨時取消，取回尚未使用的款項。鏈上費用另列。','Your budget is held in a non-custodial contract for this merchant only. Cancel anytime to recover unused funds. Network fees are shown separately.'],
   payManualExplain:['單次簽名與付款；到期後需自行續訂。','Sign and pay once; renew manually when it expires.'],payMethodContinue:['確認並預覽交易','Review transaction'],
@@ -320,7 +321,7 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
 let marketMode='stake',merchantMode='stake';
 let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
-let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null,payMethod='auto';
+let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null;
 const autoEligible=p=>p.eligible===true&&Number(p.paidUntil)>Date.now()&&amountOK(p.lovelace);
 const autoLive=p=>autoEligible(p)||!['cancelled','opening-expired'].includes(p.state);
 const autopayLabel=p=>p.state==='cancelled'?'payAutoCancelled':p.state==='opening-expired'||p.state==='expired'?'payAutoExpired':p.state==='completed'?'payAutoExhausted':p.state==='pending-confirmation'||p.state==='awaiting-index'||!p.paidCycles?'payAutoPending':p.state==='due'?'payAutoDue':autoEligible(p)?'payActive':'payAutoInactive';
@@ -775,7 +776,7 @@ function renderMarketMode(){
 }
 function renderCatalogue() {
   const pay=marketMode==='pay',items=pay?payListings:listings;
-  const key=JSON.stringify([marketMode,items,language,shop,selectedTier,busy,receiptState,membershipGroups.map(g=>[g.shop,g.positions.map(p=>p.tier)]),payMemberships,autopayPositions]);
+  const key=JSON.stringify([marketMode,items,language,autopayConfig?.periodMs,shop,selectedTier,busy,receiptState,membershipGroups.map(g=>[g.shop,g.positions.map(p=>p.tier)]),payMemberships,autopayPositions]);
   if(key===directoryRenderKey)return;
   directoryRenderKey=key;
   $('shared-list').replaceChildren(...items.map(entry=>{
@@ -802,12 +803,12 @@ function renderCatalogue() {
       card.dataset.unavailable=String(Boolean(!pay&&membership&&!current));
       card.setAttribute('aria-label',entry.name+' · '+tier.id+' · '+tAda(amountValue)+' · '+t(pay&&current?'payRenew':!pay&&membership?'already-subscribed':'join'));
       const amount=make('span',tAda(amountValue));amount.className='directory-plan-amount';
-      if(pay){const period=make('small',language?' / 30 days':' / 30 天');period.className='plan-period';amount.append(period);}
+      if(pay){const period=make('small',autopayConfig?' · '+payPeriodLabel(autopayConfig.periodMs):language?' / 30 days':' / 30 天');period.className='plan-period';amount.append(period);}
       const perks=make('span',perk.perks);perks.className='directory-plan-meta';
       const heading=make('span',tier.id);heading.className='tier-card-title';
       const arrow=make('span','↗');arrow.className='tier-card-arrow';arrow.setAttribute('aria-hidden','true');
       card.append(heading,amount,perks,arrow);
-      if(current){const status=make('span',t(pay?(auto?autopayLabel(auto):'payRenew'):'subscribed'));status.className='tier-card-subscribed';card.append(status);}
+      if(current){const status=make('span',t(pay?(auto?autopayLabel(auto):autopayConfig?'payActive':'payRenew'):'subscribed'));status.className='tier-card-subscribed';card.append(status);}
       grid.append(card);
     }
     row.append(grid);return row;
@@ -953,9 +954,9 @@ function renderPayPositions(){
     const value=item.lovelace??item.pendingLovelace;
     if(/^\d+$/.test(String(value??''))){const price=make('strong',tAda(value));price.className='pay-position-price';top.append(price);}
     row.append(top);
-    if(!item.pendingTxHash&&item.tier&&payListings.some(x=>x.id===item.shop&&x.offers.some(o=>o.id===item.tier))){
+    if(!item.pendingTxHash&&(!autopayConfig||!payEligible(item))&&item.tier&&payListings.some(x=>x.id===item.shop&&x.offers.some(o=>o.id===item.tier))){
       const actions=make('div');actions.className='position-actions';
-      actions.append(button(t('payRenew'),()=>choose(item.shop,item.tier,'pay')));row.append(actions);
+      actions.append(button(t(autopayConfig?'payMethodAuto':'payRenew'),()=>choose(item.shop,item.tier,'pay')));row.append(actions);
     }
     return row;
   });
@@ -1192,7 +1193,7 @@ async function readAutopayTerms(){
    try{
      const terms=await request(AUTO+'/terms');
      if(terms.scheme!=='dyad-autopay-v1'||![300000,2592000000].includes(terms.periodMs)||terms.minCycles!==1||terms.maxCycles!==6||terms.reserveLovelace!=='5000000'||!/^([a-f0-9]{56})$/.test(terms.policy??''))throw Error('terms');
-     autopayConfig=terms;autopayChecked=true;
+     assertPinnedAutopayTerms(terms);autopayConfig=terms;autopayChecked=true;
    }catch(error){
      if(!autopayConfig&&['autopay-disabled','autopay-not-found','not-found'].includes(error?.code)){autopayChecked=true;return;}
      if(!autopayConfig){autopayChecked=false;throw error;}
@@ -1263,7 +1264,10 @@ function choose(merchant,tier,mode='stake') {
   if(!lovelace)return;
   if(mode==='pay'&&autopayPositions.some(p=>p.shop===merchant&&autoLive(p))){feedback='payAutoOpenPending';setView('subscriptions',{push:true});feedback='payAutoOpenPending';render();return;}
   if(mode==='pay'&&(!autopayChecked||autopayConfig&&payMemberState!=='ready')){feedback='autopay-unavailable';render();void readPayPositions();return;}
-  if(mode==='pay'&&autopayConfig&&!payMemberships.some(p=>p.shop===merchant&&payEligible(p))){openPayMethod({shop,tier,lovelace});return;}
+  if(mode==='pay'&&autopayConfig){
+    if(payMemberships.some(p=>p.shop===merchant&&payEligible(p))){setView('subscriptions',{push:true});feedback='payAutoActiveManual';render();return;}
+    openPayMethod({shop,tier,lovelace});return;
+  }
   void prepare({action:mode==='pay'?'pay':'join',shop,tier,lovelace});
 }
 function payPeriodLabel(ms){
@@ -1274,7 +1278,7 @@ function payPeriodLabel(ms){
 }
 function openPayMethod(selection){
   if(!session.current||!autopayConfig||busy)return;
-  payMethodSelection=selection;payMethod='auto';
+  payMethodSelection=selection;
   const count=$('pay-budget-count');
   const max=Math.min(12,Math.max(1,Number(autopayConfig.maxCycles)||6));
   count.replaceChildren(...Array.from({length:max},(_,i)=>{const option=make('option',String(i+1));option.value=String(i+1);return option;}));
@@ -1285,15 +1289,11 @@ function openPayMethod(selection){
 function renderPayMethod(){
   if(!payMethodSelection)return;
   const {shop,tier,lovelace}=payMethodSelection;
-  const isAuto=payMethod==='auto',count=Number($('pay-budget-count').value);
-  $('pay-method-switch').dataset.active=isAuto?'0':'1';
-  for(const b of $('pay-method-switch').querySelectorAll('[data-pay-method]'))b.setAttribute('aria-pressed',String(b.dataset.payMethod===payMethod));
+  const count=Number($('pay-budget-count').value);
   const name=payListings.find(x=>x.id===shop)?.name??t('shopUnknown');
   $('pay-method-merchant').textContent=name+' · '+tier;
   $('pay-method-price').textContent=tAda(lovelace);
-  $('pay-method-period').textContent=isAuto?payPeriodLabel(autopayConfig?.periodMs):t('modePayUnit');
-  $('pay-auto-options').hidden=!isAuto;
-  $('pay-manual-options').hidden=isAuto;
+  $('pay-method-period').textContent=payPeriodLabel(autopayConfig?.periodMs);
   const reserve=BigInt(autopayConfig.reserveLovelace);
   $('pay-budget-total').textContent=Number.isSafeInteger(count)&&count>0?tAda(BigInt(lovelace)*BigInt(count)):'—';
   $('pay-budget-reserve').textContent=tAda(reserve);
@@ -1391,6 +1391,7 @@ async function prepare(input) {
       if(result.network!=='preprod'||!hash32.test(result.vaultId??'')||!amountOK(result.lovelace)||!amountOK(result.feeLovelace)||!amountOK(result.collateralInputLovelace)||result.reserveLovelace!==autopayConfig?.reserveLovelace||result.periodMs!==autopayConfig?.periodMs)throw Error('autopay quote');
       if(input.action==='autopay-open'&&(result.lovelace!==input.lovelace||result.cycles!==input.cycles||!amountOK(result.depositLovelace)||BigInt(result.depositLovelace)!==BigInt(input.lovelace)*BigInt(input.cycles)+BigInt(result.reserveLovelace)))throw Object.assign(Error('quote amount'),{code:'price-changed'});
       try{assertAutopayQuoteRisk(result,displayWalletAddress(wallet.changeAddress),wallet.utxos);}catch{throw Object.assign(Error('autopay risk'),{code:'autopay-fee-budget'});}
+      try{assertAutopayWalletIntent(result,autopayConfig,input,wallet,displayWalletAddress(wallet.changeAddress));}catch{throw Object.assign(Error('autopay transaction intent'),{code:'witness-mismatch'});}
       if(input.action==='autopay-cancel'&&(result.vaultId!==input.vaultId||result.refundLovelace!==input.refundLovelace))throw Object.assign(Error('quote amount'),{code:'autopay-state-changed'});
     }
     quote={...result,action:input.action,shop:input.shop,tier:input.tier};
@@ -1502,12 +1503,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('pay-verify').onclick=authorizePayPortfolio;
   $('pay-method-back').onclick=closePayMethod;
   $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
-  for(const b of $('pay-method-switch').querySelectorAll('[data-pay-method]'))b.onclick=()=>{payMethod=b.dataset.payMethod;renderPayMethod();};
   $('pay-budget-count').onchange=renderPayMethod;
   $('pay-method-continue').onclick=()=>{
     if(!payMethodSelection)return;
-    const input={...payMethodSelection,action:payMethod==='auto'?'autopay-open':'pay'};
-    if(payMethod==='auto')input.cycles=Number($('pay-budget-count').value);
+    const input={...payMethodSelection,action:'autopay-open',cycles:Number($('pay-budget-count').value)};
     closePayMethod();void prepare(input);
   };
   setInterval(updateRevenueCounter,1000);

@@ -1,7 +1,7 @@
 // Invoked by the real offline Plutus transaction fixture after the web bundle is built.
 import assert from 'node:assert/strict';
 import {cst} from '../../off-chain/node_modules/@meshsdk/core/dist/index.js';
-import {assertAssembledPreview,assertAutopayQuoteRisk} from '../public/autopay-assemble-guard.mjs';
+import {assertAssembledPreview,assertAutopayQuoteRisk,assertPinnedAutopayTerms,assertAutopayWalletIntent} from '../public/autopay-assemble-guard.mjs';
 
 export function checkAssembledPreview(draft,opened){
  assert.equal(assertAssembledPreview(draft.unsignedCbor,opened.signedCbor,opened.txHash),opened.signedCbor);
@@ -21,4 +21,16 @@ export function checkQuoteRisk(quote,member,other){
  assert.throws(()=>assertAutopayQuoteRisk({...quote,collateralAtRiskLovelace:'2000001'},payer,member.snapshot.utxos),/budget mismatch/);
  assert.throws(()=>assertAutopayQuoteRisk({...quote,collateralReturnAddress:other.utxos[0].output.address},payer,member.snapshot.utxos),/return mismatch/);
  assert.throws(()=>assertAutopayQuoteRisk(quote,payer,other.snapshot.utxos),/owned pure/);
+}
+
+export function checkWalletIntent(quote,terms,intent,member){
+ const payer=member.utxos[0].output.address,action={...intent,action:'autopay-open'};
+ assert.equal(assertPinnedAutopayTerms(terms),true);
+ assert.throws(()=>assertPinnedAutopayTerms({...terms,policy:'00'.repeat(28)}),/Unknown autopay/);
+ assert.equal(assertAutopayWalletIntent(quote,terms,action,member.snapshot,payer),true);
+ assert.throws(()=>assertAutopayWalletIntent(quote,terms,{...action,lovelace:'3600000'},member.snapshot,payer),/does not match user intent/);
+ assert.throws(()=>assertAutopayWalletIntent(quote,terms,{...action,shop:'dd'.repeat(16)},member.snapshot,payer),/does not match user intent/);
+}
+export function checkRefundIntent(quote,terms,member){
+ assert.equal(assertAutopayWalletIntent(quote,terms,{action:'autopay-cancel',vaultId:quote.vaultId},member.snapshot,member.utxos[0].output.address),true);
 }

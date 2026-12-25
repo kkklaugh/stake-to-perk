@@ -65,3 +65,51 @@ export function assertAutopayQuoteRisk(quote,payerAddress,utxos){
    throw Error("Collateral must be an owned pure tADA output");
  return true;
 }
+
+// These policy IDs and addresses are derived from the pinned v1 blueprint
+// during the 5-minute/30-day offline transaction acceptance test.
+const pinnedPolicies={
+ 300000:{policy:"a5b0b29a507bb148450acf5be1f40cc14278dfe2d0cc0effc624a60b",scriptAddress:"addr_test1wzjmpv562pamzjz9pt84hc05pnq5y7xlutgvcrhlccj2vzc4r5tsq"},
+ 2592000000:{policy:"427435c967d0411e8ce7e5632976d9adbdd841b59b7dccad9f43c35c",scriptAddress:"addr_test1wpp8gdwfvlgyz85vuljkx2tkmxkmmkzpkkdhmn9dnapuxhqc40wrj"}
+};
+export function assertPinnedAutopayTerms(terms){
+ const expected=pinnedPolicies[terms?.periodMs];
+ if(!expected||terms.policy!==expected.policy||terms.scriptAddress!==expected.scriptAddress)throw Error("Unknown autopay policy/version");
+ return true;
+}
+export function assertAutopayWalletIntent(quote,terms,intent,wallet,payerAddress){
+ assertPinnedAutopayTerms(terms);
+ const body=Serialization.Transaction.fromCbor(quote.unsignedCbor).body(),unit=terms.policy+quote.vaultId;
+ const opening=intent.action==='autopay-open';
+ const mint=body.mint(),outputs=body.outputs(),change=out=>out.toCore().address===payerAddress&&!out.amount().multiasset()?.size&&!out.datum()&&!out.scriptRef();
+ const key=i=>i.transactionId()+'#'+i.index().toString();
+ const known=new Set(wallet.utxos.map(raw=>key(Serialization.TransactionUnspentOutput.fromCbor(raw).input())));
+ const foreign=body.inputs().values().filter(i=>!known.has(key(i)));
+ if(!mint||mint.size!==1||mint.get(unit)!==(opening?1n:-1n)||foreign.length!==(opening?0:1)||
+    body.withdrawals()?.size||body.certs()?.size()||body.update()||body.votingProcedures()||body.proposalProcedures()?.size()||body.donation())
+   throw Error("Unexpected authorization transaction");
+ if(opening){
+   const vaults=outputs.filter(out=>out.toCore().address===terms.scriptAddress);
+   if(vaults.length!==1||outputs.some(out=>out!==vaults[0]&&!change(out)))throw Error("Unexpected authorization output");
+   const vault=vaults[0],assets=vault.amount().multiasset();
+   if(vault.amount().coin()!==BigInt(quote.depositLovelace)||assets?.size!==1||assets.get(unit)!==1n)
+     throw Error("Authorization funding mismatch");
+   const fields=(data,length)=>{const c=data?.asConstrPlutusData();if(!c||c.getAlternative()!==0n||c.getData().getLength()!==length)throw Error("Authorization datum mismatch");return c.getData();};
+   const bytes=(data)=>Array.from(data?.asBoundedBytes()??[],byte=>byte.toString(16).padStart(2,'0')).join('');
+   const n=(data)=>data?.asInteger();
+   const outer=fields(vault.datum()?.asInlineData(),4),v=fields(outer.get(0),10);
+   const refund=fields(v.get(1),2),refundPayment=bytes(fields(refund.get(0),1).get(0));
+   const refundStake=bytes(fields(fields(fields(refund.get(1),1).get(0),1).get(0),1).get(0));
+   const payer=wallet.changeAddress;
+   if(!/^00[0-9a-f]{112}$/.test(payer)||bytes(v.get(0))!==payer.slice(2,58)||refundPayment!==payer.slice(2,58)||refundStake!==payer.slice(58)||
+      bytes(v.get(3))!==intent.shop||n(v.get(4))!==BigInt(['sPlus','sPro','sUltra'].indexOf(intent.tier))||
+      n(v.get(5))!==BigInt(intent.lovelace)||n(v.get(6))!==BigInt(intent.cycles)||n(v.get(7))!==BigInt(quote.firstDue)||
+      n(v.get(8))!==BigInt(quote.expiresAt)||bytes(outer.get(1))!==quote.vaultId||n(outer.get(2))!==0n||n(outer.get(3))!==n(v.get(7)))
+     throw Error("Authorization datum does not match user intent");
+ }else if(intent.action==='autopay-cancel'){
+   if(quote.vaultId!==intent.vaultId||outputs.some(out=>!change(out))||
+      outputs.filter(out=>out.amount().coin()===BigInt(quote.refundLovelace)).length!==1)
+     throw Error("Refund must return to original member wallet");
+ }else throw Error("Unknown autopay action");
+ return true;
+}
