@@ -19,7 +19,7 @@ export const maxCollateralRisk = 2_000_000n;
 const depth = 6;
 const validitySlots = 90;
 export const chargeValiditySlots = 120;
-export const chargeQuoteMarginSlots = 35;
+export const chargeQuoteMarginSlots = 50;
 const base = 'https://preprod.koios.rest/api/v1/';
 const conflict = code => Object.assign(Error(code),{code});
 const matches = (pattern,value) => typeof value==='string' && pattern.test(value);

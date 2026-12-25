@@ -271,6 +271,8 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal((await call('charge-quote',chargeInput)).code,'autopay-state-changed');
   epoch=333;protocolEpochChange=false;utxoStateOverride=true;
   assert.equal((await call('charge-quote',chargeInput)).code,'autopay-state-changed');
+  utxoStateOverride='false';
+  assert.equal((await call('charge-quote',chargeInput)).code,'autopay-state-changed');
   utxoStateOverride=null;now=draft.expiresAt-20_000;
   assert.equal((await call('charge-quote',chargeInput)).code,'autopay-quote-stale');
   // Old verified tip may be within provider tolerance, but a short residual

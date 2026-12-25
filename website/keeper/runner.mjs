@@ -3,7 +3,7 @@ const maxAttempts=3;
 const dailyCap=8;
 const slotMargin=120;
 const chargeValiditySlots=120;
-const prePersistMargin=35;
+const prePersistMargin=50;
 const preSendMargin=15;
 const safeTime=number=>Number.isSafeInteger(number)&&number>=0;
 const id=value=>typeof value==='string'&&hexId.test(value);
