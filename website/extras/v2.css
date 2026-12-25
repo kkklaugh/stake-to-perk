@@ -969,3 +969,10 @@ body.v2-shell #pay-method-continue{width:100%;min-height:48px;border:0;border-ra
 @media(max-width:400px){body.v2-shell .pay-authorize-dialog{padding:18px;gap:12px}}
 body.v2-shell .pay-method-scheme small{color:#d9ead5}
 body.v2-shell #pay-method-continue{justify-content:center;text-align:center}
+
+/* Clear separation between paid access and refundable authorization. */
+.autopay-facts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 10px;margin:0;padding:12px;background:#e7f0e8;border-radius:13px;font-size:.77rem;color:#315e4b}
+.autopay-facts dt{min-width:0;overflow-wrap:anywhere}
+.autopay-facts dd{margin:0;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body.v2-shell .autopay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}
+body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-align:center}
