@@ -23,7 +23,7 @@ export function keeperKey(bytes) {
   // A dedicated, unregistered test address. Reuse this public key hash in its
   // stake component to obtain a CIP-30 base address without a second secret.
   const address=cst.serializeAddress({pubKeyHash:payment,stakeCredentialHash:payment},0);
-  return {address,changeAddress:'00'+payment+payment,witness:hash=>witness(privateKey,raw,hash)};
+  return {address,payment,changeAddress:'00'+payment+payment,witness:hash=>witness(privateKey,raw,hash)};
 }
 
 export function assertRecoveryBody(packet,latest,policy,refundLovelace) {
@@ -74,8 +74,8 @@ export function createPreprodLedger({period,fetcher=fetch,now=Date.now}) {
   return {chain,reads,request};
 }
 
-export function createPreprodKeeper({key,fetcher=fetch,now=Date.now}) {
-  const {chain,reads,request}=createPreprodLedger({period:300_000,fetcher,now});
+export function createPreprodKeeper({key,period=300_000,fetcher=fetch,now=Date.now}) {
+  const {chain,reads,request}=createPreprodLedger({period,fetcher,now});
 
   async function prepare(row,latest,head) {
     if (!key) throw Error('keeper-key-required');
@@ -116,5 +116,11 @@ export function createPreprodKeeper({key,fetcher=fetch,now=Date.now}) {
     return hash;
   }
 
-  return {chain,prepare,submit};
+  async function funded() {
+    if (!key) return false;
+    const inputs=(await reads.utxos([key.address])).get(key.address)??[];
+    const amounts=inputs.filter(({output})=>output.amount.length===1&&output.amount[0].unit==='lovelace'&&!output.dataHash&&!output.plutusData&&!output.scriptRef&&!output.scriptHash).map(({output})=>BigInt(output.amount[0].quantity)).sort((a,b)=>a>b?-1:a<b?1:0);
+    return amounts.length>=2&&amounts[1]>=5_000_000n&&amounts[0]>=6_000_000n;
+  }
+  return {chain,prepare,submit,funded,keeperPayment:key?.payment??null};
 }

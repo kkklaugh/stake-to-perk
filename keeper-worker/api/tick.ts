@@ -1,0 +1,32 @@
+import {handleSchedule} from '@vercel/schedules';
+import {getVercelOidcToken} from '@vercel/oidc';
+import {workerConfig,durableTick} from '../durable.mjs';
+import {redisJournal} from '../redis.mjs';
+import {privateJournal} from '../blob.mjs';
+import {createPreprodKeeper,keeperKey} from '../generated/ledger.mjs';
+export const POST=handleSchedule(async metadata=>{
+ if(metadata.name!=='dyad-preprod-keeper')throw Error('keeper-schedule');
+ try{
+  const config=workerConfig();
+  const raw=process.env.DYAD_KEEPER_PRIVATE_KEY_PEM;
+  // Dry-run may use the separate test key to check funding but cannot submit.
+  const key=raw?keeperKey(Buffer.from(raw.replaceAll('\\n','\n'))):null;
+  if(config.submitEnabled&&!key)throw Error('keeper-key');
+  if(key&&(!/^addr_test1[0-9a-z]+$/.test(process.env.DYAD_KEEPER_EXPECTED_FEE_ADDRESS??'')||key.address!==process.env.DYAD_KEEPER_EXPECTED_FEE_ADDRESS))throw Error('keeper-key-address');
+  const oidcToken=await getVercelOidcToken();
+  if(!oidcToken)throw Error('keeper-store');
+  const store=config.adapter==='redis'?redisJournal({url:process.env.DYAD_KEEPER_REDIS_REST_URL,token:process.env.DYAD_KEEPER_REDIS_REST_TOKEN,keyHex:process.env.DYAD_KEEPER_JOURNAL_AES_KEY,path:config.path}):privateJournal({...config,oidcToken});
+  const keeper=createPreprodKeeper({key,period:config.period});
+
+  const request=async(path,input)=>{
+   if(path!=='/api/v2/autopay/keeper-vaults')throw Error('keeper-route');
+   const headers={'content-type':'application/json',origin:config.origin,'x-dyad-keeper-token':config.token};
+   // Staging-normal needs the dedicated worker project explicitly trusted by Preview.
+   if(config.mode==='staging-normal')headers['x-vercel-trusted-oidc-idp-token']=oidcToken;
+   const r=await fetch(config.origin+path,{method:'POST',headers,body:JSON.stringify(input),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+   if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error('keeper-directory');
+   return await r.json();
+  };
+  return await durableTick({store,keeper,config,request});
+ }catch{throw Error('keeper-scheduled-run-failed');}
+});
