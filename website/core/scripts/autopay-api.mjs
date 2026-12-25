@@ -1,6 +1,6 @@
 import {hash32,index,isSelf,merchantId,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
 
-export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions)$/;
+export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions|keeper-vaults)$/;
 const maxVaults=160;
 const maxWalletVaults=10;
 const ticketTTL=120_000;
@@ -19,6 +19,8 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
   const {terms}=autopay;
   const rows = state => (state.autopayVaults??[]).filter(row=>row.periodMs===terms.periodMs);
   const quotePurpose='autopay-quote-v1';
+  const recoveryReceipt=(vaultId,openTxHash)=>({version:1,network:'preprod',scheme:terms.scheme,
+    periodMs:terms.periodMs,policy:terms.policy,scriptAddress:terms.scriptAddress,vaultId,openTxHash});
   const getMerchantOffer=(state,input)=>{
     const merchant=state.shops.find(s=>s.id===input.shop && s.public);
     const offer=merchant?.payOffers?.find(o=>o.id===input.tier && o.enabled!==false);
@@ -78,13 +80,24 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
     const proof=await autopay.observe(row.id);
     if (!known(proof,row)) throw Error('autopay-authentication');
     const view=autopay.display(row.id,proof);
-    return {...view,shop:row.shop,pendingTxHash:proof.latest?null:row.txHash,
+    return {...view,shop:row.shop,openTxHash:row.txHash,recoveryReceipt:recoveryReceipt(row.id,row.txHash),pendingTxHash:proof.latest?null:row.txHash,
       state:!proof.latest && proof.head.slot>row.until+120?'opening-expired':view.state};
   }
 
   async function handle(action,input,origin) {
     try {
       if (action==='terms') return reply(terms);
+      if (action==='keeper-vaults') {
+        if (!terms.testMode) return reject('autopay-not-found',404);
+        if (input.after!=null && !format(hash32,input.after)) return reject('bad-request');
+        const {state}=await read();
+        const eligible=rows(state).filter(row=>input.after==null||row.id>input.after)
+          .sort((left,right)=>left.id.localeCompare(right.id));
+        const page=eligible.slice(0,8);
+        return reply({policy:terms.policy,periodMs:terms.periodMs,
+          next:eligible.length>page.length?page.at(-1).id:null,
+          vaults:page.map(({id,txHash,until})=>({vaultId:id,openTxHash:txHash,expiresAtSlot:until}))});
+      }
       if (action==='assemble') {
         const claim=open(quotePurpose,input.ticket,origin);
         if (!claim || claim.policy!==terms.policy || !format(hash32,claim.vaultId)) return reject('preview-expired',409);
@@ -99,7 +112,8 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
           const error=await reserveOpen(claim,head);
           if (error) return reject(error,409);
         }
-        return reply({action:claim.action,vaultId:claim.vaultId,txHash:claim.preview.txHash,signedCbor});
+        return reply({action:claim.action,vaultId:claim.vaultId,txHash:claim.preview.txHash,signedCbor,
+          ...(claim.action==='open'?{recoveryReceipt:recoveryReceipt(claim.vaultId,claim.preview.txHash)}:{})});
       }
       if (action==='positions') {
         const {state}=await read();

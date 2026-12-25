@@ -62,7 +62,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,keeperAccess}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -207,8 +207,9 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     const url = new URL(req.url);
     const autopayRoute=autopayPath.exec(url.pathname);
     if (autopayRoute) {
-      if (!autopay) return reject('autopay-disabled',503);
       const action=autopayRoute[1];
+      if (action==='keeper-vaults' && !keeperAccess?.(req,url.origin)) return reject('autopay-not-found',404);
+      if (!autopay) return reject('autopay-disabled',503);
       const method=action==='terms'?'GET':'POST';
       if (req.method!==method) return reject('method',405);
       if (method==='GET') return autopay(action,{},url.origin);

@@ -3,6 +3,9 @@ import {generateKeyPairSync,sign} from 'node:crypto';
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
 import {cst,DEFAULT_PROTOCOL_PARAMETERS,DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST,deserializeDatum,TxBuilder}
   from '../../off-chain/node_modules/@meshsdk/core/dist/index.js';
+import {createPreprodKeeper,keeperKey} from '../keeper/preprod.mjs';
+import {createRecovery} from '../keeper/recovery.mjs';
+import {initialJournal,runCycle} from '../keeper/runner.mjs';
 import {createEvergreen,emptyEvergreen} from '../core/scripts/evergreen-core.mjs';
 import {createAutopayChain,periodNormal,periodTest,vaultIdFor} from '../.work/off-chain/scripts/autopay-chain.mjs';
 
@@ -11,13 +14,14 @@ const timing=new TxBuilder({network:'preprod',evaluator:null});
 const address=({payment,stake})=>cst.serializeAddress({pubKeyHash:payment,stakeCredentialHash:stake},0);
 const hash=value=>Buffer.from(blake2b(value,{dkLen:28})).toString('hex');
 
-function syntheticWallet(seed) {
+function syntheticWallet(seed,dedicated=false) {
   const {publicKey,privateKey}=generateKeyPairSync('ed25519');
   const raw=publicKey.export({type:'spki',format:'der'}).subarray(-32);
-  const identity={payment:hash(raw),stake:seed.repeat(28)};
+  const payment=hash(raw);
+  const identity={payment,stake:dedicated?payment:seed.repeat(28)};
   const changeAddress=address(identity);
   const utxos=[['44','90000000'],['55','7000000']].map(([input,coin],outputIndex)=>({
-    input:{txHash:input.repeat(32),outputIndex},
+    input:{txHash:(seed+input).repeat(16),outputIndex},
     output:{address:changeAddress,amount:[{unit:'lovelace',quantity:coin}]}
   }));
   const snapshot={
@@ -27,11 +31,11 @@ function syntheticWallet(seed) {
         {address:output.address,value:{coins:BigInt(output.amount[0].quantity)}}]).toCbor())
   };
   const witness=txHash=>'a10081825820'+raw.toString('hex')+'5840'+sign(null,Buffer.from(txHash,'hex'),privateKey).toString('hex');
-  return {identity,snapshot,utxos,witness};
+  return {identity,snapshot,utxos,witness,...(dedicated?{key:keeperKey(privateKey.export({format:'pem',type:'pkcs8'}))}:{})};
 }
 
 const member=syntheticWallet('11');
-const keeper=syntheticWallet('22');
+const keeper=syntheticWallet('22',true);
 const merchant=syntheticWallet('33');
 const reads={
   utxos:async addresses=>new Map(addresses.map(a=>[a,[member,keeper,merchant].find(w=>w.utxos[0].output.address===a).utxos]))
@@ -63,11 +67,20 @@ for (const period of [periodTest,periodNormal]) {
   }};
   let live;
   const protocolSnapshot=async()=>({params:DEFAULT_PROTOCOL_PARAMETERS,costModels:[DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST]});
+  const protocolWire={
+    epoch_no:333,min_fee_a:44,min_fee_b:155381,coins_per_utxo_size:4310,max_tx_size:16384,max_val_size:5000,
+    max_block_size:98304,max_bh_size:1100,key_deposit:2000000,pool_deposit:500000000,
+    decentralisation:0,min_pool_cost:'340000000',price_mem:0.0577,price_step:0.0000721,max_tx_ex_mem:'16500000',
+    max_tx_ex_steps:'10000000000',max_block_ex_mem:'80000000',max_block_ex_steps:'40000000000',
+    collateral_percent:150,max_collateral_inputs:3,min_fee_ref_script_cost_per_byte:15,
+    cost_models:{PlutusV1:DEFAULT_V1_COST_MODEL_LIST,PlutusV2:DEFAULT_V2_COST_MODEL_LIST,PlutusV3:DEFAULT_V3_COST_MODEL_LIST}
+  };
   const handler=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:{},store,clock:()=>now,
+    keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='test-only',
     autopayFactory:mac=>(live=createAutopayChain({period,tip,mac,reads,protocolSnapshot,now:()=>now,fetcher:chainFetch}))});
-  async function call(path,payload,group='autopay',requestOrigin=origin) {
+  async function call(path,payload,group='autopay',requestOrigin=origin,auth=false) {
     const res=await handler(new Request(origin+'/api/v2/'+group+'/'+path,payload?
-      {method:'POST',headers:{'content-type':'application/json',origin:requestOrigin},body:JSON.stringify(payload)}:{}));
+      {method:'POST',headers:{'content-type':'application/json',origin:requestOrigin,...(auth?{'x-dyad-keeper-token':'test-only'}:{})},body:JSON.stringify(payload)}:{}));
     return {http:res.status,...await res.json()};
   }
 
@@ -121,35 +134,124 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal(funded.eligible,false);
   assert.equal((await call('charge-quote',{...request,wallet:keeper.snapshot})).code,'autopay-not-due');
 
+  assert.equal(draft.reserveLovelace,'5000000');
+  assert.ok(draft.firstDue>now);
+  assert.equal((await call('keeper-vaults',{})).http,404);
+  assert.equal((await call('keeper-vaults',{},'autopay','https://other.invalid',true)).http,403);
+  let charged,collected,cycle,stopKeeper=false;
+  let preprodFetcher;
   now=draft.firstDue;
-  const charged=await call('charge-quote',{...request,wallet:keeper.snapshot});
-  assert.equal(charged.http,200,JSON.stringify(charged));
-  const collected=await call('assemble',txWitness(keeper,charged));
-  assert.equal(collected.http,200,JSON.stringify(collected));
+  if (period===periodTest) {
+    let journal=initialJournal(),submissions=[],events=[];
+    preprodFetcher=async(url,options)=>{
+      assert.equal(new URL(url).origin,'https://preprod.koios.rest');
+      if (url.endsWith('/tip')) {
+        const head=tip();
+        return Response.json([{abs_slot:head.slot,block_no:head.height,epoch_no:333,block_time:head.blockTime}]);
+      }
+      if (url.includes('/epoch_params?')) return Response.json([protocolWire]);
+      if (url.endsWith('/address_info')) {
+        const [queried]=JSON.parse(options.body)._addresses;
+        const payer=[member,keeper].find(wallet=>wallet.utxos[0].output.address===queried);
+        assert.ok(payer);
+        return Response.json([{address:queried,balance:'97000000',script_address:false,
+          utxo_set:payer.utxos.map(({input,output})=>({tx_hash:input.txHash,tx_index:input.outputIndex,value:output.amount[0].quantity,asset_list:[]}))}]);
+      }
+      if (url.endsWith('/submittx')) {
+        const hex=options.body.toString('hex');
+        assert.equal(options.headers['content-type'],'application/cbor');
+        const tx=cst.Transaction.fromCbor(hex);
+        const txHash=tx.getId();
+        assert.equal(hex,journal.pending.signedCbor);
+        assert.equal(txHash,journal.pending.txHash);
+        assert.ok(tx.body().totalCollateral()>0n);
+        assert.equal(tx.body().collateralReturn().toCore().address,keeper.key.address);
+        submissions.push(hex);
+        if (submissions.length===1) throw Error('simulated timeout');
+        return Response.json(txHash);
+      }
+      return chainFetch(url,options);
+    };
+    const runner=createPreprodKeeper({key:keeper.key,now:()=>now,fetcher:preprodFetcher});
+    cycle=enabled=>runCycle({...runner,allowSubmit:()=>enabled&&!stopKeeper,now:()=>now,journal,
+      readDirectory:after=>call('keeper-vaults',{after},'autopay',origin,true),
+      save:async updated=>{journal=structuredClone(updated);},emit:(event,data)=>events.push({event,...data})});
+    const directory=await call('keeper-vaults',{},'autopay',origin,true);
+    assert.deepEqual(directory.vaults,[{vaultId:request.vaultId,openTxHash:opened.txHash,expiresAtSlot:draft.expiresAtSlot}]);
+    assert.equal((await cycle(false)),'scanned');
+    assert.equal(submissions.length,0);
+    assert.equal(events.at(-1).event,'due');
+    assert.equal((await cycle(true)),'submission-uncertain');
+    assert.equal((await cycle(true)),'awaiting-confirmation');
+    now+=30_000;
+    assert.equal((await cycle(true)),'submitted');
+    assert.equal(submissions.length,2);
+    assert.equal(submissions[0],submissions[1]);
+    charged={vaultId:request.vaultId,action:'charge'};
+    collected={txHash:journal.pending.txHash,signedCbor:submissions[1],http:200};
+  } else {
+    assert.equal((await call('keeper-vaults',{},'autopay',origin,true)).http,404);
+    charged=await call('charge-quote',{...request,wallet:keeper.snapshot});
+    assert.equal(charged.http,200,JSON.stringify(charged));
+    collected=await call('assemble',txWitness(keeper,charged));
+    assert.equal(collected.http,200,JSON.stringify(collected));
+  }
   const paid=miner(charged,collected,vaultOutput);
+  if (cycle) assert.equal(await cycle(true),'awaiting-confirmation');
   assert.ok(paid.some(out=>out.payment_addr.bech32===address(merchant.identity) && out.value==='3000000'));
   const remaining=paid.find(out=>out.asset_list.length);
   assert.equal(remaining.value,'8000000');
   assert.equal((await call('status',request)).eligible,false);
   chainHeight+=6;
+  if (cycle) assert.equal(await cycle(true),'confirmed');
   const valid=await call('status',request);
   assert.equal(valid.state,'active',JSON.stringify(valid));
   assert.equal(valid.eligible,true);
   assert.equal(valid.paidCycles,1);
   assert.equal((await call('cancel-quote',{...request,wallet:keeper.snapshot})).code,'autopay-holder');
-  assert.equal((await call('assemble',txWitness(keeper,charged))).code,'autopay-state-changed');
+  if (!cycle) assert.equal((await call('assemble',txWitness(keeper,charged))).code,'autopay-state-changed');
 
   const challenge=await call('challenge',{operation:'pay-portfolio',address:member.snapshot.changeAddress},'evergreen');
   const pass=await call('prove',{challenge:challenge.challenge,signature:{}},'evergreen');
   const portfolio=await call('positions',{wallet:member.snapshot,accessPass:pass.accessPass});
   assert.equal(portfolio.positions[0].merchantName,'Dyad Test');
+  const [view]=portfolio.positions;
+  assert.equal(view.vaultId,request.vaultId);
+  assert.equal(view.reserveLovelace,'5000000');
+  assert.equal(view.refundableLovelace,'8000000');
+  assert.equal(view.remainingLovelace,'3000000');
+  assert.equal(view.remainingCycles,1);
+  assert.equal(view.lovelace,'3000000');
+  assert.equal(view.nextDue,valid.paidUntil);
+  assert.equal(view.eligible,true);
   assert.equal((await call('positions',{wallet:keeper.snapshot,accessPass:pass.accessPass})).http,403);
 
-  const refund=await call('cancel-quote',{...request,wallet:member.snapshot});
-  assert.equal(refund.http,200,JSON.stringify(refund));
-  assert.equal(refund.refundLovelace,'8000000');
-  const returned=await call('assemble',txWitness(member,refund));
-  assert.equal(returned.http,200,JSON.stringify(returned));
+  let refund,returned;
+  if (preprodFetcher) {
+    stopKeeper=true;
+    assert.deepEqual(view.recoveryReceipt,opened.recoveryReceipt);
+    assert.deepEqual(Object.keys(opened.recoveryReceipt).sort(),
+      ['network','openTxHash','periodMs','policy','scheme','scriptAddress','vaultId','version']);
+    // Establish a new recovery instance with no app session, reservation lookup or directory access.
+    const source=JSON.parse(JSON.stringify(opened.recoveryReceipt));
+    const recovery=createRecovery(source,{fetcher:preprodFetcher,now:()=>now});
+    assert.throws(()=>createRecovery({...source,network:'mainnet'}),/recovery-receipt/);
+    assert.throws(()=>createRecovery({...source,periodMs:periodNormal}),/recovery-policy/);
+    await assert.rejects(()=>recovery.quote(keeper.snapshot),/recovery-holder/);
+    const packet=await recovery.quote(member.snapshot);
+    refund=packet.summary;
+    assert.equal(refund.refundLovelace,'8000000');
+    assert.equal(refund.reserveLovelace,'5000000');
+    assert.ok(BigInt(refund.feeLovelace)>0n);
+    await assert.rejects(()=>recovery.assemble(packet,keeper.witness(refund.txHash)),/sign every required input/);
+    returned=await recovery.assemble(JSON.parse(JSON.stringify(packet)),member.witness(refund.txHash));
+  } else {
+    refund=await call('cancel-quote',{...request,wallet:member.snapshot});
+    assert.equal(refund.http,200,JSON.stringify(refund));
+    assert.equal(refund.refundLovelace,'8000000');
+    returned=await call('assemble',txWitness(member,refund));
+    assert.equal(returned.http,200,JSON.stringify(returned));
+  }
   const cancellation=miner(refund,returned,remaining);
   assert.ok(cancellation.some(out=>out.payment_addr.bech32===address(member.identity) && out.value==='8000000'));
   chainHeight+=6;

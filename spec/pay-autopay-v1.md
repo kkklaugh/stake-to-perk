@@ -80,9 +80,10 @@ Receipt states include `awaiting-index`, `opening-expired`,
 and `cancelled`. For clarity, a paid period can still be valid when the vault
 is completed or cancelled. A public vault receipt alone does not authenticate
 the visitor. For member-specific UI, use the authenticated portfolio.
-An upstream failure is HTTP 503. The service does not sign, submit, schedule,
-or run a keeper. A deployed keeper can build and submit the due charge with
-its own Preprod credentials while the member is offline. After the charge
+An upstream failure is HTTP 503. The web service does not sign, submit or schedule charges. The standalone
+[staging keeper](pay-autopay-keeper.md) can build and submit due charges
+with its own Preprod credentials while the member is offline. That runbook
+also covers independent recovery from an exported receipt. After the charge
 deadline a keeper cannot charge. No real keys are needed to run local tests.
 
 ## Pay portfolio login

@@ -1,3 +1,4 @@
+import {timingSafeEqual} from 'node:crypto';
 import {createAutopayChain,periodNormal,periodTest} from './autopay-chain.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
@@ -12,6 +13,7 @@ const catalogPath = 'dyad-evergreen-preprod/catalog-v1.json';
 const storeId = value => /^(?:store_)?[A-Za-z0-9_-]{8,80}$/.test(value??'') ? value.replace(/^store_/,'') : null;
 const unavailable = () => Response.json({code:'directory-unavailable'},{status:503,headers:{'cache-control':'no-store'}});
 function unavailableStore(){throw Error('directory-store');}
+const keeperToken = /^[a-f0-9]{64}$/;
 const disabledStore = {read:unavailableStore,write:unavailableStore};
 
 export async function evergreen(req) {
@@ -42,7 +44,16 @@ export async function evergreen(req) {
     // The short clock can only be selected in the isolated Preview environment.
     const autopayFactory=env.DYAD_AUTOPAY_ENABLED==='1'&&!(live&&env.DYAD_AUTOPAY_TEST_PERIOD==='1') ?
       mac=>createAutopayChain({period:preview&&env.DYAD_AUTOPAY_TEST_PERIOD==='1'?periodTest:periodNormal,tip:chain.tip,mac}) : undefined;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory})(req);
+    const token=env.DYAD_AUTOPAY_KEEPER_TOKEN;
+    const keeperAccess=preview && oidc && env.VERCEL_GIT_COMMIT_REF==='staging' &&
+      env.DYAD_AUTOPAY_TEST_PERIOD==='1' && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
+      keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET ?
+      (request,requestOrigin)=>{
+        const supplied=request.headers.get('x-dyad-keeper-token');
+        return requestOrigin===origin && keeperToken.test(supplied??'') &&
+          timingSafeEqual(Buffer.from(supplied,'hex'),Buffer.from(token,'hex'));
+      } : undefined;
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,keeperAccess})(req);
   } catch { return unavailable(); }
 }
 
