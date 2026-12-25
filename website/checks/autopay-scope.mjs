@@ -40,9 +40,17 @@ assert.notEqual(monthly.path,old);assert.notEqual(monthly.path,normal.path);asse
 for(const [bad,origin] of [[monthlyEnv,stageOrigin],[monthlyEnv,undefined],[{...monthlyEnv,VERCEL_GIT_COMMIT_REF:'staging'},canonicalPreprod],
  [{...monthlyEnv,DYAD_AUTOPAY_TEST_PERIOD:'1'},canonicalPreprod],[{...monthlyEnv,DYAD_AUTOPAY_CATALOG_NAMESPACE:undefined},canonicalPreprod],
  [{...monthlyEnv,DYAD_AUTOPAY_ENABLED:'0'},canonicalPreprod]])assert.equal(scope(bad,origin).allowed,false);
-const marker={version:1,network:'preprod',namespace:ns,periodMs:normalPeriodMs,sourcePath:old,sourceSha256:'a'.repeat(64)};
+const marker={version:1,network:'preprod',namespace:ns,periodMs:normalPeriodMs,sourcePath:old,sourceSha256:'a'.repeat(64),sourceETag:'"fixture-original-strong-etag"'};
 const migrated={releaseMigration:marker,shops:[],consumed:[],joins:[]};
 assert.equal(requireMonthlyCatalog(migrated,monthly),migrated);
+assert.equal(requireMonthlyCatalog({...migrated,releaseMigration:{...marker,sourceETag:'bare-storage-tag'}},monthly).releaseMigration.sourceETag,'bare-storage-tag');
+for(const sourceETag of [undefined,null,'','W/"weak"','"bad\"tag"','"multi","list"','with space','line\nfeed','a'.repeat(257)]) {
+ assert.throws(()=>requireMonthlyCatalog({...migrated,releaseMigration:{...marker,sourceETag}},monthly),/monthly-catalog-marker/);
+}
+const oldMarker={...marker};delete oldMarker.sourceETag;
+assert.equal(requireMonthlyCatalog({...migrated,releaseMigration:oldMarker},{...monthly,memberFee:false}).releaseMigration,oldMarker);
+assert.equal(requireMonthlyCatalog({},fee).releaseMigration,undefined);
+assert.equal(requireMonthlyCatalog({},freeze).releaseMigration,undefined);
 assert.throws(()=>requireMonthlyCatalog({},monthly),/monthly-catalog-marker/);
 assert.throws(()=>requireMonthlyCatalog({...migrated,autopayVaults:[{periodMs:testPeriodMs}]},monthly),/monthly-catalog-marker/);
 assert.throws(()=>requireMonthlyCatalog({...migrated,releaseMigration:{...marker,namespace:'e'.repeat(32)}},monthly),/monthly-catalog-marker/);

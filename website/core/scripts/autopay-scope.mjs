@@ -46,12 +46,19 @@ export function evergreenAutopayScope(env,origin) {
 
 // The migrator adds this marker to the exact preserved production catalog.
 // Missing catalog MUST NOT bootstrap as an empty public catalog.
+// The private Blob SDK may provide a quoted HTTP strong ETag or a bare
+// canonical opaque tag. Require one exact non-weak value, not a list/control.
+function strongMigrationETag(value) {
+ if(typeof value!=='string'||value.length>256||!value||value.startsWith('W/'))return false;
+ return /^"[!#-~]+"$/.test(value)||/^[A-Za-z0-9._:-]+$/.test(value);
+}
 export function requireMonthlyCatalog(state,scope) {
  if(!scope.migrated)return state;
  const m=state?.releaseMigration;
  if(!m||m.version!==1||m.network!=='preprod'||m.namespace!==scope.namespace||
     m.periodMs!==normalPeriodMs||m.sourcePath!==legacyCatalogPath||
     !/^[a-f0-9]{64}$/.test(m.sourceSha256??'')||
+    (scope.memberFee===true&&!strongMigrationETag(m.sourceETag))||
     !Array.isArray(state.autopayVaults??[])||
     (state.autopayVaults??[]).some(row=>row.periodMs!==normalPeriodMs))throw Error('monthly-catalog-marker');
  return state;
