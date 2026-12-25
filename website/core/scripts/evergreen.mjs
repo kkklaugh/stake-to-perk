@@ -1,5 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
-import {createAutopayChain} from './autopay-chain.mjs';
+import {createAutopayChain,memberFeeScheme} from './autopay-chain.mjs';
 import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
 import {createAutopayHealth,createAutopayHealthBridge} from './autopay-health.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
@@ -22,14 +22,15 @@ export async function evergreen(req) {
   const preview=env.VERCEL_ENV==='preview';
   const live=env.VERCEL_ENV==='production';
   const normalPreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-normal';
+  const feePreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-member-fee';
   const {origin,protocol}=new URL(req.url);
   const scope=evergreenAutopayScope(env,origin);if(!scope.allowed)return unavailable();
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
   if(scope.readOnly&&!freezeReadOnlyRequest(req))return Response.json({code:'maintenance'},{status:503,headers:{'cache-control':'no-store'}});
-  const key=normalPreview?env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET:preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
+  const key=feePreview?env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET:normalPreview?env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET:preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
   if (!/^[a-f0-9]{64}$/.test(key??'') || key===env.DYAD_CATALOG_SIGNING_SECRET ||
-      (preview && key===env.DYAD_EVERGREEN_SECRET) || (normalPreview&&key===env.DYAD_EVERGREEN_PREVIEW_SECRET) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
+      (preview && key===env.DYAD_EVERGREEN_SECRET) || (normalPreview&&key===env.DYAD_EVERGREEN_PREVIEW_SECRET) || (feePreview&&(key===env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET||key===env.DYAD_EVERGREEN_PREVIEW_SECRET)) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
 
   // Production reuses the independently authorized catalog store under a separate path.
   // Preview requires that canonical ID for comparison and never inherits it for writes.
@@ -47,17 +48,18 @@ export async function evergreen(req) {
     // All routes, including independent keeper and cancellation, use a validated
     // migrated catalog; no missing-file fallback or unvalidated first write.
     if(scope.migrated)await store.read();
-    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(normalPreview?env.DYAD_PARTNER_NORMAL_PREVIEW_CONFIG:preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
+    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(feePreview?env.DYAD_PARTNER_MEMBER_FEE_PREVIEW_CONFIG:normalPreview?env.DYAD_PARTNER_NORMAL_PREVIEW_CONFIG:preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
     const secret=Buffer.from(key,'hex');
     const chain=evergreenChain(fetch,Date.now,secret);
     // The short clock can only be selected in the isolated Preview environment.
     const autopayFactory=scope.enabled ?
-      mac=>createAutopayChain({period:scope.periodMs,tip:chain.tip,mac}) : undefined;
-    const token=live?env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN:normalPreview?env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN:env.DYAD_AUTOPAY_KEEPER_TOKEN;
+      mac=>createAutopayChain({period:scope.periodMs,...(scope.memberFee?{version:memberFeeScheme}:{}),tip:chain.tip,mac}) : undefined;
+    const legacyAutopayFactory=scope.enabled&&scope.memberFee ? mac=>createAutopayChain({period:scope.periodMs,tip:chain.tip,mac}) : undefined;
+    const token=live?env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN:feePreview?env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN:normalPreview?env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN:env.DYAD_AUTOPAY_KEEPER_TOKEN;
     const keeperAccess=scope.enabled && oidc && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
-      keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_EVERGREEN_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET &&
+      keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_EVERGREEN_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET &&
       (!live||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN) &&
-      (!normalPreview||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN) ?
+      (!normalPreview||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN) && (!feePreview||token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN) ?
       (request,requestOrigin)=>{
         const supplied=request.headers.get('x-dyad-keeper-token');
         return requestOrigin===origin && keeperToken.test(supplied??'') &&
@@ -71,7 +73,7 @@ export async function evergreen(req) {
     const healthToken=env.DYAD_AUTOPAY_HEALTH_TOKEN;
     const distinctHealthToken=healthToken!==token&&healthToken!==key&&healthToken!==env.DYAD_EVERGREEN_PREVIEW_SECRET&&
       healthToken!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET&&healthToken!==env.DYAD_CATALOG_SIGNING_SECRET&&
-      healthToken!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&healthToken!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN&&
+      healthToken!==env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN&&healthToken!==env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET&&healthToken!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&healthToken!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN&&
       healthToken!==env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN;
     // Explicit bridge config is fail closed; a malformed or unavailable bridge
     // must not silently switch to an older Redis path.
@@ -82,7 +84,7 @@ export async function evergreen(req) {
       if(!health||!keeperAccess)return false;
       try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
     }:()=>scope.enrollment;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed})(req);
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed})(req);
   } catch { return unavailable(); }
 }
 

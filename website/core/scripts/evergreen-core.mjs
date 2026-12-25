@@ -62,7 +62,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -199,7 +199,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   }
 
   const autopayChain=autopayFactory&&autopayFactory(mac);
-  const autopayAccounting=createAutopayAccounting({autopay:autopayChain,mac});
+  const autopayAccounting=createAutopayAccounting({autopay:autopayChain,legacyAutopay:legacyAutopayFactory&&legacyAutopayFactory(mac),mac});
   const manualBlocks=(state,shop,member)=>manualPayBlocks(state,shop,member,mac,clock());
   const pay=createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting,recurringOnly:Boolean(autopayChain)&&!allowLegacyManualForMigrationFixture});
   const partnerApi=createPartnerApi({config:partnerConfig,secret,read,consume,verifyProof,chain,clock});

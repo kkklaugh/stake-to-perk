@@ -1,3 +1,4 @@
+export const memberFeePreviewOrigin='https://stake-to-perk-preprod-git-staging-member-fee-uni-ser-vity.vercel.app';
 export const canonicalPreprod='https://stake-to-perk-preprod.vercel.app';
 export const legacyCatalogPath='dyad-evergreen-preprod/catalog-v1.json';
 export const normalPeriodMs=2_592_000_000;
@@ -19,10 +20,16 @@ export function evergreenAutopayScope(env,origin) {
    return result(legacyCatalogPath,{readOnly:true});
   if(!['monthly','maintenance'].includes(mode)||!enabled||!namespacePattern.test(ns??''))return denied;
   const path='dyad-evergreen-autopay-production/'+ns+'/catalog-v1.json';
-  return result(path,{enabled:true,periodMs:normalPeriodMs,migrated:true,namespace:ns,
+  return result(path,{enabled:true,periodMs:normalPeriodMs,migrated:true,memberFee:true,namespace:ns,
    enrollment:mode==='monthly'&&env.DYAD_AUTOPAY_ENROLLMENT==='1'});
  }
  if(!preview||origin===canonicalPreprod||env.DYAD_AUTOPAY_RELEASE_MODE)return denied;
+ if(env.VERCEL_GIT_COMMIT_REF==='staging-member-fee'){
+  if(!enabled||env.DYAD_AUTOPAY_TEST_PERIOD!=='0'||!namespacePattern.test(ns??'')||
+     origin!==memberFeePreviewOrigin||origin!==env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_ORIGIN)return denied;
+  return result('dyad-evergreen-autopay-staging-member-fee/'+ns+'/catalog-v1.json',
+    {enabled:true,periodMs:normalPeriodMs,namespace:ns,memberFee:true,enrollment:env.DYAD_AUTOPAY_ENROLLMENT==='1'});
+ }
  if(env.VERCEL_GIT_COMMIT_REF==='staging-normal'){
   if(!enabled||env.DYAD_AUTOPAY_TEST_PERIOD!=='0'||!namespacePattern.test(ns??'')||
      !origin||origin!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN||

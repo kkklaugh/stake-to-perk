@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {evergreenAutopayScope as scope,canonicalPreprod,legacyCatalogPath,normalPeriodMs,testPeriodMs,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from '../core/scripts/autopay-scope.mjs';
+import {memberFeePreviewOrigin,evergreenAutopayScope as scope,canonicalPreprod,legacyCatalogPath,normalPeriodMs,testPeriodMs,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from '../core/scripts/autopay-scope.mjs';
 const ns='d'.repeat(32),old=legacyCatalogPath,stageOrigin='https://stage-fixture.vercel.app';
 const preview={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging'};
 const isolated={...preview,DYAD_AUTOPAY_CATALOG_NAMESPACE:ns};
@@ -18,6 +18,12 @@ assert.equal(normal.periodMs,normalPeriodMs);assert.equal(normal.enrollment,true
 assert.notEqual(normal.path,scope(enabled,stageOrigin).path);assert.notEqual(normal.path,old);
 assert.equal(scope(normalStage,stageOrigin).allowed,false);
 assert.equal(scope({...normalStage,DYAD_AUTOPAY_TEST_PERIOD:'1'},normalStage.DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN).allowed,false);
+const feeStage={...normalStage,VERCEL_GIT_COMMIT_REF:'staging-member-fee',DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_ORIGIN:memberFeePreviewOrigin};
+const fee=scope(feeStage,memberFeePreviewOrigin);
+assert.equal(fee.memberFee,true);assert.equal(fee.periodMs,normalPeriodMs);assert.equal(fee.enrollment,true);
+assert.notEqual(fee.path,normal.path);assert.equal(scope(feeStage,normalStage.DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN).allowed,false);
+assert.equal(scope({...feeStage,DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_ORIGIN:stageOrigin},stageOrigin).allowed,false);
+assert.equal(scope({...feeStage,DYAD_AUTOPAY_TEST_PERIOD:'1'},memberFeePreviewOrigin).allowed,false);
 const prod={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'main'};
 assert.equal(scope(prod,canonicalPreprod).allowed,false);
 const freeze=scope({...prod,DYAD_AUTOPAY_RELEASE_MODE:'freeze'},canonicalPreprod);

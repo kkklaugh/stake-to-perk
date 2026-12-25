@@ -57,11 +57,11 @@ export function assertRecoveryBody(packet,latest,policy,refundLovelace) {
       mint?.size!==1 || mint.get(policy+latest.state.vaultId)!==-1n || refunds.length!==1) throw Error('recovery-preview');
 }
 
-export function createPreprodLedger({period,fetcher=fetch,now=Date.now}) {
+export function createPreprodLedger({period,version,fetcher=fetch,now=Date.now}) {
   const request=async(path,options={})=>fetcher(base+path,{...options,cache:'no-store',
     redirect:'error',signal:AbortSignal.timeout(timeout)});
   const reads=createKoiosPreprodReads((url,options)=>fetcher(url,{...options,redirect:'error'}));
-  const chain=createAutopayChain({period,reads,now,fetcher:(url,options)=>fetcher(url,{...options,redirect:'error'}),
+  const chain=createAutopayChain({period,version,reads,now,fetcher:(url,options)=>fetcher(url,{...options,redirect:'error'}),
     tip:async()=>{
       const res=await request('tip');
       if (!res.ok) throw Error('keeper-index');
