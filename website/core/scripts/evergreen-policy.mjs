@@ -16,6 +16,8 @@ export const validTierLovelace = value => typeof value==='string' && decimal.tes
   BigInt(value)>=2_000_000n && BigInt(value)<=1_000_000_000_000n;
 export const stakeLovelace = offer => offer.lovelace ?? getTier(offer.id).lovelace;
 export const stakeOffer = (offers,id) => offers.find(x=>x.id===id && x.enabled!==false);
+// Missing is a legacy catalog row and must be checked conservatively for old positions.
+export const observesStake = shop => shop.hadStake!==false || shop.offers.some(o=>o.enabled!==false);
 
 // Original fixed markers stay readable. The versioned native marker binds the exact new amount.
 export function stakeMarkerAmount(mark) {

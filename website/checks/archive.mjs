@@ -35,7 +35,7 @@ for(const p of ['member-gate/prefill','member-gate/readiness','google-wallet/con
 assert.equal((await api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path=/api/v2/directory/update',{
  method:'POST',headers:{origin:'https://archive.invalid'},body:'{}'
 }))).status,405);
-for (const action of ['quote','assemble','confirm','status','access-check']) {
+for (const action of ['quote','assemble','confirm','status','positions','access-check']) {
  const response=await api.fetch(new Request('https://archive.invalid/api/dyad?__dyad_path=/api/v2/evergreen/pay-'+action,{
   method:'POST',headers:{origin:'https://archive.invalid','content-type':'application/json'},body:'{}'
  }));

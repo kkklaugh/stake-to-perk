@@ -4,7 +4,7 @@ import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proo
 import {privateStore} from './shared-directory.mjs';
 import {checkEvergreenState,createEvergreen,emptyEvergreen} from './evergreen-core.mjs';
 import {evergreenChain} from './evergreen-chain.mjs';
-import {walletIdentity} from './evergreen-policy.mjs';
+import {observesStake,walletIdentity} from './evergreen-policy.mjs';
 
 const canonical = 'https://stake-to-perk-preprod.vercel.app';
 const catalogPath = 'dyad-evergreen-preprod/catalog-v1.json';
@@ -50,6 +50,6 @@ export async function evergreenSubscriptionVolume(){
   if(!oidc)throw Error('volume store');
   const store=privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState});
   const {state}=await store.read();
-  const owners=state.shops.filter(shop=>shop.offers.length>0).map(shop=>walletIdentity(shop.address));
+  const owners=state.shops.filter(observesStake).map(shop=>walletIdentity(shop.address));
   return evergreenChain().volume(owners);
 }

@@ -1,7 +1,7 @@
-import {createPay,payAction,validPayments} from './evergreen-pay.mjs';
+import {createPay,payAction,payMerchantRevenue,validPayments,validPayRevenue} from './evergreen-pay.mjs';
 import {createPartnerApi,partnerPath} from './partner-api.mjs';
 import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
-import {evaluateAccess,evaluateEligibility, getTier, hash32, index, isSelf, merchantId, network, normalizeOffers, stakeLovelace, stakeOffer, tiers, version, walletIdentity} from './evergreen-policy.mjs';
+import {evaluateAccess,evaluateEligibility, getTier, hash32, index, isSelf, merchantId, network, normalizeOffers, observesStake, stakeLovelace, stakeOffer, tiers, version, walletIdentity} from './evergreen-policy.mjs';
 
 const path = '/api/v2/evergreen';
 const statuses = {'cache-control':'no-store','x-content-type-options':'nosniff'};
@@ -34,7 +34,7 @@ function shopName(raw) {
 }
 function validShop(shop) {
   if (!shop || !merchantId.test(shop.id) || !walletIdentity(shop.address) ||
-      typeof shop.public !== 'boolean' || (shop.activationFee!=null&&typeof shop.activationFee!=='boolean') || shopName(shop.name) !== shop.name) return false;
+      typeof shop.public !== 'boolean' || (shop.hadStake!==undefined && typeof shop.hadStake!=='boolean') || (shop.activationFee!=null&&typeof shop.activationFee!=='boolean') || shopName(shop.name) !== shop.name) return false;
   const offers=normalizeOffers(shop.offers);
   const payOffers=shop.payOffers===undefined ? [] : normalizeOffers(shop.payOffers,{pay:true});
   return offers!==null && JSON.stringify(offers)===JSON.stringify(shop.offers) && payOffers!==null &&
@@ -47,7 +47,7 @@ export function checkEvergreenState(state) {
       new Set(state.shops.map(s=>walletIdentity(s.address).payment)).size !== state.shops.length ||
       new Set(state.shops.map(s=>walletIdentity(s.address).stake)).size !== state.shops.length ||
       (state.joins!=null && (!Array.isArray(state.joins)||state.joins.length>240||!state.joins.every(row=>hash32.test(row?.key)&&hash32.test(row?.txHash)&&index(row.until))||new Set(state.joins.map(row=>row.key)).size!==state.joins.length))||
-      !validPayments(state.payments) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
+      !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
       !state.consumed.every(r=>Array.isArray(r) && r.length===2 && /^[A-Za-z0-9_-]{22}$/.test(r[0]) && index(r[1]))) throw Error('state');
   return state;
 }
@@ -71,6 +71,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   const message = ({operation,origin,address,expires,nonce,shop,name,offers,payOffers,activationFee}) => Buffer.from([
     'Dyad '+version, network, operation, origin, address, nonce, new Date(expires).toISOString(),
     ...(shop ? [shop] : []), ...(name ? [name] : []),
+    ...(operation==='pay-portfolio'?['Read my Pay memberships and my merchant Pay totals (no transaction)']:[]),
     ...(offers ? offers.length ? offers.map(offerLine) : ['Stake: clear all tiers'] : []),
     ...(offers || activationFee!==undefined ? ['Activation fee: '+(activationFee?'enabled (waived below ledger minimum)':'disabled')] : []),
     ...(payOffers ? payOffers.length ? ['Pay (30 days)',...payOffers.map(offerLine)] : ['Pay: clear all tiers'] : [])
@@ -83,7 +84,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   };
   const write=async(revision,state)=>{
     const pending=(state.payments??[]).filter(row=>row.confirmedAt===undefined).length;
-    if (Buffer.byteLength(JSON.stringify(state))+pending*80>196608)
+    if (Buffer.byteLength(JSON.stringify(state))+pending*190>196608)
       throw Object.assign(Error('catalog write exceeds bound'),{code:'directory-full'});
     try{return await store.write(revision,state);}
     catch{throw Object.assign(Error('catalog write unavailable'),{code:'directory-unavailable'});}
@@ -178,7 +179,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
       if (payAction.test(action)) return await pay.handle(action,input,url.origin);
       if (action === 'challenge') {
         const {operation,address} = input;
-        if (!['register','publish','unlist','profile','access','pay-access'].includes(operation) || !walletIdentity(address)) return reject('bad-request');
+        if (!['register','publish','unlist','profile','access','pay-access','pay-portfolio'].includes(operation) || !walletIdentity(address)) return reject('bad-request');
         const name = operation==='register' || operation==='publish' ? shopName(input.name) : undefined;
         const publish=operation==='publish';
         const access=operation==='access'||operation==='pay-access';
@@ -199,6 +200,13 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
         const claim = open('challenge',input.challenge,url.origin);
         if (!claim || !verifyProof(input.signature,claim.address,message(claim))) return reject('proof',403);
         const owner = walletIdentity(claim.address);
+        if (claim.operation === 'pay-portfolio') {
+          return consume(claim,()=>{
+            const accessPassExpiresAt=clock()+300000;
+            const accessPass=seal('pay-portfolio',{origin:url.origin,expires:accessPassExpiresAt,address:claim.address});
+            return {reply:reply({accessPass,accessPassExpiresAt})};
+          });
+        }
         if (claim.operation === 'pay-access') {
           return consume(claim,(shops,state)=>{
             if (!shops.some(shop=>shop.id===claim.shop)) return {error:'not-found'};
@@ -256,10 +264,12 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
           if (claim.operation==='publish' && !current) return {error:'merchant-unregistered'};
           if (claim.operation==='publish' && claim.name!==current.name) return {error:'merchant-name-locked'};
           if (!current && claim.operation==='unlist') return {error:'not-found'};
+          const nextOffers=claim.offers??current?.offers??[];
           const record = claim.operation==='register'
-            ? {id,address:claim.address,name:claim.name,offers:[],public:false}
+            ? {id,address:claim.address,name:claim.name,offers:[],hadStake:false,public:false}
             : claim.operation==='publish'
-              ? {...current,offers:claim.offers??current.offers,payOffers:claim.payOffers??current.payOffers??[],
+              ? {...current,offers:nextOffers,hadStake:observesStake(current)||nextOffers.some(o=>o.enabled!==false),
+                payOffers:claim.payOffers??current.payOffers??[],
                 activationFee:claim.activationFee??current.activationFee??false,public:true}
               : {...current,public:false};
           return {shops:[...shops.filter(s=>s.id!==id),record],
@@ -286,20 +296,26 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
       }
       if(action==='merchant-revenue'){
         // Only aggregate publicly observable Preprod ledger data. Require the
-        // exact registered payment + stake pairing; no identities/private offers
-        // or arbitrary wallet lookup are returned, and no wallet signing is needed.
+        // exact registered payment + stake pairing. Legacy publicly observable
+        // Stake figures can still be requested without a wallet proof.
         const owner=walletIdentity(input.wallet?.changeAddress);
         if(!owner||input.wallet?.networkId!==0)return reject('wallet-address');
         const {state}=await read();
         const shop=state.shops.find(s=>s.id===shopId(owner)&&walletIdentity(s.address).stake===owner.stake);
         if(!shop)return reject('merchant-unregistered',404);
-        return reply({revenue:await chain.merchantRevenue(owner)});
+        let payRevenue;
+        if (input.accessPass!==undefined) {
+          const claim=open('pay-portfolio',input.accessPass,url.origin);
+          if (!claim || claim.address!==input.wallet.changeAddress) return reject('proof',403);
+          payRevenue=payMerchantRevenue(state,shop.id,clock());
+        }
+        return reply({revenue:{...await chain.merchantRevenue(owner),...payRevenue}});
       }
       if(action==='positions'){
         const member=walletIdentity(input.wallet?.changeAddress);
         if(!member||input.wallet?.networkId!==0)return reject('wallet-address');
         const {state}=await read();
-        const shops=state.shops.filter(shop=>shop.offers.length&&!isSelf(member,walletIdentity(shop.address)));
+        const shops=state.shops.filter(shop=>observesStake(shop)&&!isSelf(member,walletIdentity(shop.address)));
         const owners=shops.map(shop=>walletIdentity(shop.address));
         const matches=await chain.observeMany(owners,member);
         const groups=[];

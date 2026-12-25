@@ -37,6 +37,9 @@ for the V2 native payment-key output. The current merchant thresholds determine
 which tier a retained position qualifies for, so a price increase can change
 its eligibility. The existing activation fee and snapshot rules still apply.
 Stopping a tier never blocks members from selecting their UTxO to exit.
+A merchant that ever offered Stake remains discoverable in `/positions`
+after clearing all tiers. Existing catalog rows without that marker are
+checked conservatively.
 
 ## Pay members
 
@@ -49,6 +52,9 @@ identity is the same CIP-30 snapshot accepted by the existing Stake routes.
 | `/pay-assemble` | `{ticket,witness}` | `{signedCbor,txHash}`, ready for the member wallet to submit |
 | `/pay-confirm` | `{shop,txHash,wallet}` | `{status,txHash,state,tier,expiresAt,pendingTxHash,confirmedAt?,paymentExpiresAt?}` |
 | `/pay-status` | `{shop,wallet}` | `{state,tier,expiresAt,pendingTxHash}`, a read-only status |
+| `/challenge`, then `/prove` | `{operation:"pay-portfolio",address}`, then proof | `{accessPass,accessPassExpiresAt}`, a reusable same-origin read pass valid for five minutes |
+| `/pay-positions` | `{wallet,accessPass}` | `{memberships:[{shop,merchantName,state,tier,lovelace,expiresAt,lastExpiredAt,pendingTxHash,pendingTier,pendingLovelace,public}]}` |
+| `/merchant-revenue` | `{wallet,accessPass?}` | Existing Stake revenue fields. A matching portfolio pass additionally returns `revenue.{payConfirmedTotal,payConfirmedCount,payActiveMembers,payRevenueCoverage}`. |
 | `/challenge`, then `/prove` | `{operation:"pay-access",address,shop}`, then proof | `{state,tier,expiresAt,accessPass,accessPassExpiresAt}` |
 | `/pay-access-check` | `{accessPass}` | `{state,tier,expiresAt}`; validates a short-lived Pay proof separately from Stake |
 
@@ -74,9 +80,26 @@ Time values use milliseconds since the UNIX epoch, or null. Changes to the
 listing leave confirmed paid periods valid. The confirmation path is idempotent
 and accepts only a server-reserved hash with the expected payer, amount and
 destination. The authenticated Pay access pass lasts up to one minute.
-The catalog is bounded to 240 retained payment receipts and fails closed when
-full. Pending receipts are reconciled through `/pay-confirm`; an outage never
-causes one to be dropped or credited.
+The portfolio read shows eligible, pending and retained expired payments in
+one request, including delisted merchants. If an eligible tier has a pending
+renewal, `tier`, `lovelace` and `expiresAt` describe its current paid
+membership while the `pending*` fields describe the outstanding receipt.
+Portfolio verification matches the complete connected wallet address.
+It requires a message signature and never submits a transaction.
+
+The catalog is bounded to 240 retained payment receipts. Expired receipts
+remain visible for up to 30 additional days, subject to available capacity.
+At capacity the oldest expired receipt is evicted first. Active and
+pending receipts are preserved. Pending receipts are reconciled through
+`/pay-confirm`; an outage never causes one to be dropped or credited.
+
+Merchant Pay revenue is counted once on verified confirmation and survives
+receipt eviction. The total is a gross lovelace string and the active-member
+count deduplicates payment credentials across tiers. Pending payments,
+network fees, Stake activation fees and Stake principal are excluded.
+`payRevenueCoverage` is `all-recorded` for a new catalog or
+`retained-plus-new` when a legacy catalog can backfill only its retained
+confirmed receipts.
 
 ## Verification
 

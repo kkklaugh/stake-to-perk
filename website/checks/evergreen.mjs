@@ -180,6 +180,14 @@ assert.equal((await (await http()).json()).listings.length,1);
 assert.deepEqual((await (await http('/positions',{wallet:wallet(member)})).json()).groups.map(g=>g.merchantName).sort(),['Dyad','Second shop']);
 assert.equal((await (await proof(await challenge('register',owner,{name:'Other'}),owner)).json()).code,'already-registered');
 assert.equal((await (await proof(await challenge('publish',owner,{name:'Other',offers:offer}),owner)).json()).code,'merchant-name-locked');
+// Clearing tiers must not strand original or unversioned legacy Stake positions.
+assert.equal((await proof(await challenge('publish',owner,{name:'Dyad',offers:[]}),owner)).status,200);
+const oldShop=history.shops.find(s=>s.id===shop);
+assert.equal(oldShop.hadStake,true);
+delete oldShop.hadStake;
+const foundAfterClear=await (await http('/positions',{wallet:wallet(member)})).json();
+assert.equal(foundAfterClear.groups.find(row=>row.shop===shop).positions.length,1);
+assert.equal(foundAfterClear.groups.find(row=>row.shop===shop).state,'inactive');
 assert.equal((await http('/quote',{action:'join',shop,tier:'sPlus',wallet:wallet(member)})).status,409);
 const exit=await http('/quote',{action:'exit',txHash:txId,outputIndex:0,wallet:wallet(member)});
 assert.equal(exit.status,200);

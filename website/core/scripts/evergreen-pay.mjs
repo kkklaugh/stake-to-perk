@@ -1,9 +1,10 @@
 import {randomBytes} from 'node:crypto';
-import {getTier,hash32,index,isSelf,merchantId,network,stakeOffer,tiers,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
+import {decimal,getTier,hash32,index,isSelf,merchantId,network,stakeOffer,tiers,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
 
 export const payTermMs = 30 * 86400000;
 const maximumPayments = 240;
-export const payAction = /^pay-(?:quote|assemble|confirm|status|access-check)$/;
+const expiredRetentionMs = 30 * 86400000;
+export const payAction = /^pay-(?:quote|assemble|confirm|status|positions|access-check)$/;
 
 function validPayment(row) {
   return row && hash32.test(row.txHash) && hash32.test(row.key) && merchantId.test(row.shop) &&
@@ -20,18 +21,71 @@ export function validPayments(rows) {
     new Set(pending.map(row=>row.key)).size===pending.length;
 }
 
+export function validPayRevenue(value) {
+  if (value===undefined) return true;
+  return value && ['all-recorded','retained-plus-new'].includes(value.coverage) &&
+    Array.isArray(value.entries) && value.entries.length<=48 &&
+    value.entries.every(row=>row && merchantId.test(row.shop) && typeof row.lovelace==='string' &&
+      decimal.test(row.lovelace) && index(row.count)) &&
+    new Set(value.entries.map(row=>row.shop)).size===value.entries.length;
+}
+function addReceipt(totals,row) {
+  const updated = totals.entries.find(entry=>entry.shop===row.shop);
+  return {...totals,entries:[...totals.entries.filter(entry=>entry.shop!==row.shop),{
+    shop:row.shop,lovelace:String(BigInt(updated?.lovelace??'0')+BigInt(row.lovelace)),count:(updated?.count??0)+1
+  }]};
+}
+function revenueTotals(state) {
+  if (state.payRevenue) return state.payRevenue;
+  // Older catalogs may already have pruned expired receipts. Backfill what is
+  // retained and report the narrower coverage before and after the first write.
+  return (state.payments??[]).filter(row=>row.confirmedAt!==undefined).reduce(addReceipt,{
+    coverage:state.payments===undefined?'all-recorded':'retained-plus-new',entries:[]
+  });
+}
+export function payMerchantRevenue(state,shop,now) {
+  const totals=revenueTotals(state);
+  const entry=totals.entries.find(row=>row.shop===shop);
+  return {
+    payConfirmedTotal:entry?.lovelace??'0',
+    payConfirmedCount:entry?.count??0,
+    payActiveMembers:new Set((state.payments??[]).filter(row=>row.shop===shop && row.expiresAt>now).map(row=>row.key)).size,
+    payRevenueCoverage:totals.coverage
+  };
+}
+
 export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject}) {
   const keyFor = (shop,member) => mac('pay-membership',shop+':'+member.payment).toString('hex');
-  function paymentStatus(state,shop,member) {
+  function currentPayments(state,shop,member) {
     const key=keyFor(shop,member);
-    const current=(state.payments??[]).filter(row=>row.key===key);
-    const active=current.filter(row=>row.expiresAt>clock());
-    const tier=tiers.findLast(item=>active.some(row=>row.tier===item.id))?.id??null;
-    const expiresAt=tier?Math.max(...active.filter(row=>row.tier===tier).map(row=>row.expiresAt)):null;
-    const pendingTxHash=current.find(row=>row.confirmedAt===undefined)?.txHash??null;
-    return {state:tier?'eligible':'inactive',tier,expiresAt,pendingTxHash};
+    const current=(state.payments??[]).filter(row=>row.shop===shop && row.key===key);
+    const now=clock();
+    const active=current.filter(row=>row.expiresAt>now);
+    const tier=tiers.findLast(item=>active.some(row=>row.tier===item.id))?.id;
+    const latest=active.reduce((best,row)=>row.tier===tier && (!best || row.expiresAt>best.expiresAt)?row:best,null);
+    const expired=current.reduce((best,row)=>row.expiresAt<=now && row.expiresAt>now-expiredRetentionMs &&
+      (!best||row.expiresAt>best.expiresAt)?row:best,null);
+    return {latest,expired,pending:current.find(row=>row.confirmedAt===undefined)};
   }
-
+  function paymentStatus(state,shop,member) {
+    const {latest,pending}=currentPayments(state,shop,member);
+    return {state:latest?'eligible':'inactive',tier:latest?.tier??null,expiresAt:latest?.expiresAt??null,pendingTxHash:pending?.txHash??null};
+  }
+  function positions(state,member) {
+    const memberships=[];
+    for (const shop of state.shops) {
+      const {latest,pending,expired}=currentPayments(state,shop.id,member);
+      const selected=latest??pending??expired;
+      if (!selected) continue;
+      memberships.push({
+        shop:shop.id,merchantName:shop.name,state:latest?'eligible':pending?'pending':'expired',
+        tier:selected.tier,lovelace:selected.lovelace,expiresAt:selected.expiresAt??null,lastExpiredAt:expired?.expiresAt??null,
+        pendingTxHash:pending?.txHash??null,pendingTier:pending?.tier??null,pendingLovelace:pending?.lovelace??null,
+        public:shop.public
+      });
+    }
+    return memberships;
+  }
   function currentTerms(state,shopId,tier,member,lovelace) {
     const shop=state.shops.find(s=>s.id===shopId && s.public);
     const offer=shop&&stakeOffer(shop.payOffers??[],tier);
@@ -49,7 +103,8 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
       try { record=await read(true); } catch(e) { if(e?.code==='catalog-conflict') continue; throw e; }
       const result=await update(record.state);
       if (result.response) return result.response;
-      if (await write(record.version,{...record.state,payments:result.payments})) return result.success;
+      if (await write(record.version,{...record.state,payments:result.payments,
+        payRevenue:result.payRevenue??revenueTotals(record.state)})) return result.success;
     }
     return reject('busy',409);
   }
@@ -81,11 +136,17 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
       if (selected.error || selected.shop?.address!==ownerAddress)
         return {response:reject(selected.error??'not-listed',409)};
       const txHash=preview.txHash;
-      const payments=(state.payments??[]).filter(row=>row.confirmedAt===undefined || row.expiresAt>clock());
+      const now=clock();
+      const payments=(state.payments??[]).filter(row=>row.confirmedAt===undefined || row.expiresAt>now-expiredRetentionMs);
       const pending=payments.find(row=>row.key===key && row.confirmedAt===undefined);
       if (pending) return {response:pending.txHash===txHash?reply(signed):reject('pay-pending',409)};
       if (payments.some(row=>row.txHash===txHash)) return {response:reject('pay-used',409)};
-      if (payments.length>=maximumPayments) return {response:reject('directory-full',409)};
+      if (payments.length>=maximumPayments) {
+        const oldest=payments.reduce((found,row,i)=>row.expiresAt<=now &&
+          (found<0||row.expiresAt<payments[found].expiresAt)?i:found,-1);
+        if (oldest<0) return {response:reject('directory-full',409)};
+        payments.splice(oldest,1);
+      }
       return {payments:[...payments,{key,shop,tier,lovelace,ownerAddress,txHash,expiresAtSlot:preview.expiresAtSlot}],success:reply(signed)};
     });
   }
@@ -117,7 +178,7 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
         .map(row=>row.expiresAt));
       const paid={...latest,confirmedAt:proof.confirmedAt,expiresAt:renewalFrom+payTermMs};
       payments=[...payments,paid];
-      return {payments,success:status({...current,payments},'confirmed',paid)};
+      return {payments,payRevenue:addReceipt(revenueTotals(current),paid),success:status({...current,payments},'confirmed',paid)};
     });
   }
 
@@ -131,7 +192,14 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
       return reply({state:current.state,tier:current.tier,expiresAt:current.expiresAt});
     }
     const member=walletIdentity(input.wallet?.changeAddress);
-    if (!member || input.wallet.networkId!==0 || !merchantId.test(input.shop)) return reject('bad-request');
+    if (!member || input.wallet.networkId!==0) return reject('bad-request');
+    if (action==='pay-positions') {
+      const claim=open('pay-portfolio',input.accessPass,origin);
+      if (!claim || claim.address!==input.wallet.changeAddress) return reject('proof',403);
+      const {state}=await read();
+      return reply({memberships:positions(state,member)});
+    }
+    if (!merchantId.test(input.shop)) return reject('bad-request');
     if (action==='pay-quote') return quote(input,origin,member);
     if (action==='pay-confirm') return confirm(input,member);
     const {state}=await read();
