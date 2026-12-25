@@ -74,8 +74,8 @@ export function createPreprodLedger({period,fetcher=fetch,now=Date.now}) {
   return {chain,reads,request};
 }
 
-export function createPreprodKeeper({key,fetcher=fetch,now=Date.now}) {
-  const {chain,reads,request}=createPreprodLedger({period:300_000,fetcher,now});
+export function createPreprodKeeper({key,period=300_000,fetcher=fetch,now=Date.now}) {
+  const {chain,reads,request}=createPreprodLedger({period,fetcher,now});
 
   async function prepare(row,latest,head) {
     if (!key) throw Error('keeper-key-required');

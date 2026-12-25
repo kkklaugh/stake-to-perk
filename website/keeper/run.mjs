@@ -44,7 +44,10 @@ async function configure() {
   const path=await outsideRepo(settings.DYAD_KEEPER_STATE_DIR);
   const info=await stat(path);
   if (!info.isDirectory() || info.uid!==process.getuid() || info.mode&0o077) throw Error('keeper-file-permissions');
-  const origin=settings.DYAD_KEEPER_STAGING_ORIGIN;
+  // Old staging remains short-period. The separate normal Preview requires
+  // an explicit 30-day policy selection and exact operator-configured origin.
+  const normal=settings.DYAD_KEEPER_PERIOD_MODE==='monthly';
+  const origin=normal?settings.DYAD_KEEPER_NORMAL_PREVIEW_ORIGIN:settings.DYAD_KEEPER_STAGING_ORIGIN;
   const url=new URL(origin);
   if (url.origin!==origin || url.protocol!=='https:' || !url.hostname.endsWith('.vercel.app') ||
       url.hostname==='stake-to-perk-preprod.vercel.app' || url.port) throw Error('keeper-origin');
@@ -53,7 +56,7 @@ async function configure() {
   const enabled=settings.DYAD_KEEPER_SUBMIT==='1';
   const until=enabled?Date.parse(settings.DYAD_KEEPER_UNTIL??''):Infinity;
   if (enabled && (!Number.isFinite(until)||until<=epoch||until-epoch>86_400_000)) throw Error('keeper-permission-window');
-  return {path,origin,token,enabled,until};
+  return {path,origin,token,enabled,until,period:normal?2_592_000_000:300_000};
 }
 
 async function writeJournal(path,value) {
@@ -69,9 +72,9 @@ async function writeJournal(path,value) {
 }
 
 async function serve(config) {
-  const {path,origin,token,enabled,until}=config;
+  const {path,origin,token,enabled,until,period}=config;
   const key=enabled?keeperKey(await readPrivate(await outsideRepo(settings.DYAD_KEEPER_KEY_FILE),4096)):null;
-  const {chain,prepare,submit}=createPreprodKeeper({key});
+  const {chain,prepare,submit}=createPreprodKeeper({key,period});
   const pathToJournal=join(path,'journal.json');
   const allowSubmit=()=>enabled && !stopping.signal.aborted && Date.now()<until;
   const readDirectory=async(after)=>{
@@ -85,7 +88,7 @@ async function serve(config) {
   const authorizedSubmit=async(cbor,txHash)=>{
     if (!allowSubmit()) throw Error('keeper-permission-window');
     // Revalidate the revocable staging capability even for a queued retry.
-    checkPage(await readDirectory(null),chain.terms.policy,null);
+    checkPage(await readDirectory(null),chain.terms.policy,null,chain.terms.periodMs);
     if (!allowSubmit()) throw Error('keeper-permission-window');
     return submit(cbor,txHash);
   };

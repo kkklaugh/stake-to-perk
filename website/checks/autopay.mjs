@@ -91,7 +91,8 @@ for (const period of [periodTest,periodNormal]) {
     payReceipt:async()=>manualProof
   };
   // Deliberately allow both modes in a migration regression fixture only, to prove the CAS interlock independently of the recurring-only endpoint guard.
-  const handler=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now,allowLegacyManualForMigrationFixture:true,
+  let allowEnrollment=true;
+  const handler=createEvergreen({enrollmentAllowed:()=>allowEnrollment,secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now,allowLegacyManualForMigrationFixture:true,
     keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='test-only',
     autopayFactory:mac=>(live=createAutopayChain({period,tip,mac,reads,protocolSnapshot,now:()=>now,fetcher:chainFetch}))});
   async function call(path,payload,group='autopay',requestOrigin=origin,auth=false) {
@@ -154,6 +155,7 @@ for (const period of [periodTest,periodNormal]) {
   const publishedTerms=await call('terms');
   assert.equal(publishedTerms.periodMs,period);
   assert.equal((await call('terms')).maxCycles,6);
+  assert.equal((await call('terms')).enrollmentOpen,true);
   const input={shop,tier:'sPlus',cycles:2,lovelace:'3000000',wallet:member.snapshot};
   assert.equal((await call('open-quote',{...input,cycles:7})).http,400);
   assert.equal((await call('open-quote',{...input,wallet:merchant.snapshot})).code,'same-role');
@@ -172,6 +174,11 @@ for (const period of [periodTest,periodNormal]) {
   }
   // Stale open quote cannot be assembled after a manual reservation wins.
   const staleOpen=await call('open-quote',input);
+  allowEnrollment=false;
+  assert.equal((await call('terms')).enrollmentOpen,false);
+  assert.equal((await call('open-quote',input)).code,'autopay-enrollment-paused');
+  assert.equal((await call('assemble',txWitness(member,staleOpen))).code,'autopay-enrollment-paused');
+  allowEnrollment=true;
   const manualDraft=await manual('quote');
   assert.equal((await manualAssemble(manualDraft)).http,200);
   assert.equal((await call('assemble',txWitness(member,staleOpen))).code,'pay-mode-conflict');
@@ -291,7 +298,9 @@ for (const period of [periodTest,periodNormal]) {
     charged={vaultId:request.vaultId,action:'charge'};
     collected={txHash:journal.pending.txHash,signedCbor:submissions[1],http:200};
   } else {
-    assert.equal((await call('keeper-vaults',{},'autopay',origin,true)).http,404);
+    const discovered=await call('keeper-vaults',{},'autopay',origin,true);
+    assert.equal(discovered.http,200);assert.equal(discovered.periodMs,periodNormal);
+    assert.equal(discovered.vaults[0].vaultId,request.vaultId);
     charged=await call('charge-quote',{...request,wallet:keeper.snapshot});
     assert.equal(charged.http,200,JSON.stringify(charged));
     collected=await call('assemble',txWitness(keeper,charged));
@@ -373,6 +382,8 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal(view.eligible,true);
   assert.equal((await call('positions',{wallet:keeper.snapshot,accessPass:pass.accessPass})).http,403);
 
+  allowEnrollment=false;
+  assert.equal((await call('status',request)).http,200);
   let refund,returned;
   if (preprodFetcher) {
     stopKeeper=true;
@@ -411,6 +422,8 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal(closed.refundableLovelace,'0');
   assert.equal((await gate()).state,'eligible');
   assert.equal((await manual('quote')).code,'pay-mode-conflict');
+  assert.equal((await call('open-quote',input)).code,'autopay-enrollment-paused');
+  allowEnrollment=true;
   assert.equal((await call('open-quote',input)).code,'autopay-open-pending');
   assert.equal((await revenue()).revenue.payConfirmedTotal,'6000000');
   now=valid.paidUntil;

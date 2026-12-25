@@ -15,3 +15,6 @@ node checks/hosted-sign-data.mjs
 
 node checks/partner-api.mjs
 node checks/evergreen-pay.mjs
+
+node checks/autopay-scope.mjs
+node checks/autopay-keeper.mjs

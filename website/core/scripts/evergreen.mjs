@@ -1,6 +1,6 @@
 import {timingSafeEqual} from 'node:crypto';
-import {createAutopayChain,periodTest} from './autopay-chain.mjs';
-import {evergreenAutopayScope} from './autopay-scope.mjs';
+import {createAutopayChain} from './autopay-chain.mjs';
+import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,heartbeatPath,validKeeperHeartbeat,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proof.mjs';
@@ -9,8 +9,7 @@ import {checkEvergreenState,createEvergreen,emptyEvergreen} from './evergreen-co
 import {evergreenChain} from './evergreen-chain.mjs';
 import {observesStake,walletIdentity} from './evergreen-policy.mjs';
 
-const canonical = 'https://stake-to-perk-preprod.vercel.app';
-const catalogPath = 'dyad-evergreen-preprod/catalog-v1.json';
+const canonical = canonicalPreprod;
 const storeId = value => /^(?:store_)?[A-Za-z0-9_-]{8,80}$/.test(value??'') ? value.replace(/^store_/,'') : null;
 const unavailable = () => Response.json({code:'directory-unavailable'},{status:503,headers:{'cache-control':'no-store'}});
 function unavailableStore(){throw Error('directory-store');}
@@ -21,13 +20,15 @@ export async function evergreen(req) {
   const env=process.env;
   const preview=env.VERCEL_ENV==='preview';
   const live=env.VERCEL_ENV==='production';
+  const normalPreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-normal';
   const {origin,protocol}=new URL(req.url);
-  const scope=evergreenAutopayScope(env);if(!scope.allowed)return unavailable();
+  const scope=evergreenAutopayScope(env,origin);if(!scope.allowed)return unavailable();
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
-  const key=preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
+  if(scope.readOnly&&!freezeReadOnlyRequest(req))return Response.json({code:'maintenance'},{status:503,headers:{'cache-control':'no-store'}});
+  const key=normalPreview?env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET:preview?env.DYAD_EVERGREEN_PREVIEW_SECRET:env.DYAD_EVERGREEN_SECRET;
   if (!/^[a-f0-9]{64}$/.test(key??'') || key===env.DYAD_CATALOG_SIGNING_SECRET ||
-      (preview && key===env.DYAD_EVERGREEN_SECRET) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
+      (preview && key===env.DYAD_EVERGREEN_SECRET) || (normalPreview&&key===env.DYAD_EVERGREEN_PREVIEW_SECRET) || env.BLOB_READ_WRITE_TOKEN) return unavailable();
 
   // Production reuses the independently authorized catalog store under a separate path.
   // Preview requires that canonical ID for comparison and never inherits it for writes.
@@ -39,23 +40,52 @@ export async function evergreen(req) {
     const oidc = productionId && id && !other.includes(id) && await getVercelOidcToken();
     // The first signed write can create the path with allowOverwrite:false.
     // Once present, privateStore updates it only with the observed ETag.
-    const store = oidc ? privateStore(id,oidc,{path:scope.path,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
-    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
+    const store = oidc ? privateStore(id,oidc,{path:scope.path,
+      initial:scope.migrated?unavailableStore:emptyEvergreen,
+      validate:state=>requireMonthlyCatalog(checkEvergreenState(state),scope)}) : disabledStore;
+    // All routes, including independent keeper and cancellation, use a validated
+    // migrated catalog; no missing-file fallback or unvalidated first write.
+    if(scope.migrated)await store.read();
+    const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(normalPreview?env.DYAD_PARTNER_NORMAL_PREVIEW_CONFIG:preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
     const secret=Buffer.from(key,'hex');
     const chain=evergreenChain(fetch,Date.now,secret);
     // The short clock can only be selected in the isolated Preview environment.
     const autopayFactory=scope.enabled ?
-      mac=>createAutopayChain({period:periodTest,tip:chain.tip,mac}) : undefined;
-    const token=env.DYAD_AUTOPAY_KEEPER_TOKEN;
-    const keeperAccess=preview && oidc && env.VERCEL_GIT_COMMIT_REF==='staging' &&
-      env.DYAD_AUTOPAY_TEST_PERIOD==='1' && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
-      keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET ?
+      mac=>createAutopayChain({period:scope.periodMs,tip:chain.tip,mac}) : undefined;
+    const token=live?env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN:normalPreview?env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN:env.DYAD_AUTOPAY_KEEPER_TOKEN;
+    const keeperAccess=scope.enabled && oidc && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
+      keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_EVERGREEN_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET &&
+      (!live||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN) &&
+      (!normalPreview||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN) ?
       (request,requestOrigin)=>{
         const supplied=request.headers.get('x-dyad-keeper-token');
         return requestOrigin===origin && keeperToken.test(supplied??'') &&
           timingSafeEqual(Buffer.from(supplied,'hex'),Buffer.from(token,'hex'));
       } : undefined;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,keeperAccess})(req);
+    const health=scope.migrated&&oidc?privateStore(id,oidc,{path:heartbeatPath(scope),initial:()=>null,
+      validate:validKeeperHeartbeat}):null;
+    // Heartbeat is a separate private object; no CBOR, fee-wallet address or key.
+    const keeperHeartbeat=health&&keeperAccess?async(input,terms)=>{
+      if(input?.policy!==terms.policy||input.periodMs!==terms.periodMs||
+         typeof input.funded!=='boolean'||typeof input.healthy!=='boolean'||typeof input.submitEnabled!=='boolean'||
+         !Number.isSafeInteger(input.submitUntil))return false;
+      const now=Date.now();
+      // An autonomous operator requires a deliberate bounded permission window.
+      if(input.submitEnabled&&(input.submitUntil<=now||input.submitUntil>now+366*86_400_000))return false;
+      const record=validKeeperHeartbeat({version:1,network:'preprod',periodMs:terms.periodMs,policy:terms.policy,
+        observedAt:now,submitUntil:input.submitUntil,funded:input.funded,healthy:input.healthy,submitEnabled:input.submitEnabled});
+      for(let i=0;i<3;i++){
+       const old=await health.read({forWrite:true});
+       if(old.state&&old.state.observedAt>record.observedAt)return false;
+       if(await health.write(old.version,record))return true;
+      }
+      return false;
+    }:undefined;
+    const enrollmentAllowed=scope.migrated?async terms=>{
+      if(!health||!keeperAccess)return false;
+      try{return canOpenWithHeartbeat((await health.read()).state,scope,terms);}catch{return false;}
+    }:()=>scope.enrollment;
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,keeperAccess,keeperHeartbeat,enrollmentAllowed})(req);
   } catch { return unavailable(); }
 }
 
@@ -67,7 +97,10 @@ export async function evergreenSubscriptionVolume(){
   if(env.VERCEL_ENV!=='production'||!id||forbidden.includes(id)||env.BLOB_READ_WRITE_TOKEN)throw Error('volume store');
   const oidc=await getVercelOidcToken();
   if(!oidc)throw Error('volume store');
-  const store=privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState});
+  const scope=evergreenAutopayScope(env,canonical);
+  if(!scope.allowed)throw Error('volume scope');
+  const store=privateStore(id,oidc,{path:scope.path,initial:scope.migrated?unavailableStore:emptyEvergreen,
+    validate:state=>requireMonthlyCatalog(checkEvergreenState(state),scope)});
   const {state}=await store.read();
   const owners=state.shops.filter(observesStake).map(shop=>walletIdentity(shop.address));
   return evergreenChain().volume(owners);

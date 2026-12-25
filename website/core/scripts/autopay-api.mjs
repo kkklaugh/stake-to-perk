@@ -1,6 +1,6 @@
 import {decimal,hash28,hash32,index,isSelf,merchantId,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
 
-export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions|keeper-vaults)$/;
+export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions|keeper-vaults|keeper-heartbeat)$/;
 const maxVaults=160;
 const maxWalletVaults=10;
 const ticketTTL=120_000;
@@ -83,7 +83,7 @@ export function createAutopayAccounting({autopay,mac}) {
   return {inspect,blocksManual,access,revenue};
 }
 
-export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject}) {
+export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperHeartbeat}) {
   const ownerKey = member => autopayOwnerKey(mac,member);
   const {terms}=autopay;
   const rows = state => (state.autopayVaults??[]).filter(row=>row.periodMs===terms.periodMs);
@@ -104,6 +104,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
 
   async function reserveOpen(claim,head) {
     for(let attempt=0;attempt<5;attempt++) {
+      if(!await enrollmentAllowed(terms))return 'autopay-enrollment-paused';
       if (attempt) await retryDelay(attempt-1);
       const fresh=attempt?await autopay.clock():head;
       if (fresh.slot>=claim.preview.expiresAtSlot || clock()>=claim.expires) return 'preview-expired';
@@ -153,9 +154,13 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
 
   async function handle(action,input,origin) {
     try {
-      if (action==='terms') return reply(terms);
+      if (action==='terms') return reply({...terms,enrollmentOpen:await enrollmentAllowed(terms)});
+      if (action==='keeper-heartbeat') {
+        if (!keeperHeartbeat||!await keeperHeartbeat(input,terms))return reject('keeper-unavailable',503);
+        return reply({recorded:true});
+      }
       if (action==='keeper-vaults') {
-        if (!terms.testMode) return reject('autopay-not-found',404);
+        if (!terms.testMode && terms.periodMs!==2_592_000_000) return reject('autopay-not-found',404);
         if (input.after!=null && !format(hash32,input.after)) return reject('bad-request');
         const {state}=await read();
         const eligible=rows(state).filter(row=>input.after==null||row.id>input.after)
@@ -176,6 +181,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
         }
         const {signedCbor}=await autopay.assemble(claim.preview,input.witness);
         if (claim.action==='open') {
+          if(!await enrollmentAllowed(terms))return reject('autopay-enrollment-paused',503);
           const error=await reserveOpen(claim,head);
           if (error) return reject(error,409);
         }
@@ -205,6 +211,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
       const head=await autopay.clock();
       const operation=action.slice(0,-6);
       if (operation==='open') {
+        if(!await enrollmentAllowed(terms))return reject('autopay-enrollment-paused',503);
         if (!format(merchantId,input.shop) || !validTierLovelace(input.lovelace) ||
             !index(input.cycles) || input.cycles<terms.minCycles || input.cycles>terms.maxCycles) return reject('bad-request');
         const {state}=await read();

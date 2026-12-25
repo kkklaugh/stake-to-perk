@@ -22,6 +22,7 @@ const copy = {
   'autopay-open-pending':['已有未完成的自動續訂授權。','An authorization is already pending.'],
   'autopay-state-changed':['鏈上狀態已更新，請重新預覽交易。','On-chain state has changed; review a fresh transaction.'],
   'autopay-not-spendable':['等待鏈上確認後才能退款。','Wait for confirmation before refunding.'],
+  'autopay-enrollment-paused':['自動續訂暫停接受新授權。現有訂閱查詢與退款仍可使用。','New auto-renew authorizations are paused. Existing subscriptions and refunds remain available.'],
   'autopay-unavailable':['自動續訂狀態暫時無法確認，請稍後再試。','Auto-renew could not be verified. Try again later.'],
   payChooseMethod:['設定自動續訂','Set up auto-renew'],payMethodAuto:['自動續訂','Auto-renew'],payMethodManual:['單次付款','One-time payment'],
   payBudgetPeriods:['預存期數','Periods funded'],payBudgetHint:['自訂本次授權上限','Set your authorization limit'],
@@ -291,7 +292,7 @@ const copy = {
   'sign-failed':['錢包無法產生訊息簽名。請確認錢包帳戶未切換後重試。','The wallet could not sign the message. Confirm the account has not changed and retry.'],
   'request-timeout':['連線逾時，請先確認公開目錄是否已更新，再重試。','The connection timed out. Check the directory before trying again.'],
   'merchant-wallet':['這個質押憑證已屬於另一個已驗證的商家付款錢包。','This stake credential belongs to another verified merchant payment wallet.'],
-  'no-funds':['需要已確認且只含 tADA 的付款輸出。請核對錢包或領取 Preprod 測試幣。','A confirmed plain tADA output is required. Check your wallet or fund it with Preprod test ADA.'],
+  'no-funds':['可用的已確認純 tADA 不足。自動續訂請保留獨立 5 tADA 抵押輸出，並另外預留存入金額以外的找零及暫估手續費空間；暫估額不是實際收費。報價失敗尚未扣費。','Not enough confirmed plain tADA. For auto-renew, keep a separate 5 tADA collateral output and extra spendable tADA beyond the deposit for change and provisional network fees. The provisional buffer is not a charge; a failed quote does not charge you.'],
   'unverified-wallet':['錢包與鏈上輸出還未同步。請等入帳後再試。','The wallet and chain are not in sync. Retry after the input confirms.'],
   'wallet-address':['請使用具有付款與質押憑證的 Preprod 帳戶。','Use a Preprod account with both payment and stake credentials.'],
   'bad-request':['請核對商家名稱、福利簡介或輸入資料後再試。','Check the merchant name, perks or other inputs.'],
@@ -304,6 +305,7 @@ const copy = {
 };
 
 const API='/api/v2/evergreen',AUTO='/api/v2/autopay';
+const publicPreprod=location.origin==='https://stake-to-perk-preprod.vercel.app';
 const isAutoAction=action=>action==='autopay-open'||action==='autopay-cancel';
 const amountOK=value=>/^\d+$/.test(String(value??''));
 const $=id=>document.getElementById(id);
@@ -1193,10 +1195,12 @@ async function readAutopayTerms(){
    try{
      const terms=await request(AUTO+'/terms');
      if(terms.scheme!=='dyad-autopay-v1'||![300000,2592000000].includes(terms.periodMs)||terms.minCycles!==1||terms.maxCycles!==6||terms.reserveLovelace!=='5000000'||!/^([a-f0-9]{56})$/.test(terms.policy??''))throw Error('terms');
-     assertPinnedAutopayTerms(terms);autopayConfig=terms;autopayChecked=true;
+     assertPinnedAutopayTerms(terms);if(publicPreprod&&terms.periodMs!==2592000000)throw Error('public-period');autopayConfig=terms;autopayChecked=true;
    }catch(error){
-     if(!autopayConfig&&['autopay-disabled','autopay-not-found','not-found'].includes(error?.code)){autopayChecked=true;return;}
+     if(!publicPreprod&&!autopayConfig&&['autopay-disabled','autopay-not-found','not-found'].includes(error?.code)){autopayChecked=true;return;}
      if(!autopayConfig){autopayChecked=false;throw error;}
+     // Existing terms keep previously authorized cancellation/read available; stale health cannot open a new vault.
+     autopayConfig={...autopayConfig,enrollmentOpen:false};
    }
  })();
  try{return await autopayTermsRequest;}finally{autopayTermsRequest=null;}
@@ -1264,9 +1268,15 @@ function choose(merchant,tier,mode='stake') {
   if(!lovelace)return;
   if(mode==='pay'&&autopayPositions.some(p=>p.shop===merchant&&autoLive(p))){feedback='payAutoOpenPending';setView('subscriptions',{push:true});feedback='payAutoOpenPending';render();return;}
   if(mode==='pay'&&(!autopayChecked||autopayConfig&&payMemberState!=='ready')){feedback='autopay-unavailable';render();void readPayPositions();return;}
+  if(mode==='pay'&&publicPreprod&&!autopayConfig){feedback='autopay-enrollment-paused';render();return;}
   if(mode==='pay'&&autopayConfig){
     if(payMemberships.some(p=>p.shop===merchant&&payEligible(p))){setView('subscriptions',{push:true});feedback='payAutoActiveManual';render();return;}
-    openPayMethod({shop,tier,lovelace});return;
+    const selection={shop,tier,lovelace},active=session.current;
+    void readAutopayTerms().then(()=>{
+      if(session.current!==active||shop!==merchant||selectedTier!==tier||(view==='catalog'&&marketMode!=='pay'))return;
+      if(autopayConfig?.enrollmentOpen!==true){feedback='autopay-enrollment-paused';render();return;}
+      openPayMethod(selection);
+    }).catch(()=>{feedback='autopay-enrollment-paused';render();});return;
   }
   void prepare({action:mode==='pay'?'pay':'join',shop,tier,lovelace});
 }
@@ -1277,7 +1287,7 @@ function payPeriodLabel(ms){
   return language?'Testnet · '+(ms/1000)+' sec':'測試網 · '+(ms/1000)+' 秒';
 }
 function openPayMethod(selection){
-  if(!session.current||!autopayConfig||busy)return;
+  if(!session.current||!autopayConfig||autopayConfig.enrollmentOpen!==true||busy)return;
   payMethodSelection=selection;
   const count=$('pay-budget-count');
   const max=Math.min(12,Math.max(1,Number(autopayConfig.maxCycles)||6));
@@ -1369,6 +1379,9 @@ async function prove(operation,params={},mode='stake') {
 }
 async function prepare(input) {
   if (receiptState==='awaiting') return;
+  if((publicPreprod&&input.action==='pay')||input.action==='autopay-open'&&autopayConfig?.enrollmentOpen!==true){
+    feedback='autopay-enrollment-paused';render();return;
+  }
   return run(async active=>{
     const wallet=await session.snapshot(input.action==='exit'?{identityOnly:true}:{});
     if(input.action==='pay'){
@@ -1505,7 +1518,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
   $('pay-budget-count').onchange=renderPayMethod;
   $('pay-method-continue').onclick=()=>{
-    if(!payMethodSelection)return;
+    if(!payMethodSelection||autopayConfig?.enrollmentOpen!==true)return;
     const input={...payMethodSelection,action:'autopay-open',cycles:Number($('pay-budget-count').value)};
     closePayMethod();void prepare(input);
   };

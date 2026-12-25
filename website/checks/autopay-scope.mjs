@@ -1,17 +1,54 @@
 import assert from 'node:assert/strict';
-import {evergreenAutopayScope as scope} from '../core/scripts/autopay-scope.mjs';
-const preview={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging'},ns='d'.repeat(32),old='dyad-evergreen-preprod/catalog-v1.json';
-assert.deepEqual(scope(preview),{allowed:true,path:old,enabled:false});
+import {evergreenAutopayScope as scope,canonicalPreprod,legacyCatalogPath,normalPeriodMs,testPeriodMs,requireMonthlyCatalog,heartbeatPath,canOpenWithHeartbeat,freezeReadOnlyRequest} from '../core/scripts/autopay-scope.mjs';
+const ns='d'.repeat(32),old=legacyCatalogPath,stageOrigin='https://stage-fixture.vercel.app';
+const preview={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging'};
 const isolated={...preview,DYAD_AUTOPAY_CATALOG_NAMESPACE:ns};
-assert.deepEqual(scope(isolated),{allowed:true,path:'dyad-evergreen-autopay-staging/'+ns+'/catalog-v1.json',enabled:false});
 const enabled={...isolated,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'1'};
-assert.equal(scope(enabled).enabled,true);
-assert.equal(scope(enabled).path,scope(isolated).path);
-assert.notEqual(scope(enabled).path,old);
-assert.equal(scope({...preview,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'1'}).allowed,false);
-assert.equal(scope({...enabled,VERCEL_ENV:'production'}).allowed,false);
-assert.equal(scope({...enabled,VERCEL_GIT_COMMIT_REF:'other-preview'}).allowed,false);
-assert.equal(scope({...enabled,DYAD_AUTOPAY_CATALOG_NAMESPACE:'../bad'}).allowed,false);
-assert.equal(scope({...enabled,DYAD_AUTOPAY_TEST_PERIOD:'0'}).allowed,false);
-assert.equal(scope({VERCEL_ENV:'production'}).path,old);
-console.log('Autopay scope: legacy/production isolation, exact staging flag/namespace, fail-closed invalid configuration passed');
+assert.equal(scope(preview,stageOrigin).path,old);
+assert.equal(scope(isolated,stageOrigin).path,'dyad-evergreen-autopay-staging/'+ns+'/catalog-v1.json');
+assert.equal(scope(enabled,stageOrigin).periodMs,testPeriodMs);
+assert.equal(scope(enabled,canonicalPreprod).allowed,false);
+for(const bad of [{...preview,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'1'},
+ {...enabled,VERCEL_ENV:'production'}, {...enabled,VERCEL_GIT_COMMIT_REF:'other-preview'},
+ {...enabled,DYAD_AUTOPAY_CATALOG_NAMESPACE:'../bad'}, {...enabled,DYAD_AUTOPAY_TEST_PERIOD:'0'}])assert.equal(scope(bad,stageOrigin).allowed,false);
+const normalStage={...enabled,VERCEL_GIT_COMMIT_REF:'staging-normal',DYAD_AUTOPAY_TEST_PERIOD:'0',
+ DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN:'https://normal-fixture.vercel.app',DYAD_AUTOPAY_ENROLLMENT:'1'};
+const normal=scope(normalStage,normalStage.DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN);
+assert.equal(normal.periodMs,normalPeriodMs);assert.equal(normal.enrollment,true);
+assert.notEqual(normal.path,scope(enabled,stageOrigin).path);assert.notEqual(normal.path,old);
+assert.equal(scope(normalStage,stageOrigin).allowed,false);
+assert.equal(scope({...normalStage,DYAD_AUTOPAY_TEST_PERIOD:'1'},normalStage.DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN).allowed,false);
+const prod={VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'main'};
+assert.equal(scope(prod,canonicalPreprod).allowed,false);
+const freeze=scope({...prod,DYAD_AUTOPAY_RELEASE_MODE:'freeze'},canonicalPreprod);
+assert.equal(freeze.path,old);assert.equal(freeze.readOnly,true);assert.equal(freeze.enabled,false);
+assert.equal(freezeReadOnlyRequest(new Request(canonicalPreprod+'/api/v2/evergreen')),true);
+assert.equal(freezeReadOnlyRequest(new Request(canonicalPreprod+'/api/v2/evergreen/positions',{method:'POST'})),true);
+assert.equal(freezeReadOnlyRequest(new Request(canonicalPreprod+'/api/v2/evergreen/prove',{method:'POST'})),false);
+assert.equal(freezeReadOnlyRequest(new Request(canonicalPreprod+'/api/v2/evergreen/assemble',{method:'POST'})),false);
+assert.equal(freezeReadOnlyRequest(new Request(canonicalPreprod+'/api/v2/autopay/open-quote',{method:'POST'})),false);
+const monthlyEnv={...prod,DYAD_AUTOPAY_RELEASE_MODE:'monthly',DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_CATALOG_NAMESPACE:ns};
+const monthly=scope(monthlyEnv,canonicalPreprod);
+assert.equal(monthly.enabled,true);assert.equal(monthly.periodMs,normalPeriodMs);assert.equal(monthly.enrollment,false);
+assert.notEqual(monthly.path,old);assert.notEqual(monthly.path,normal.path);assert.notEqual(monthly.path,scope(enabled,stageOrigin).path);
+for(const [bad,origin] of [[monthlyEnv,stageOrigin],[monthlyEnv,undefined],[{...monthlyEnv,VERCEL_GIT_COMMIT_REF:'staging'},canonicalPreprod],
+ [{...monthlyEnv,DYAD_AUTOPAY_TEST_PERIOD:'1'},canonicalPreprod],[{...monthlyEnv,DYAD_AUTOPAY_CATALOG_NAMESPACE:undefined},canonicalPreprod],
+ [{...monthlyEnv,DYAD_AUTOPAY_ENABLED:'0'},canonicalPreprod]])assert.equal(scope(bad,origin).allowed,false);
+const marker={version:1,network:'preprod',namespace:ns,periodMs:normalPeriodMs,sourcePath:old,sourceSha256:'a'.repeat(64)};
+const migrated={releaseMigration:marker,shops:[],consumed:[],joins:[]};
+assert.equal(requireMonthlyCatalog(migrated,monthly),migrated);
+assert.throws(()=>requireMonthlyCatalog({},monthly),/monthly-catalog-marker/);
+assert.throws(()=>requireMonthlyCatalog({...migrated,autopayVaults:[{periodMs:testPeriodMs}]},monthly),/monthly-catalog-marker/);
+assert.throws(()=>requireMonthlyCatalog({...migrated,releaseMigration:{...marker,namespace:'e'.repeat(32)}},monthly),/monthly-catalog-marker/);
+assert.equal(heartbeatPath(monthly),'dyad-evergreen-autopay-production/'+ns+'/keeper-heartbeat-v1.json');
+const now=Date.now(),terms={policy:'a'.repeat(56),periodMs:normalPeriodMs};
+const heartbeat={version:1,network:'preprod',periodMs:normalPeriodMs,policy:terms.policy,observedAt:now-10_000,submitUntil:now+86_400_000,funded:true,healthy:true,submitEnabled:true};
+const open=scope({...monthlyEnv,DYAD_AUTOPAY_ENROLLMENT:'1'},canonicalPreprod);
+assert.equal(canOpenWithHeartbeat(heartbeat,monthly,terms,now),false);
+assert.equal(canOpenWithHeartbeat(heartbeat,open,terms,now),true);
+for(const bad of [null,{...heartbeat,observedAt:now+1},{...heartbeat,observedAt:now-46*60_000},
+ {...heartbeat,submitUntil:now+60_000},{...heartbeat,funded:false},{...heartbeat,healthy:false},{...heartbeat,submitEnabled:false},
+ {...heartbeat,policy:'b'.repeat(56)},{...heartbeat,periodMs:testPeriodMs}])assert.equal(canOpenWithHeartbeat(bad,open,terms,now),false);
+const maintenance=scope({...monthlyEnv,DYAD_AUTOPAY_RELEASE_MODE:'maintenance',DYAD_AUTOPAY_ENROLLMENT:'1'},canonicalPreprod);
+assert.equal(maintenance.path,monthly.path);assert.equal(maintenance.enabled,true);assert.equal(maintenance.enrollment,false);
+console.log('Public scope: separate staging/normal/monthly, canonical-only, freeze, fail-closed migration marker, health gated enrollment passed');

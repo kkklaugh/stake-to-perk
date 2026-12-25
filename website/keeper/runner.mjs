@@ -19,8 +19,8 @@ export function validateJournal(journal) {
 
 export const initialJournal=()=>({version:1,pending:null,attempted:[],cursor:null});
 
-export function checkPage(page,policy,after) {
-  if (page.network!=='preprod' || page.periodMs!==300_000 || page.policy!==policy ||
+export function checkPage(page,policy,after,periodMs=300_000) {
+  if (page.network!=='preprod' || ![300_000,2_592_000_000].includes(periodMs)||page.periodMs!==periodMs || page.policy!==policy ||
       !Array.isArray(page.vaults) || page.vaults.length>8 ||
       page.vaults.some((entry,i)=>!id(entry?.vaultId)||!id(entry.openTxHash)||!safeTime(entry.expiresAtSlot)||
         entry.vaultId<=(page.vaults[i-1]?.vaultId??after??'')) ||
@@ -78,7 +78,7 @@ export async function runCycle({chain,readDirectory,journal,save,prepare,submit,
 
   const attempted=current.attempted.filter(t=>t>started-86_400_000);
   if (attempted.length>=dailyCap && allowSubmit()) return 'daily-budget';
-  const page=checkPage(await readDirectory(current.cursor),chain.terms.policy,current.cursor);
+  const page=checkPage(await readDirectory(current.cursor),chain.terms.policy,current.cursor,chain.terms.periodMs);
   for (let i=0;i<page.vaults.length;i++) {
     const row=page.vaults[i];
     const proof=await chain.observe(row.vaultId,head);
