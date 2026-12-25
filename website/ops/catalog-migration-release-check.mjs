@@ -35,7 +35,7 @@ await assert.rejects(runPrivateMigration(options),{message:'migration-failed-clo
 assert.deepEqual([oidc,db,logs],[1,1,0]);
 const verify=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
 assert.deepEqual(verify.functions['api/catalog-migrate-private.ts'].experimentalTriggers,[{type:'schedule/v1beta'}]);
-assert.deepEqual(verify.schedules['dyad-catalog-migrate-once'],{schedule:'0 0 * * *',function:'api/catalog-migrate-private'});
+assert.deepEqual(verify.schedules['dyad-catalog-migrate-once'],{schedule:'*/15 * * * *',function:'api/catalog-migrate-private'});
 assert.equal(verify.routes[0].status,404);assert.match(verify.routes[0].src,/^\/api\/catalog-migrate-private/);
 const direct=await POST(new Request(canonicalPreprod+'/api/catalog-migrate-private',{method:'POST',body:'{}'}));
 assert.equal(direct.status,400);

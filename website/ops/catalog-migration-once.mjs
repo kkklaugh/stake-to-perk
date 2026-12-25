@@ -20,7 +20,7 @@ export function migrationConfig(env=process.env,now=Date.now()){
     env.DYAD_AUTOPAY_RELEASE_MODE!=='freeze'||env.DYAD_AUTOPAY_ENABLED==='1'||env.DYAD_AUTOPAY_ENROLLMENT==='1'||
     env.DYAD_AUTOPAY_TEST_PERIOD==='1'||env.DYAD_AUTOPAY_CATALOG_NAMESPACE||env.BLOB_READ_WRITE_TOKEN||
     !namespacePattern.test(ns??'')||!id||forbidden.includes(id)||!/^dpl_[A-Za-z0-9]+$/.test(deployment??'')||
-    !Number.isSafeInteger(frozenSince)||frozenSince<=0||!Number.isSafeInteger(from)||frozenSince>from-300_000||!Number.isSafeInteger(until)||until<=from||until-from>900_000||now<from||now>=until)
+    !Number.isSafeInteger(frozenSince)||frozenSince<=0||!Number.isSafeInteger(from)||frozenSince>from-300_000||!Number.isSafeInteger(until)||until<=from||until-from>1_800_000||now<from||now>=until)
     fail('migration-not-armed');
   return {namespace:ns,storeId:id,deployment,from,until};
 }
@@ -57,7 +57,7 @@ function parse(bytes){
   try{return checkEvergreenState(JSON.parse(bytes.toString('utf8')));}catch{fail('migration-schema');}
 }
 
-export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now=Date.now}){
+export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now=Date.now,readOnly=false}){
   // Caller supplies the current runtime OIDC token, never logs or returns it.
   if(typeof oidcToken!=='string'||!oidcToken||!namespacePattern.test(config?.namespace??'')||!storeId(config?.storeId))fail('migration-connection');
   const connection={access:'private',storeId:config.storeId,oidcToken};
@@ -70,7 +70,7 @@ export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now
   // Legacy public version had no recurring vaults. Unexpected rows require human review;
   // never infer that a staged or other-policy vault is safe to copy into production.
   if(Object.hasOwn(state,'releaseMigration')||(state.autopayVaults??[]).length!==0)fail('migration-source-unexpected');
-  const marker={version:1,network:'preprod',namespace:config.namespace,periodMs:normalPeriodMs,sourcePath,sourceSha256:original.sha256};
+  const marker={version:1,network:'preprod',namespace:config.namespace,periodMs:normalPeriodMs,sourcePath,sourceSha256:original.sha256,sourceETag:original.etag};
   const migrated={...state,releaseMigration:marker};
   const scope={migrated:true,namespace:config.namespace};
   requireMonthlyCatalog(checkEvergreenState(migrated),scope);
@@ -82,6 +82,7 @@ export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now
   if(!same(original,await readStable(sdk,connection,sourcePath)))fail('migration-source-changed');
   await gate();
   if(target===null){
+    if(readOnly)fail('migration-target-missing');
     if(now()+6000>=config.until)fail('migration-window-too-short');
     // No source write or deletion is ever made. A concurrent/ambiguous result
     // aborts this invocation; a later manually invoked readback can verify it.

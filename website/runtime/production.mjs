@@ -1,6 +1,9 @@
 import {realGate} from "../server/member-gate.mjs";
 import google from '../server/google-api.cjs';
 import app from '../dist/index.js';
+import {getVercelOidcToken} from '@vercel/oidc';
+import * as migrationBlob from '@vercel/blob';
+import {migrationStatus,migrationStatusPath} from '../ops/catalog-migration-status.mjs';
 export default {async fetch(req){
  const url=new URL(req.url);
  const allowed=['VERCEL_URL','VERCEL_BRANCH_URL','VERCEL_PROJECT_PRODUCTION_URL'].map(k=>process.env[k]).filter(Boolean);
@@ -12,6 +15,7 @@ export default {async fetch(req){
   url.pathname=path;
  }
  url.searchParams.delete('__dyad_path');
+ if(url.pathname===migrationStatusPath)return migrationStatus(new Request(url,{method:req.method,headers:req.headers}),{getOidc:getVercelOidcToken,sdk:migrationBlob});
  const partner=/^\/api\/partner\/v1\/(?:challenge|verify|check)$/.test(url.pathname);
  if(url.pathname.startsWith('/api/')&&(!allowed.includes(url.host)||url.protocol!=='https:'||req.method==='POST'&&(partner?req.headers.has('origin'):req.headers.get('origin')!==url.origin)))return Response.json({error:'Untrusted origin'},{status:403});
  if(url.pathname.startsWith('/api/member-gate/')){

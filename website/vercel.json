@@ -93,7 +93,7 @@
   "installCommand": "echo Locked dependencies installed by git-build.sh",
   "schedules": {
     "dyad-catalog-migrate-once": {
-      "schedule": "0 0 * * *",
+      "schedule": "*/15 * * * *",
       "function": "api/catalog-migrate-private"
     }
   }
