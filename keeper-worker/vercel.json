@@ -1,6 +1,6 @@
 {
  "$schema":"https://openapi.vercel.sh/vercel.json",
  "outputDirectory":"public",
- "functions":{"api/tick.ts":{"experimentalTriggers":[{"type":"schedule/v1beta"}],"maxDuration":120},"api/health.ts":{"maxDuration":20}},
+ "functions":{"api/tick.ts":{"experimentalTriggers":[{"type":"schedule/v1beta"}],"maxDuration":120},"api/health.ts":{"maxDuration":20},"api/bootstrap-status.ts":{"maxDuration":20}},
  "schedules":{"dyad-preprod-keeper":{"schedule":"*/15 * * * *","function":"api/tick"}}
 }

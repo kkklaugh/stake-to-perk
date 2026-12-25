@@ -1,3 +1,5 @@
+import process from 'node:process';
+import {Buffer} from 'node:buffer';
 import {handleSchedule} from '@vercel/schedules';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {workerConfig,durableTick} from '../durable.mjs';

@@ -25,3 +25,6 @@ ln -sfn "$(realpath ../off-chain/node_modules)" ../website/.work/off-chain/node_
 sed -e '/^import {createRequire}/d' -e '/^const require=createRequire/d' -e "s/^const {cst,TxBuilder}=require('@meshsdk\/core');/import {cst,TxBuilder} from '@meshsdk\/core';/" -e "s/^const {blake2b}=require('@noble\/hashes\/blake2b');/import {blake2b} from '@noble\/hashes\/blake2b';/" ../website/keeper/preprod.mjs > ../website/keeper/.worker-build.mjs
 trap 'rm -f ../website/keeper/.worker-build.mjs' EXIT
 NODE_PATH="$(realpath ../off-chain/node_modules)" ./node_modules/.bin/esbuild ../website/keeper/.worker-build.mjs --bundle --platform=node --target=node24 --format=esm --banner:js='import {createRequire} from "node:module";const require=createRequire(import.meta.url);' --outfile=generated/ledger.mjs
+
+# Fail the build on function TypeScript errors before Vercel packages it.
+./node_modules/.bin/tsc --noEmit --pretty false

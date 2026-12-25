@@ -50,3 +50,21 @@ export async function keeperHealth(request,{env=process.env,fetcher=fetch,now=Da
   return json({health},200);
  }catch{return json({error:'unavailable'},503);}
 }
+
+// Temporary authenticated no-submit bootstrap status. Never returns identifiers,
+// journal contents, credentials or any positive enrollment state.
+export async function keeperBootstrapStatus(request,{env=process.env,fetcher=fetch}={}){
+ let s;
+ try{
+  const url=new URL(request.url);s=scope(env);
+  if(request.method!=='GET'||url.origin!==healthOrigin||url.pathname!=='/api/bootstrap-status'||url.search||url.hash||!equal(request.headers.get('x-dyad-keeper-health-token'),s.auth)||env.DYAD_KEEPER_SUBMIT!=='0'||env.DYAD_KEEPER_INITIALIZE_JOURNAL!=='1'||env.DYAD_KEEPER_VERIFY_STORE!=='1')return json({error:'not-found'},404);
+ }catch{return json({error:'not-found'},404);}
+ try{
+  const read=readOnlyRedis(env,fetcher);
+  const exists=await read(['EXISTS',`dyad-private-keeper/public/${s.journalNamespace}/journal-v1.json`]);
+  if(exists!==0&&exists!==1)throw Error('health-provider');
+  // Redis bootstrap is permitted only after successful store verification in this
+  // one-time mode. A previously initialized unrelated namespace is never reused.
+  return json({journalInitialized:exists===1,storeVerified:exists===1},200);
+ }catch{return json({error:'unavailable'},503);}
+}

@@ -17,7 +17,7 @@ export function workerConfig(env=process.env,now=Date.now()) {
     !/^[0-9a-f]{64}$/.test(env.DYAD_KEEPER_TOKEN??'')||
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_JOURNAL_NAMESPACE??'')||
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_CATALOG_NAMESPACE??'')||env.DYAD_KEEPER_CATALOG_NAMESPACE===env.DYAD_KEEPER_JOURNAL_NAMESPACE||
-    !['redis','blob'].includes(adapter)||(initialize&&submitEnabled)||(verifyStore&&(!initialize||submitEnabled||adapter!=='redis'))||
+    !['redis','blob'].includes(adapter)||(initialize&&submitEnabled)||(initialize&&adapter==='redis'&&!verifyStore)||(verifyStore&&(!initialize||submitEnabled||adapter!=='redis'))||
     (submitEnabled&&env.DYAD_KEEPER_REDIS_DURABILITY_VERIFIED!=='1')||
     (adapter==='blob'&&(!/^(?:store_)?[A-Za-z0-9_-]{8,80}$/.test(env.DYAD_KEEPER_STORE_ID??'')||submitEnabled))||
     env.BLOB_READ_WRITE_TOKEN||
@@ -40,6 +40,7 @@ export async function durableTick({store,keeper,config,request,verifyStore,now=D
  // Explicit first-use bootstrap only. A missing or evicted journal must never reset pending or cap state.
  if(old.state===null){
    if(config.submitEnabled||config.initialize!==true)throw Error('keeper-journal-missing');
+   if(config.adapter==='redis'&&config.verifyStore!==true)throw Error('keeper-probe-required');
    if(config.verifyStore&&(typeof verifyStore!=='function'||await verifyStore()!==true))throw Error('keeper-probe');
    const initial={version:1,mode:config.mode,policy,namespace:config.namespace,fence:0,owner:null,leaseUntil:0,journal:initialJournal()};
    if(!await store.write(old.version,initial))return 'initialization-conflict';

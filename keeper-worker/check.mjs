@@ -18,6 +18,7 @@ const run=(overrides={})=>durableTick({store,keeper,config,request,now:()=>time,
 await assert.rejects(()=>run(),/keeper-journal-missing/);
 await assert.rejects(()=>run({config:{...config,submitEnabled:false}}),/keeper-journal-missing/);
 assert.equal(version,0);assert.equal(beats.length,0);assert.equal(sendCount,0);
+await assert.rejects(()=>run({config:{...config,initialize:true,submitEnabled:false}}),/keeper-probe-required/);
 await assert.rejects(()=>run({config:{...config,initialize:true,verifyStore:true,submitEnabled:false},verifyStore:async()=>false}),/keeper-probe/);assert.equal(version,0);
 assert.equal(await run({config:{...config,initialize:true,verifyStore:true,submitEnabled:false},verifyStore:async()=>true}),'initialized');
 assert.equal(version,1);assert.equal(beats.length,0);assert.equal(sendCount,0);
@@ -43,11 +44,11 @@ await assert.rejects(()=>run({keeper:{...keeper,chain:{...keeper.chain,terms:{..
 console.log('durable monthly keeper tests PASS: pause, lease exclusion, CAS conflict, same signed bytes on restart, confirmation, wrong period');
 // CAS returns unknown after a committed pending save. Never attempt a stale finally release.
 entries=[entries[0]];time+=100000;slot+=100;state=null;version=0;let writes=0;
-assert.equal(await run({config:{...config,initialize:true,submitEnabled:false}}),'initialized');
+assert.equal(await run({config:{...config,initialize:true,verifyStore:true,submitEnabled:false},verifyStore:async()=>true}),'initialized');
 const ambiguous={...store,write:async(v,s)=>{const committed=await store.write(v,s);writes++;if(writes===2)throw Error('commit-then-timeout');return committed;}};
 const priorSends=sendCount;await assert.rejects(()=>run({request:async()=>({...page,namespace:'ff'.repeat(16)})}),/keeper-catalog-namespace/);assert.equal(sendCount,priorSends);
 // reset a clean bootstrap for the ambiguous CAS regression
-state=null;version=0;assert.equal(await run({config:{...config,initialize:true,submitEnabled:false}}),'initialized');
+state=null;version=0;assert.equal(await run({config:{...config,initialize:true,verifyStore:true,submitEnabled:false},verifyStore:async()=>true}),'initialized');
 await assert.rejects(()=>run({store:ambiguous}),/commit-then-timeout/);
 assert.equal(writes,2);assert.equal(state.journal.pending.txHash,txHash);assert.equal(state.journal.attempted.length,1);assert.ok(state.owner);assert.equal(sendCount,priorSends);
 time+=200000;slot+=200;absenceUncertain=true;await assert.rejects(()=>run(),/absence-unverified/);assert.equal(state.journal.pending.txHash,txHash);assert.equal(sendCount,priorSends);assert.equal(beats.at(-1).healthy,false);assert.equal(absenceChecks,1);absenceUncertain=false;unspentUncertain=true;await assert.rejects(()=>run(),/unspent-unverified/);assert.equal(state.journal.pending.txHash,txHash);assert.equal(sendCount,priorSends);unspentUncertain=false;assert.equal(await run(),'expired-unconfirmed');assert.equal(absenceChecks,3);assert.equal(unspentChecks,3);assert.equal(state.journal.pending,null);assert.equal(sendCount,priorSends);
