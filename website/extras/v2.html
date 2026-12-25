@@ -40,6 +40,10 @@
 <button type="button" id="language" aria-label="English">EN</button>
 </div>
 </nav></header>
+<div id="v2-pull-indicator" class="v2-pull-indicator" data-state="idle" aria-hidden="true">
+  <span class="v2-pull-mark"><i></i><i></i></span><span data-pull-label></span>
+</div>
+<p id="v2-pull-status" class="directory-sr-only" role="status"></p>
 <dialog id="wallet-chooser" class="wallet-chooser" aria-labelledby="wallet-chooser-title">
 <div class="wallet-dialog-heading v2-title-row">
 <button type="button" id="wallet-close" class="v2-back" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -62,14 +66,14 @@
 <div class="shell-nav-foot"><span class="shell-network">Cardano Preprod</span><a href="/" data-text="backHome">返回首頁</a></div>
 </aside>
 <main class="shell-main">
-<div class="intro" id="page-title-home"><div class="v2-title-row" id="page-title-row"><a class="v2-back" id="shell-back" hidden href="/v2" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" data-text="navCatalog">商家總覽</h1><span id="mobile-position-refresh" class="mobile-refresh-slot" hidden></span></div></div>
+<div class="intro" id="page-title-home"><div class="v2-title-row" id="page-title-row"><a class="v2-back" id="shell-back" hidden href="/v2" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" tabindex="-1" data-text="navCatalog">商家總覽</h1></div></div>
 <div class="evergreen-workspace" id="browse-view">
 <section class="directory marketplace-directory" aria-labelledby="shell-title">
 <div class="market-toolbar"><div class="market-mode-switch" id="market-mode-switch" data-active="1" role="group" aria-label="Subscription mode">
 <button type="button" data-market-mode="pay" aria-pressed="false" aria-label="Pay">Pay</button>
 <button type="button" data-market-mode="stake" aria-pressed="true" aria-label="Stake">Stake</button>
 <button type="button" data-market-mode="yield" aria-pressed="false" aria-label="Yield">Yield</button>
-</div><button id="retry" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="retry"></span></button></div>
+</div><button id="retry" class="directory-refresh v2-pull-control" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="retry"></span></button></div>
 <p id="directory-status" class="market-status" role="status"></p>
 <p id="tier-mainnet" class="portal-inline-status"></p>
 <div id="mode-intro" class="mode-intro"><h3 id="mode-heading"></h3><p id="mode-description"></p></div>
@@ -81,7 +85,7 @@
 </div>
 </section>
 <section hidden id="evergreen-subscribe" class="directory" aria-labelledby="position-heading">
-<div class="directory-heading" id="position-overview-heading-row"><h2 id="position-heading" data-text="portfolioOverview"></h2><button id="check-position" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<div class="directory-heading" id="position-overview-heading-row"><h2 id="position-heading" data-text="portfolioOverview"></h2><button id="check-position" class="directory-refresh v2-pull-control" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <div id="subscription-overview" class="subscription-overview">
 <div class="portfolio-metric"><span data-text="portfolioTotal"></span><strong id="subscription-total">—</strong><small data-text="portfolioTotalNote"></small></div>
 <div class="subscription-count"><span data-text="portfolioCount"></span><strong id="subscription-count">—</strong><small id="subscription-count-note" data-text="portfolioCountNote"></small></div>
@@ -113,10 +117,10 @@
 <div id="merchant-workspace" class="merchant-portal shell-view" hidden><div class="merchant-tab-toolbar"><div class="merchant-tabs" data-active="0" role="group" aria-label="Merchant portal">
 <button id="merchant-settings-tab" type="button" aria-pressed="true" data-text="merchantManageTab">方案管理</button>
 <button id="merchant-revenue-tab" type="button" aria-pressed="false" data-text="merchantRevenueTab">收益管理</button>
-</div><span id="mobile-revenue-refresh" class="mobile-refresh-slot" hidden></span></div>
+</div></div>
 <div class="setup portal-sections" id="merchant-settings-view">
 <section class="portal-panel" aria-labelledby="merchant-panel-heading">
-<div class="directory-heading"><h2 id="merchant-panel-heading" data-text="merchantSettings"></h2><button id="refresh-merchant" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<div class="directory-heading"><h2 id="merchant-panel-heading" data-text="merchantSettings"></h2><button id="refresh-merchant" class="directory-refresh v2-pull-control" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="merchant-stake" role="status"></p>
 <div class="merchant-identity">
 <label id="merchant-name-label" for="merchant-name" data-text="merchantName"></label>
@@ -144,7 +148,7 @@
 </div>
 <section id="merchant-revenue-view" class="portal-panel merchant-revenue" hidden aria-labelledby="revenue-heading">
 <div class="directory-heading" id="revenue-heading-row"><div><h2 id="revenue-heading" data-text="merchantRevenueTab">收益管理</h2><p id="revenue-updated" class="revenue-caption"></p></div>
-<button id="refresh-revenue" class="directory-refresh" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
+<button id="refresh-revenue" class="directory-refresh v2-pull-control" type="button" aria-busy="false"><span class="directory-refresh-icons" aria-hidden="true"><svg class="directory-refresh-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span class="directory-refresh-mark"><svg viewBox="0 0 24 24"><path fill="#147052" d="M11 3a9 9 0 0 0 0 18Z"/><path fill="#8ebd64" d="M13 3a9 9 0 0 1 0 18Z"/></svg></span></span><span class="directory-sr-only" data-text="recheck"></span></button></div>
 <p id="revenue-status" role="status" class="revenue-caption"></p>
 <div id="revenue-data" hidden>
 <div class="revenue-top">

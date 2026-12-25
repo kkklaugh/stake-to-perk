@@ -982,7 +982,6 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
 
 /* Mobile-only compact chrome. Keep desktop wrapper layout transparent. */
 .merchant-tab-toolbar{display:contents}
-.mobile-refresh-slot[hidden]{display:none!important}
 @media(max-width:760px){
   body.v2-shell{
     --mobile-nav-height:58px;
@@ -990,26 +989,12 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
     --mobile-nav-bottom:max(4px,var(--mobile-safe-bottom));
     --mobile-chrome-clearance:calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + 12px);
   }
-  body.v2-shell .mobile-refresh-slot{
-    display:flex;align-items:center;justify-content:center;flex:0 0 44px;min-width:44px;margin-left:auto
-  }
-  body.v2-shell .mobile-refresh-slot .directory-refresh{
-    width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px
-  }
-  /* Retain labels/timestamps in accessibility tree without a redundant row. */
-  body.v2-shell .mobile-compact-heading{
-    position:absolute!important;width:1px!important;height:1px!important;
-    padding:0!important;margin:-1px!important;overflow:hidden!important;
-    clip-path:inset(50%);white-space:nowrap;border:0!important
-  }
   body.v2-shell .intro .v2-title-row{gap:10px}
   body.v2-shell .intro .v2-title-row h1{min-width:0;font-size:clamp(1.52rem,6vw,1.85rem)}
-  body.v2-shell .intro .v2-title-row:has(#mobile-position-refresh:not([hidden])) h1{flex:1}
   body.v2-shell #merchant-workspace .merchant-tab-toolbar{
     display:flex;align-items:center;gap:8px;margin:0 0 12px
   }
   body.v2-shell #merchant-workspace .merchant-tab-toolbar .merchant-tabs{margin:0;min-width:0;flex-shrink:1}
-  body.v2-shell #merchant-workspace .merchant-tab-toolbar:has(#mobile-revenue-refresh:not([hidden])) .merchant-tabs{flex:1;width:auto}
   body.v2-shell #merchant-workspace .merchant-tabs button{padding-inline:10px;min-height:38px;font-size:clamp(.75rem,3.3vw,.9rem)}
   body.v2-shell .shell-nav,body.v2-shell .shell-nav.is-open{
     inset:auto 12px var(--mobile-nav-bottom);padding:4px;border-radius:999px;min-height:var(--mobile-nav-height);
@@ -1033,16 +1018,19 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
 @media(max-width:360px){
   body.v2-shell .shell-nav,body.v2-shell .shell-nav.is-open{inset-inline:8px}
   body.v2-shell .shell-nav .shell-links a{font-size:9px}
-  body.v2-shell .intro .v2-title-row:has(#mobile-position-refresh:not([hidden])) h1{font-size:1.42rem}
 }
 
 /* Contextual mobile header and a single, explicit Settings return to landing. */
-.mobile-dyad-logo,.mobile-home-return{display:none}
+.mobile-dyad-logo,.mobile-home-return,.wallet-trigger-compact{display:none}
+.wallet-trigger-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #mobile-title-host[hidden],#desktop-home-brand[hidden],#page-title-home[hidden]{display:none!important}
 @media(max-width:760px){
-  body.v2-shell>header nav{gap:8px;padding:8px 12px;min-height:60px}
+  body.v2-shell>header nav{
+    gap:7px;flex-wrap:nowrap;min-height:60px;
+    padding:calc(8px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px))
+  }
   body.v2-shell>header nav>#mobile-title-host{
-    display:block;flex:1 1 auto;min-width:0;margin-right:auto
+    display:block;flex:1 1 0;min-width:0;max-width:100%;margin-right:auto
   }
   body.v2-shell>header nav>#mobile-title-host .v2-title-row{gap:6px;align-items:center}
   body.v2-shell>header nav>#mobile-title-host h1{
@@ -1052,10 +1040,19 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
   body.v2-shell>header nav>#mobile-title-host .v2-back{
     flex:0 0 34px;width:34px;height:34px;min-width:34px;min-height:34px;padding:6px
   }
-  body.v2-shell>header nav>.tools{flex:0 1 auto;min-width:0;gap:6px;margin-left:auto}
+  body.v2-shell>header nav>.tools{
+    position:relative;flex:0 1 auto;flex-wrap:nowrap;max-width:55%;min-width:0;gap:6px;margin-left:auto
+  }
+  body.v2-shell>header nav #wallet-widget{position:static;flex:0 1 auto;min-width:0;max-width:100%}
   body.v2-shell>header nav #wallet-toggle{
-    max-width:min(31vw,124px);min-width:42px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
-    padding-inline:9px;font-size:.77rem
+    display:inline-flex;align-items:center;justify-content:center;min-width:42px;width:max-content;max-width:100%;
+    white-space:nowrap;padding-inline:12px;gap:8px;font-size:.77rem
+  }
+  body.v2-shell>header nav #wallet-toggle .wallet-trigger-label{
+    min-width:0;overflow:hidden;text-overflow:ellipsis
+  }
+  body.v2-shell>header nav .wallet-popover{
+    inset-inline-end:0;width:min(340px,calc(100vw - max(12px,env(safe-area-inset-left,0px)) - max(12px,env(safe-area-inset-right,0px))))
   }
   body.v2-shell>header nav #language{flex:none}
   body.v2-shell #settings-view>#settings-heading{
@@ -1084,10 +1081,68 @@ body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-a
 @keyframes mobile-dyad-separate-right{0%,100%{transform:translateX(0)}45%{transform:translateX(5px)}}
 @media(max-width:360px){
   body.v2-shell>header nav>#mobile-title-host .v2-title-row{gap:4px}
+  body.v2-shell>header nav #wallet-toggle{padding-inline:10px;gap:7px}
+  body.v2-shell>header nav #wallet-toggle .wallet-trigger-label:has(.wallet-trigger-compact) .wallet-trigger-wide{display:none}
+  body.v2-shell>header nav #wallet-toggle .wallet-trigger-compact{display:inline}
   body.v2-shell>header nav>#mobile-title-host h1{font-size:1.02rem}
   body.v2-shell>header nav>#mobile-title-host .v2-back{width:30px;height:30px;min-width:30px;min-height:30px;flex-basis:30px}
-  body.v2-shell>header nav>#mobile-title-host .mobile-refresh-slot{flex-basis:44px;min-width:44px}
 }
 @media(max-width:760px) and (hover:none){
   body.v2-shell .shell-links a:not([aria-current=page]):hover{background:transparent;color:#53695d}
+}
+
+
+/* Mobile pull-to-refresh is an overlay, never an extra row or a scroll hijack.
+   The same native buttons still support VoiceOver and external keyboards. */
+.v2-pull-indicator{display:none}
+@media(max-width:760px){
+  html:has(body.v2-shell){overscroll-behavior-y:none}
+  body.v2-shell button.v2-pull-control:not(:focus-visible),
+  body.v2-shell #position-overview-heading-row>h2,
+  body.v2-shell #revenue-heading-row #revenue-heading{
+    position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;
+    padding:0!important;margin:-1px!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0!important
+  }
+  body.v2-shell #position-overview-heading-row,
+  body.v2-shell #revenue-heading-row,
+  body.v2-shell #revenue-heading-row>div{display:contents}
+  body.v2-shell button.v2-pull-control:focus-visible{
+    position:fixed!important;z-index:25;
+    inset:auto max(14px,env(safe-area-inset-right,0px)) calc(var(--mobile-chrome-clearance) + 12px) auto;
+    outline:3px solid #24634a;outline-offset:3px;
+  }
+  body.v2-shell .v2-pull-indicator{
+    position:fixed;z-index:21;pointer-events:none;
+    display:flex;align-items:center;gap:8px;inset-inline-start:50%;inset-block-start:max(var(--pull-anchor,60px),env(safe-area-inset-top,0px));
+    transform:translate(-50%,calc(var(--pull-travel,0px) - 38px));
+    max-inline-size:calc(100% - 24px);min-height:42px;padding:8px 13px;border-radius:999px;
+    background:#153d2f;color:#f4f8f0;box-shadow:0 4px 18px #153d2f29;
+    font-size:.8rem;font-weight:670;white-space:nowrap;
+    transition:opacity .16s ease,visibility .16s;
+  }
+  body.v2-shell .v2-pull-indicator[data-state=idle]{
+    opacity:0;visibility:hidden;transition:opacity .16s ease,visibility .16s,transform .16s ease
+  }
+  body.v2-shell .v2-pull-mark{display:flex;width:21px;height:21px;flex:none}
+  body.v2-shell .v2-pull-mark i{display:block;width:50%;height:100%}
+  body.v2-shell .v2-pull-mark i:first-child{background:#d4edb7;border-radius:100px 0 0 100px;margin-right:1px}
+  body.v2-shell .v2-pull-mark i:last-child{background:#83bba4;border-radius:0 100px 100px 0;margin-left:1px}
+  @media(prefers-reduced-motion:no-preference){
+    body.v2-shell .v2-pull-indicator[data-state=running] .v2-pull-mark{
+      animation:directory-spin .95s linear infinite
+    }
+  }
+  @media(prefers-reduced-motion:reduce){
+    body.v2-shell .v2-pull-indicator,
+    body.v2-shell .v2-pull-indicator[data-state=idle]{transition:none}
+  }
+}
+
+/* Suppress WebKit's tap flash and pointer-only focus paint on V2 controls.
+   Text input carets, validation, selected backgrounds, and keyboard rings stay. */
+body.v2-shell :is(button,a[href],summary,[role=tab],label:has(input[type=checkbox])){
+  -webkit-tap-highlight-color:transparent
+}
+body.v2-shell :is(button,a[href],summary,[role=tab]):focus:not(:focus-visible){
+  outline:none
 }

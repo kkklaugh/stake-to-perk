@@ -1,3 +1,4 @@
+import {bindPullRefresh} from '/v2.pull-refresh.mjs';
 import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
@@ -100,7 +101,7 @@ const copy = {
   techRewardBody:['鏈上訂閱確認即可取得資格；質押收益依 Cardano 快照及入帳週期發放。','Membership opens after verification; rewards follow Cardano snapshot and payout cycles.'],
   title:['V2 Preprod 商家目錄','V2 Preprod marketplace'],
   directory:['商家與會員檔位','Merchants and tiers'],
-  creatorEntry:['商家入口','Merchant portal'],
+  creatorEntry:['商家入口','Merchant'],
   backDirectory:['返回商家目錄','Back to marketplace'],
   merchantManageTab:['方案管理','Manage plans'],
   merchantRevenueTab:['收益管理','Revenue'],
@@ -205,7 +206,7 @@ const copy = {
   rewardUnavailable:['暫時無法估算本期收益','Current epoch estimate unavailable'],
   rewardStale:['等待更新鏈上狀態，暫停計數','Waiting for chain refresh · counter paused'],
   rewardActive:['依本期經核對的質押部位估算','Estimated from verified active stake for this epoch'],
-  positionHeading:['我的訂閱','My subscriptions'],
+  positionHeading:['訂閱','Subscriptions'],
   'already-subscribed':['你已訂閱此商家。若要變更檔位，請先退出現有訂閱。','You already subscribe to this merchant. Exit the current membership before changing tiers.'],
   'join-pending':['此商家已有待確認的訂閱交易，請稍候。','A subscription transaction is still pending for this merchant. Please wait.'],
   subscribed:['已訂閱','Subscribed'],
@@ -276,6 +277,8 @@ const copy = {
   registered:['已註冊，尚未委託','Registered, not delegated'],
   unregistered:['尚未註冊質押憑證','Stake credential not registered'],
   retry:['重新整理目錄','Refresh directory'],
+  connectCompact:['連接','Connect'],reconnectCompact:['重連','Reconnect'],
+  pullRefresh:['下拉更新','Pull to refresh'],pullRelease:['放開更新','Release to refresh'],pullRefreshing:['更新中…','Refreshing…'],
   'same-role':['不能訂閱自己的商家。請切換到另一個帳戶。','Switch to a separate account to subscribe.'],
   'stake-registration':['商家須先完成質押註冊與委託。','The merchant needs confirmed registration and delegation.'],
   'merchant-proof':['目前付款憑證沒有可核對的委託收據。請重新委託並等鏈上確認。','A delegation receipt for this payment credential is missing. Delegate again and wait for confirmation.'],
@@ -321,7 +324,7 @@ const link = new URL(location.href);
 let shop = merchantId.test(link.searchParams.get('merchant')) ? link.searchParams.get('merchant') : null;
 let walletState='noWallet', memberState='noWallet', creatorState='noWallet', directoryState='checking';
 let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, receipt, receiptState, busy=false, generation=0;
-let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false;
+let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false,subscriptionReads=0;
 let marketMode='stake',merchantMode='stake';
 let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
 let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null;
@@ -547,6 +550,17 @@ function decorateActions() {
   for (const el of document.querySelectorAll('#wallet-toggle,#publish-tiers,#register-stake')) {
     el.classList.add('dyad-cta');
     if (el.querySelector('.dyad-cta-mark')) continue;
+    if(el.id==='wallet-toggle'){
+      const full=el.textContent;
+      const label=make('span');
+      label.className='wallet-trigger-label';el.setAttribute('aria-label',full);
+      const wide=make('span',full);wide.className='wallet-trigger-wide';label.append(wide);
+      if(!session.current){
+        const compact=make('span',t(walletState==='changed'?'reconnectCompact':'connectCompact'));
+        compact.className='wallet-trigger-compact';label.append(compact);
+      }
+      el.replaceChildren(label);
+    }
     const mark=make('span');
     mark.className='dyad-cta-mark';mark.setAttribute('aria-hidden','true');
     mark.append(make('i'),make('i'));el.append(mark);
@@ -649,18 +663,9 @@ function render() {
 }
 
 const viewTitles={catalog:'navCatalog',subscriptions:'positionHeading',technology:'navTechnology',merchant:'creatorEntry',settings:'navSettings'};
-// Mobile presentation only: relocate the same controls (listeners/state stay
-// attached), then restore their original parent on wider screens.
+// Relocate the existing view title without moving refresh buttons.
 const mobileChromeMedia=matchMedia('(max-width: 760px)');
-function placeMobileControl(id,rowId,slotId,show){
-  const button=$(id),row=$(rowId),slot=$(slotId),target=show?slot:row;
-  if(button.parentElement!==target){
-    const focused=document.activeElement===button;
-    target.append(button);
-    if(focused&&show&&!button.disabled)button.focus({preventScroll:true});
-  }
-  slot.hidden=!show;row.classList.toggle('mobile-compact-heading',show);
-}
+let syncPullRefresh=()=>{};
 function syncMobileChrome(){
   const mobile=mobileChromeMedia.matches;
   const titleRow=$('page-title-row'),titleHost=$('mobile-title-host'),titleHome=$('page-title-home');
@@ -673,10 +678,7 @@ function syncMobileChrome(){
   const technologyLink=document.querySelector('[data-view="technology"]');
   if(mobile)technologyLink.setAttribute('aria-label',t('mobileTechnology'));
   else technologyLink.removeAttribute('aria-label');
-  const subscriptions=mobile&&view==='subscriptions';
   const revenue=mobile&&view==='merchant'&&revenueTab;
-  placeMobileControl('check-position','position-overview-heading-row','mobile-position-refresh',subscriptions);
-  placeMobileControl('refresh-revenue','revenue-heading-row','mobile-revenue-refresh',revenue);
   const reload=$('refresh-revenue'),timestamp=$('revenue-updated').textContent.trim();
   if(revenue){
     reload.setAttribute('aria-describedby','revenue-updated');
@@ -684,6 +686,7 @@ function syncMobileChrome(){
   }else{
     reload.removeAttribute('aria-describedby');reload.removeAttribute('title');
   }
+  syncPullRefresh();
 }
 let mobileViewportBaseline=window.visualViewport?.height??window.innerHeight;
 function syncMobileKeyboard(){
@@ -1209,11 +1212,11 @@ async function connect(providerId) {
 const walletUi=walletControls({session,connect,t,hosted:{id:walletProviderID,prepare:prepareHostedWallet},
   disconnect:()=>clearWallet('noWallet'),recheck});
 
-async function readCreator(foreground=false) {
+async function readCreator(foreground=false,showWait=foreground) {
   const active=session.current,token=generation;
   if (!active||creatorRequest) return;
   creatorRequest=true;lastCreatorCheck=Date.now();
-  const wait=foreground?startWait():null;
+  const wait=showWait?startWait():null;
   if(foreground||creatorState==='noWallet')creatorState='checking';
   render();
   try {
@@ -1227,10 +1230,10 @@ async function readCreator(foreground=false) {
   } catch { if(session.current===active) creatorState='unknown'; }
   finally {if(token===generation)creatorRequest=false;if(wait)finishWait(wait);render();}
 }
-async function readDirectory(foreground=false) {
+async function readDirectory(foreground=false,showWait=foreground) {
   if(directoryRequest)return;
   directoryRequest=true;lastDirectoryCheck=Date.now();
-  const wait=foreground?startWait():null;
+  const wait=showWait?startWait():null;
   if(foreground||!listings.length)directoryState='checking';
   render();
   try {
@@ -1244,12 +1247,13 @@ async function readDirectory(foreground=false) {
   } catch { directoryState=payDirectoryState='directoryError'; }
   finally{directoryRequest=false;if(wait)finishWait(wait);render();}
 }
-async function readPosition(foreground=false) {
+async function readPosition(foreground=false,showWait=foreground) {
   const active=session.current;
   if(!active)return;
+  subscriptionReads++;
   const token=++positionRequest;
   lastPositionCheck=Date.now();
-  const wait=foreground?startWait():null;
+  const wait=showWait?startWait():null;
   if(foreground||!membershipGroups.length)memberState='checking';
   render();
   try{
@@ -1265,7 +1269,7 @@ async function readPosition(foreground=false) {
     }
   }catch(e){
     if(session.current===active&&token===positionRequest){membershipGroups=[];observed=null;memberState='unknown';}
-  }finally{if(wait)finishWait(wait);render();}
+  }finally{subscriptionReads--;if(wait)finishWait(wait);render();}
 }
 async function readAutopayTerms(){
  if(autopayTermsRequest)return autopayTermsRequest;
@@ -1310,6 +1314,7 @@ async function readPayPositions(){
   const active=session.current;if(!active)return;
   if(!validPortfolio()){payMemberState='auth';render();return;}
   const token=++payPositionRequest;lastPayPositionCheck=Date.now();
+  subscriptionReads++;
   if(!payMemberships.length)payMemberState='checking';
   try{
     const wallet=await session.snapshot({identityOnly:true});
@@ -1327,7 +1332,7 @@ async function readPayPositions(){
       }
     }
   }catch(error){if(token===payPositionRequest&&session.current===active){payMemberState='unknown';if(error?.code==='proof'||error?.code==='forbidden'){portfolioPass=null;portfolioExpiry=0;payMemberState='auth';}payMemberships=[];autopayPositions=[];}}
-  finally{render();}
+  finally{subscriptionReads--;render();}
 }
 function choose(merchant,tier,mode='stake') {
   if(busy||receiptState==='awaiting')return;
@@ -1662,14 +1667,35 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
       renderMarketMode();renderCatalogue();if(marketMode==='pay'&&Date.now()-lastDirectoryCheck>=90000)void readDirectory();
     };
   }
-  $('retry').onclick=()=>{if(marketMode==='pay'){if(!directoryRequest)void readDirectory(true);}else if(directoryState!=='checking')void readDirectory(true);};
-  $('check-position').onclick=()=>{void readPosition(true);void readPayPositions();};
+  $('retry').onclick=()=>refreshDirectory();
+  $('check-position').onclick=()=>refreshSubscriptions();
   $('recover-position').onsubmit=event=>{
     event.preventDefault();
     const [txHash,outputIndex]=$('outpoint').value.trim().split('#');
     void prepare({action:'exit',txHash,outputIndex:Number(outputIndex)});
   };
   void readDirectory();
+}
+function refreshDirectory(showWait=true){
+  if(marketMode==='pay'?!directoryRequest:directoryState!=='checking')return readDirectory(true,showWait);
+}
+function refreshSubscriptions(showWait=true){
+  return Promise.all([readPosition(true,showWait),readPayPositions()]);
+}
+function pullAction(){
+  const receiptControl=$('check-receipt');
+  const readOnlyReceipt=receipt&&receiptState==='awaiting'&&receipt.action!=='pay'&&!receiptControl.hidden;
+  receiptControl.classList.toggle('v2-pull-control',readOnlyReceipt);
+  const rule=view==='catalog'?['retry',()=>refreshDirectory(false),marketMode,directoryRequest]:
+    view==='subscriptions'?['check-position',()=>refreshSubscriptions(false),'',subscriptionReads>0]:
+    view==='merchant'?(revenueTab?['refresh-revenue',readRevenue,'',revenueLoading]:['refresh-merchant',()=>readCreator(true,false),'',creatorRequest]):
+    view==='settings'&&readOnlyReceipt?['check-receipt',checkReceipt,'',receiptChecking]:null;
+  if(!rule)return null;
+  const [id,run,detail,reading]=rule,control=$(id);
+  if(control.closest('[hidden],[inert]'))return null;
+  return {key:`${view}:${id}:${detail}:${generation}`,
+    canRun:!reading&&!control.disabled&&!busy&&(view==='settings'||receiptState!=='awaiting')&&!quote&&!portfolioAuthorizing&&foregroundJobs.size===0,
+    run};
 }
 for(const a of document.querySelectorAll('[data-view]'))a.addEventListener('click',event=>{
   if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -1686,5 +1712,7 @@ $('setting-zh').onclick=()=>{if(language)$('language').click();};
 $('setting-en').onclick=()=>{if(!language)$('language').click();};
 $('setting-wallet').onclick=()=>$('wallet-toggle').click();
 render();
+syncPullRefresh=bindPullRefresh({media:mobileChromeMedia,indicator:$('v2-pull-indicator'),
+  header:document.querySelector('body>header'),status:$('v2-pull-status'),text:t,getAction:pullAction});
 
 {const helpButton=document.querySelector('.activation-info');helpButton.setAttribute('aria-controls','activation-help');helpButton.setAttribute('aria-expanded','false');helpButton.onclick=()=>{const help=$('activation-help');help.hidden=!help.hidden;helpButton.setAttribute('aria-expanded',String(!help.hidden));};}
