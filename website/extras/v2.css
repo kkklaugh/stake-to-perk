@@ -1192,3 +1192,8 @@ body.v2-shell[data-v2-input=pointer] :is(button,a[href],summary,[role=tab],#wall
 #pay-smart-wallet-dialog .v3-wallet-heading>button{width:auto;min-width:44px;padding:10px}
 #pay-smart-wallet-dialog .v3-wallet-heading .v3-wallet-badge{grid-column:2;justify-self:start}
 #pay-smart-wallet-dialog .v3-wallet-review{gap:10px}
+
+#pay-smart-wallet-dialog button.slide-grip{position:absolute;left:6px;top:6px;width:56px;height:56px;min-height:56px;padding:0;border:0;border-radius:999px;background:#f2f8ed;display:grid;place-items:center;touch-action:none;cursor:grab;transform:translateX(calc(var(--slide) * (100cqw - 68px)));transition:transform .28s cubic-bezier(.2,.72,.24,1);color:#153d2f}
+#pay-smart-wallet-dialog .slide-sign{container-type:inline-size}
+#pay-smart-wallet-dialog .slide-sign[data-dragging=true] button.slide-grip{transition:none;cursor:grabbing}
+@media(prefers-reduced-motion:reduce){#pay-smart-wallet-dialog button.slide-grip{transition:none}}

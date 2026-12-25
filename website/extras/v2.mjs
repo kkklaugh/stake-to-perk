@@ -1,5 +1,6 @@
 import {bindPullRefresh} from '/v2.pull-refresh.mjs';
 import {bindPayWalletV3} from '/v2.pay-wallet.mjs';
+import {bindV3OwnerActions} from '/v2.pay-wallet-actions.mjs';
 import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
@@ -1214,7 +1215,10 @@ async function connect(providerId) {
 }
 const walletUi=walletControls({session,connect,t,hosted:{id:walletProviderID,prepare:prepareHostedWallet},
   disconnect:()=>clearWallet('noWallet'),recheck});
-const v3Wallet=bindPayWalletV3({request,context:()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:()=>session.snapshot({identityOnly:true})}:null,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
+const v3Context=()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:options=>session.snapshot(options??{identityOnly:true}),sign:(cbor,options)=>session.sign(cbor,options),submit:cbor=>{const active=session.current;if(!active)throw Error('wallet-changed');return active.api.submitTx(cbor);}}:null;
+// No transport before the separately audited staging guard is integrated.
+const v3Actions=bindV3OwnerActions({request,context:v3Context,guard:null});
+const v3Wallet=bindPayWalletV3({request,context:v3Context,actions:v3Actions,slideBinder:bindSlideSign,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
 
 async function readCreator(foreground=false,showWait=foreground) {
   const active=session.current,token=generation;
@@ -1356,7 +1360,7 @@ function choose(merchant,tier,mode='stake') {
   const lovelace=selected?offerAmount(selected,mode):null;
   if(!lovelace)return;
   if(mode==='pay'&&autopayPositions.some(p=>p.shop===merchant&&autoLive(p))){feedback='payAutoOpenPending';setView('subscriptions',{push:true});feedback='payAutoOpenPending';render();return;}
-  if(mode==='pay'&&v3Wallet.enabled()){if(payMemberships.some(p=>p.shop===merchant&&payEligible(p))){setView('subscriptions',{push:true});return;}v3Wallet.choose({shop,tier,lovelace,merchantName:payListings.find(x=>x.id===shop)?.name??t('shopUnknown')});return;}
+  if(mode==='pay'&&v3Wallet.enabled()){if(payMemberships.some(p=>p.shop===merchant&&payEligible(p))){setView('subscriptions',{push:true});return;}v3Wallet.choose({shop,tier,lovelace,merchantName:payListings.find(x=>x.id===shop)?.name??t('shopUnknown'),recipientAddress:selected.recipientAddress});return;}
   if(mode==='pay'&&(!autopayChecked||autopayConfig&&payMemberState!=='ready')){feedback='autopay-unavailable';render();void readPayPositions();return;}
   if(mode==='pay'&&!memberFeeTerms(autopayConfig)){feedback='autopay-enrollment-paused';render();return;}
   if(mode==='pay'&&autopayConfig){
@@ -1585,7 +1589,7 @@ $('v2-status-close').onclick=dismissWait;
 $('island-action').onclick=dismissIsland;
 $('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});
 function autoUpdate(){
-  if(document.hidden||busy||quote||$('wallet-chooser').open||$('pay-authorize-dialog').open)return;
+  if(document.hidden||busy||quote||$('wallet-chooser').open||$('pay-authorize-dialog').open||$('pay-smart-wallet-dialog').open)return;
   const now=Date.now();
   if(receiptState==='awaiting'&&!receiptChecking&&now-lastReceiptCheck>=12000)void checkReceipt();
   if(view==='catalog'&&marketMode==='stake'&&now-lastDirectoryCheck>=90000)void readDirectory();
