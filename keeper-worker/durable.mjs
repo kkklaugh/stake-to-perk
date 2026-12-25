@@ -19,10 +19,10 @@ export function workerConfig(env=process.env,now=Date.now()) {
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_JOURNAL_NAMESPACE??'')||
     !/^[a-f0-9]{32}$/.test(env.DYAD_KEEPER_CATALOG_NAMESPACE??'')||env.DYAD_KEEPER_CATALOG_NAMESPACE===env.DYAD_KEEPER_JOURNAL_NAMESPACE||
     !['redis','blob'].includes(adapter)||(initialize&&submitEnabled)||(initialize&&adapter==='redis'&&!verifyStore)||(verifyStore&&(!initialize||submitEnabled||adapter!=='redis'))||
-    (submitEnabled&&env.DYAD_KEEPER_REDIS_DURABILITY_VERIFIED!=='1')||
+    (submitEnabled&&(env.DYAD_KEEPER_REDIS_DURABILITY_VERIFIED!=='1'||env.DYAD_KEEPER_RECOVERY_VERIFIED!=='1'||env.DYAD_KEEPER_RECOVERY_PROBE==='1'||!(/^(?:store_)?[A-Za-z0-9_-]{8,80}$/).test(env.DYAD_KEEPER_RECOVERY_STORE_ID??'')||!(/^[a-f0-9]{64}$/).test(env.DYAD_KEEPER_RECOVERY_AES_KEY??'')||[env.DYAD_KEEPER_JOURNAL_AES_KEY,env.DYAD_KEEPER_TOKEN,env.DYAD_KEEPER_HEALTH_TOKEN,env.DYAD_KEEPER_REDIS_REST_TOKEN,env.KV_REST_API_TOKEN,env.KV_REST_API_READ_ONLY_TOKEN].includes(env.DYAD_KEEPER_RECOVERY_AES_KEY)))||
     (adapter==='blob'&&(!/^(?:store_)?[A-Za-z0-9_-]{8,80}$/.test(env.DYAD_KEEPER_STORE_ID??'')||submitEnabled))||
     env.BLOB_READ_WRITE_TOKEN||
-    [env.DYAD_CATALOG_STORE_ID,env.DYAD_EVERGREEN_PREVIEW_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID].some(id=>id&&env.DYAD_KEEPER_STORE_ID&&id.replace(/^store_/,'')===env.DYAD_KEEPER_STORE_ID.replace(/^store_/,''))||
+    [env.DYAD_CATALOG_STORE_ID,env.DYAD_EVERGREEN_PREVIEW_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID].some(id=>id&&[env.DYAD_KEEPER_STORE_ID,env.DYAD_KEEPER_RECOVERY_STORE_ID].some(store=>store&&id.replace(/^store_/,'')===store.replace(/^store_/,'')))||
     !Number.isSafeInteger(until)||(submitEnabled&&(until<=now||until>now+366*86400000)))throw Error('keeper-config');
  return {adapter,mode,origin,submitEnabled,initialize,verifyStore,until,period,namespace:env.DYAD_KEEPER_CATALOG_NAMESPACE,journalNamespace:env.DYAD_KEEPER_JOURNAL_NAMESPACE,token:env.DYAD_KEEPER_TOKEN,storeId:env.DYAD_KEEPER_STORE_ID,path:keeperJournalPath(mode,env.DYAD_KEEPER_JOURNAL_NAMESPACE)};
 }
@@ -32,9 +32,10 @@ const validate=(v,mode,policy,namespace)=>{
  validateJournal(v.journal);
  return v;
 };
-export async function durableTick({store,keeper,config,request,verifyStore,now=Date.now}) {
+export async function durableTick({store,keeper,config,request,verifyStore,recovery,now=Date.now}) {
  const start=now(),owner=randomUUID(),deadline=start+runMs;
  const {chain,prepare,submit,funded,keeperPayment}=keeper,policy=chain.terms.policy;
+ if(config.submitEnabled&&typeof recovery?.save!=='function')throw Error('keeper-recovery-required');
  if(config.submitEnabled&&!/^[0-9a-f]{56}$/.test(keeperPayment??''))throw Error('keeper-payment');
  if(!/^[a-f0-9]{56}$/.test(normalPolicy)||chain.terms.periodMs!==period||chain.terms.testMode!==false||policy!==normalPolicy||chain.terms.scheme!==memberFeeScheme||chain.terms.feePayer!==feePayer||chain.terms.feeBudgetPerCycleLovelace!==feeBudgetPerCycleLovelace)throw Error('keeper-policy');
  const old=await store.read();
@@ -90,10 +91,17 @@ export async function durableTick({store,keeper,config,request,verifyStore,now=D
      submit:async(cbor,hash)=>{
        if(!canSubmit())throw Error('keeper-permission');
        // Verify live canonical scope and actual stored pending CBOR, then CAS immediately before send.
-       checkPage(await readDirectory(null),policy,null,period);
        if(!canSubmit()||record.journal.pending?.signedCbor!==cbor||record.journal.pending?.txHash!==hash)throw Error('keeper-fence');
        await update(record.journal);
        if(!canSubmit())throw Error('keeper-fence');
+       // Shadow the exact persisted retry state before every possible broadcast.
+       if(await recovery.save(structuredClone(record))!==true)throw Error('keeper-recovery-unverified');
+       // Revalidate the canonical scope after slow backup I/O, then re-fence.
+       checkPage(await readDirectory(null),policy,null,period);
+       if(!canSubmit()||record.journal.pending?.signedCbor!==cbor||record.journal.pending?.txHash!==hash)throw Error('keeper-fence');
+       await update(record.journal);
+       const freshSlot=chain.wallSlot();
+       if(!Number.isSafeInteger(freshSlot)||freshSlot<0||!canSubmit()||freshSlot+15>=record.journal.pending.validUntil)throw Error('keeper-fence');
        return await submit(cbor,hash);
      }});
    const freshFunds=await funded();
