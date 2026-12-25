@@ -1,5 +1,5 @@
 // Pay Smart Wallet V3 UI. Signing is disabled unless the separately reviewed staging guard is present.
-import {payWalletIntent,stagedPayWalletOrigin,validV3RecoveryReceipt} from './v2.pay-wallet-actions.mjs';
+import {payWalletIntent,stagedPayWalletOrigin,validV3RecoveryReceipt,publicV3RecoveryReceipt} from './v2.pay-wallet-actions.mjs';
 import {pinnedV3Terms} from './v2.pay-wallet-ledger.mjs';
 const ENDPOINT='/api/v3/pay-wallet',tiers=new Set(['sPlus','sPro','sUltra']);
 const amount=v=>typeof v==='string'&&/^\d{1,16}$/.test(v);
@@ -71,7 +71,7 @@ export function bindPayWalletV3({request,context,language,refresh,connect,action
   finally{if(reading===active)reading=null;if(ticket===sequence)render();}
  }
  function recoveryControls(value,prospective=false){const controls=el('div',null,'v3-wallet-actions'),help=el('p',tr(prospective?'prospectiveNote':'recoveryHelp'),'v3-wallet-note'),guide=el('a',tr('recoveryGuide'));guide.href='https://github.com/kkklaugh/stake-to-perk/blob/567272f2d8c08fd980b4ab8fffeee6742f2cda68/website/PAY-WALLET-V3-RECOVERY.md';guide.target='_blank';guide.rel='noopener noreferrer';controls.append(button(prospective?'prospectiveReceipt':'recovery',()=>exportRecovery(value)),help,guide);return controls;}
- function exportRecovery(value){const data=new Blob([JSON.stringify(value,null,2)],{type:'application/json'}),url=URL.createObjectURL(data),link=el('a');link.href=url;link.download='dyad-preprod-pay-wallet-recovery.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ function exportRecovery(value){const safe=publicV3RecoveryReceipt(value,terms,value?.walletId,value?.openTxHash);if(!safe)return;const data=new Blob([JSON.stringify(safe,null,2)],{type:'application/json'}),url=URL.createObjectURL(data),link=el('a');link.href=url;link.download='dyad-preprod-pay-wallet-recovery.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function openDraft(action,selection=null){
   if(!latched||!terms||!state||!context()?.accessPass||owner!==key()||pending||state.state==='pending-confirmation'||state.pendingTxHash||actions?.busy())return false;
   draft={action,selection,value:'',details:false,quote:null,loading:false,error:null};actions?.clear();renderDraft();if(!dialog.open)dialog.showModal();return true;

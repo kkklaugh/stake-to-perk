@@ -14,7 +14,9 @@ const qty=v=>{if(typeof v!=='string'||!/^\d{1,7}(?:\.\d{1,6})?$/.test(v.trim()))
 export function stagedPayWalletOrigin(url=globalThis.location?.href){
  try{const u=new URL(url);return u.protocol==='https:'&&u.hostname===HOST&&!u.port&&!u.username&&!u.password;}catch{return false;}
 }
-export function validV3RecoveryReceipt(v,terms,walletId,openTxHash=null){return pinnedV3Terms(terms)&&v?.version===1&&v.network==='preprod'&&v.scheme===SCHEME&&v.policy===terms.policy&&v.scriptAddress===terms.scriptAddress&&v.keeperPayment===terms.keeperPayment&&hex64(v.walletId)&&v.walletId===walletId&&hex64(v.openTxHash)&&(!openTxHash||v.openTxHash===openTxHash);}
+const recoveryFields=['version','network','scheme','policy','scriptAddress','keeperPayment','walletId','openTxHash'];
+export function validV3RecoveryReceipt(v,terms,walletId,openTxHash=null){return pinnedV3Terms(terms)&&v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===recoveryFields.length&&recoveryFields.every(k=>Object.hasOwn(v,k))&&v.version===1&&v.network==='preprod'&&v.scheme===SCHEME&&v.policy===terms.policy&&v.scriptAddress===terms.scriptAddress&&v.keeperPayment===terms.keeperPayment&&hex64(v.walletId)&&v.walletId===walletId&&hex64(v.openTxHash)&&(!openTxHash||v.openTxHash===openTxHash);}
+export function publicV3RecoveryReceipt(v,terms,walletId,openTxHash=null){return validV3RecoveryReceipt(v,terms,walletId,openTxHash)?Object.fromEntries(recoveryFields.map(k=>[k,v[k]])):null;}
 export function payWalletIntent(action,draft,state){
  if(!actions.has(action))throw Error('invalid-action');
  const selected=draft?.selection,body={action};
@@ -80,8 +82,9 @@ export function bindV3OwnerActions({request,context,guard,storage=globalThis.loc
    if(a?.scheme!==SCHEME||a.action!==p.result.action||a.walletId!==p.result.walletId||a.txHash!==p.result.txHash||!bytes(a.signedCbor))throw Error('assembly-mismatch');
    await guard.assertAssembled(p.result.unsignedCbor,a.signedCbor,p.result.txHash);
    const current=await assertCurrent(p.captured);
-   if(a.action==='open'&&!validV3RecoveryReceipt(a.recoveryReceipt,p.terms,a.walletId,a.txHash))throw Error('recovery-receipt-mismatch');
-   const receipt={owner:p.captured.owner,scheme:SCHEME,policy:p.terms.policy,walletId:a.walletId,action:a.action,txHash:a.txHash,expiresAtSlot:p.result.expiresAtSlot,...(a.action==='open'?{recoveryReceipt:a.recoveryReceipt}:{})};writePending(receipt);
+   const recoveryReceipt=a.action==='open'?publicV3RecoveryReceipt(a.recoveryReceipt,p.terms,a.walletId,a.txHash):null;
+   if(a.action==='open'&&!recoveryReceipt)throw Error('recovery-receipt-mismatch');
+   const receipt={owner:p.captured.owner,scheme:SCHEME,policy:p.terms.policy,walletId:a.walletId,action:a.action,txHash:a.txHash,expiresAtSlot:p.result.expiresAtSlot,...(a.action==='open'?{recoveryReceipt}:{})};writePending(receipt);
    try{await current.submit(a.signedCbor);}catch{/* The transaction may have reached Preprod. The receipt remains pending. */}
    return receipt;
   }finally{if(token===flight)flight=null;}
