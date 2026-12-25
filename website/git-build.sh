@@ -12,6 +12,7 @@ bash bootstrap.sh
 node checks/archive.mjs
 
 node checks/hosted-sign-data.mjs
+node checks/google-wallet-scope.mjs
 
 node checks/partner-api.mjs
 node checks/evergreen-pay.mjs
