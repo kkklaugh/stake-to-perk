@@ -717,10 +717,17 @@ body.v2-shell .disclosure-moving{overflow:hidden}
 }
 body.v2-shell #activation-help{max-height:180px;opacity:1;overflow:hidden;transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,margin .25s ease}
 body.v2-shell #activation-help[hidden]{display:block!important;max-height:0;opacity:0;margin:0;visibility:hidden;transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,margin .25s ease,visibility .25s allow-discrete}
-body.v2-shell #positions .position-yield-tooltip{display:block;max-height:0;opacity:0;overflow:hidden;padding:0;visibility:hidden;
- transition:max-height .25s cubic-bezier(.2,.75,.25,1),opacity .18s ease,padding .25s ease,visibility .25s allow-discrete}
-body.v2-shell #positions .position-yield:has(.position-yield-info:is(:focus-visible,[aria-expanded=true])) .position-yield-tooltip{max-height:200px;opacity:1;visibility:visible;padding:6px 0 1px}
-@media(hover:hover){body.v2-shell #positions .position-yield:has(.position-yield-info:hover) .position-yield-tooltip{max-height:200px;opacity:1;visibility:visible;padding:6px 0 1px}}
+/* A help popover must never change the card or recent-activity layout. */
+body.v2-shell #positions .position-yield{position:relative}
+body.v2-shell #positions .position-yield-tooltip{
+ position:absolute;z-index:5;inset:calc(100% + 6px) 0 auto;display:block;
+ max-height:none;opacity:0;visibility:hidden;pointer-events:none;
+ padding:10px 12px;border-radius:12px;background:#153d2f;color:#f4faf0;
+ box-shadow:0 6px 18px #153d2f26;overflow-wrap:anywhere;
+ transform:translateY(-4px);transition:opacity .18s ease,transform .18s ease,visibility .18s;
+}
+body.v2-shell #positions .position-yield:has(.position-yield-info:is(:focus-visible,[aria-expanded=true])) .position-yield-tooltip{opacity:1;visibility:visible;transform:translateY(0)}
+@media(hover:hover){body.v2-shell #positions .position-yield:has(.position-yield-info:hover) .position-yield-tooltip{opacity:1;visibility:visible;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){
  body.v2-shell #activation-help,body.v2-shell #activation-help[hidden],body.v2-shell #positions .position-yield-tooltip{transition:none}
  @supports selector(details::details-content){body.v2-shell details::details-content{transition:none}}
