@@ -972,7 +972,7 @@ body.v2-shell #pay-method-continue{justify-content:center;text-align:center}
 
 /* Clear separation between paid access and refundable authorization. */
 .autopay-facts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 10px;margin:0;padding:12px;background:#e7f0e8;border-radius:13px;font-size:.77rem;color:#315e4b}
-.autopay-facts dt{min-width:0;overflow-wrap:anywhere}
-.autopay-facts dd{margin:0;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body.v2-shell .autopay-facts dt{min-width:0;overflow-wrap:anywhere;color:#365b49;font-size:.77rem;line-height:1.4;font-weight:500}
+body.v2-shell .autopay-facts dd{min-width:0;margin:0;color:#153d2f;font-size:.82rem;line-height:1.4;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 body.v2-shell .autopay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}
 body.v2-shell .autopay-actions button{font-size:.74rem;white-space:normal;text-align:center}
