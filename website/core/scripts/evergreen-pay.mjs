@@ -54,7 +54,7 @@ export function payMerchantRevenue(state,shop,now) {
   };
 }
 
-export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject}) {
+export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio}) {
   const keyFor = (shop,member) => mac('pay-membership',shop+':'+member.payment).toString('hex');
   function currentPayments(state,shop,member) {
     const key=keyFor(shop,member);
@@ -194,9 +194,8 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
     const member=walletIdentity(input.wallet?.changeAddress);
     if (!member || input.wallet.networkId!==0) return reject('bad-request');
     if (action==='pay-positions') {
-      const claim=open('pay-portfolio',input.accessPass,origin);
-      if (!claim || claim.address!==input.wallet.changeAddress) return reject('proof',403);
       const {state}=await read();
+      if (!allowsPayPortfolio(input,origin,state)) return reject('proof',403);
       return reply({memberships:positions(state,member)});
     }
     if (!merchantId.test(input.shop)) return reject('bad-request');

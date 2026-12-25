@@ -25,7 +25,8 @@ cp core/scripts/* .work/off-chain/scripts/
 node --input-type=commonjs -e 'const {plan,planPolicyId}=require("../deployments/preprod-subscription.json"); console.log("export const plan="+JSON.stringify(plan)+",planPolicyId="+JSON.stringify(planPolicyId)+";")' > .work/off-chain/scripts/example.mjs
 (
  cd .work/off-chain
- node scripts/bundle-blueprint.mjs
+ node scripts/split-autopay-blueprint.mjs
+ node scripts/bundle-blueprint.mjs ../blueprint/legacy.json
  [[ "$("$es" --version)" == 0.28.2 ]]
  "$es" creator-https/handler.ts --bundle --platform=node --target=es2022 --format=esm --minify --banner:js='import{createRequire}from"node:module";const require=createRequire(import.meta.url);' --outfile=scripts/creator-runtime.mjs
  "$es" worker-beta/handler.ts --bundle --platform=node --target=es2022 --format=esm --minify --banner:js='import{createRequire as dyadWalletRequire}from"node:module";const require=dyadWalletRequire(import.meta.url);' --outfile=scripts/wallet-beta-runtime.mjs

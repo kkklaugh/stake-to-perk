@@ -187,3 +187,23 @@ assert.deepEqual(payMerchantRevenue({...state,payments:[]},shop,now),{
   payConfirmedTotal:'7100000',payConfirmedCount:2,payActiveMembers:0,payRevenueCoverage:'all-recorded'
 });
 console.log('Pay routes: authenticated publish, amount changes, matching wallet, concurrent reservations and confirmations, renewal, expiry and stake isolation.');
+
+const sessionStart=now;
+const portfolioTTL=8*60*60*1000;
+const login=await prove(await challenge('pay-portfolio',member),member);
+assert.equal(login.accessPassExpiresAt,sessionStart+portfolioTTL);
+now=sessionStart+portfolioTTL-1;
+assert.equal((await call('/pay-positions',{wallet:wallet(),accessPass:login.accessPass})).http,200);
+now++;
+assert.equal((await call('/pay-positions',{wallet:wallet(),accessPass:login.accessPass})).http,403);
+const revocable=await portfolio();
+const separate=await portfolio();
+assert.equal((await call('/pay-portfolio-revoke',{wallet:wallet(other),accessPass:revocable})).http,403);
+assert.equal((await call('/pay-portfolio-revoke',{wallet:wallet(),accessPass:revocable},'https://other.invalid')).http,403);
+assert.equal((await call('/pay-portfolio-revoke',{wallet:wallet(),accessPass:revocable})).revoked,true);
+assert.equal((await call('/pay-portfolio-revoke',{wallet:wallet(),accessPass:revocable})).revoked,true);
+assert.equal((await call('/pay-positions',{wallet:wallet(),accessPass:revocable})).http,403);
+assert.equal((await call('/pay-positions',{wallet:wallet(),accessPass:separate})).http,200);
+assert.equal((await call('/pay-access-check',{accessPass:separate})).http,403);
+assert.notEqual((await call('/pay-assemble',{ticket:separate,witness:'fixture-witness'})).http,200);
+console.log('Pay portfolio: fixed 8-hour session, wallet and origin binding, scoped and independent revocation.');

@@ -1,3 +1,4 @@
+import {autopayPath} from './autopay-api.mjs';
 import {partnerPath} from './partner-api.mjs';
 
 import {portfolio} from './portfolio.mjs';
@@ -13,9 +14,9 @@ import {evergreen} from './evergreen.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
- if(partnerPath.test(url.pathname))return evergreen(req);
+ if(partnerPath.test(url.pathname)||autopayPath.test(url.pathname))return evergreen(req);
  
- if (/^\/api\/v2\/evergreen(?:\/(?:challenge|prove|position|positions|quote|assemble|access-check|merchant-revenue|public-profile|pay-(?:quote|assemble|confirm|status|positions|access-check)))?$/.test(url.pathname)) return evergreen(req);
+ if (/^\/api\/v2\/evergreen(?:\/(?:challenge|prove|position|positions|quote|assemble|access-check|merchant-revenue|public-profile|pay-(?:quote|assemble|confirm|status|positions|access-check|portfolio-revoke)))?$/.test(url.pathname)) return evergreen(req);
  if (/^\/api\/v2\/directory(?:\/(?:challenge|update|offer))?$/.test(url.pathname)) return sharedDirectory(req);
  const setup=/^\/api\/v2\/merchant\/(register|plan)$/.exec(url.pathname);
  if (setup && ['preview','production'].includes(process.env.VERCEL_ENV)) return merchantSetup(req,setup[1]);

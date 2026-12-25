@@ -10,7 +10,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const blueprintPath = resolve(here, "..", "..", "blueprint", "plutus.json");
+const blueprintPath = process.argv[2]
+  ? resolve(process.argv[2])
+  : resolve(here, "..", "..", "blueprint", "plutus.json");
 const outPath = resolve(here, "..", "src", "blueprint.generated.ts");
 
 const header =

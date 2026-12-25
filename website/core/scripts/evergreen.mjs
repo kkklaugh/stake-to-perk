@@ -1,3 +1,4 @@
+import {createAutopayChain,periodNormal,periodTest} from './autopay-chain.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proof.mjs';
@@ -36,7 +37,12 @@ export async function evergreen(req) {
     // Once present, privateStore updates it only with the observed ETag.
     const store = oidc ? privateStore(id,oidc,{path:catalogPath,initial:emptyEvergreen,validate:checkEvergreenState}) : disabledStore;
     const partnerConfig=partnerPath.test(new URL(req.url).pathname)?parsePartnerConfig(preview?env.DYAD_PARTNER_PREVIEW_CONFIG:env.DYAD_PARTNER_CONFIG):[];
-    return createEvergreen({store,partnerConfig,secret:Buffer.from(key,'hex'),verifyProof:verifyWalletProof,chain:evergreenChain(fetch,Date.now,Buffer.from(key,'hex'))})(req);
+    const secret=Buffer.from(key,'hex');
+    const chain=evergreenChain(fetch,Date.now,secret);
+    // The short clock can only be selected in the isolated Preview environment.
+    const autopayFactory=env.DYAD_AUTOPAY_ENABLED==='1'&&!(live&&env.DYAD_AUTOPAY_TEST_PERIOD==='1') ?
+      mac=>createAutopayChain({period:preview&&env.DYAD_AUTOPAY_TEST_PERIOD==='1'?periodTest:periodNormal,tip:chain.tip,mac}) : undefined;
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory})(req);
   } catch { return unavailable(); }
 }
 
