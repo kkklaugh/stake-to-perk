@@ -1,4 +1,4 @@
-// DRAFT: private, operator-invoked schedule only. Not imported by the public API.
+// Temporary private freeze-release migration, not an HTTP API.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {checkEvergreenState} from '../core/scripts/evergreen-core.mjs';
@@ -13,13 +13,14 @@ const fail=code=>{throw Error(code);};
 export function migrationConfig(env=process.env,now=Date.now()){
   const ns=env.DYAD_CATALOG_MIGRATION_TARGET_NAMESPACE;
   const from=Number(env.DYAD_CATALOG_MIGRATION_NOT_BEFORE_MS),until=Number(env.DYAD_CATALOG_MIGRATION_UNTIL_MS);
+  const frozenSince=Number(env.DYAD_CATALOG_MIGRATION_FROZEN_SINCE_MS);
   const id=storeId(env.DYAD_CATALOG_STORE_ID),deployment=env.VERCEL_DEPLOYMENT_ID;
   const forbidden=[env.BLOB_STORE_ID,env.DYAD_GATE_PUBLIC_STORE_ID,env.DYAD_GATE_PREVIEW_STORE_ID,env.DYAD_EVERGREEN_PREVIEW_STORE_ID].map(storeId);
   if(env.DYAD_CATALOG_MIGRATION_ARMED!=='1'||env.VERCEL_ENV!=='production'||env.VERCEL_GIT_COMMIT_REF!=='main'||
     env.DYAD_AUTOPAY_RELEASE_MODE!=='freeze'||env.DYAD_AUTOPAY_ENABLED==='1'||env.DYAD_AUTOPAY_ENROLLMENT==='1'||
     env.DYAD_AUTOPAY_TEST_PERIOD==='1'||env.DYAD_AUTOPAY_CATALOG_NAMESPACE||env.BLOB_READ_WRITE_TOKEN||
     !namespacePattern.test(ns??'')||!id||forbidden.includes(id)||!/^dpl_[A-Za-z0-9]+$/.test(deployment??'')||
-    !Number.isSafeInteger(from)||!Number.isSafeInteger(until)||until<=from||until-from>900_000||now<from||now>=until)
+    !Number.isSafeInteger(frozenSince)||frozenSince<=0||!Number.isSafeInteger(from)||frozenSince>from-300_000||!Number.isSafeInteger(until)||until<=from||until-from>900_000||now<from||now>=until)
     fail('migration-not-armed');
   return {namespace:ns,storeId:id,deployment,from,until};
 }
@@ -28,7 +29,7 @@ export async function confirmCanonicalFreeze(deployment,fetcher=fetch){
   // Intentionally malformed challenge: neither old nor new handler can write.
   // The temporary freeze build must include the deployment-ID response header.
   const r=await fetcher(canonicalPreprod+'/api/v2/evergreen/challenge',{
-    method:'POST',headers:{origin:canonicalPreprod,'content-type':'application/json'},body:'{}',
+    method:'POST',headers:{origin:canonicalPreprod,'content-type':'application/json','x-dyad-freeze-probe':'1'},body:'{}',
     redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(r.status!==503||r.redirected||r.headers.get('x-dyad-freeze-deployment')!==deployment)return false;
   const text=await r.text();if(text.length>256)return false;
