@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,sign} from 'node:crypto';
+import {createHmac,generateKeyPairSync,sign} from 'node:crypto';
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
 import {cst,DEFAULT_PROTOCOL_PARAMETERS,DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST,deserializeDatum,TxBuilder}
   from '../../off-chain/node_modules/@meshsdk/core/dist/index.js';
 import {createPreprodKeeper,keeperKey} from '../keeper/preprod.mjs';
 import {createRecovery} from '../keeper/recovery.mjs';
 import {initialJournal,runCycle} from '../keeper/runner.mjs';
-import {createEvergreen,emptyEvergreen} from '../core/scripts/evergreen-core.mjs';
+import {createEvergreen,emptyEvergreen,checkEvergreenState} from '../core/scripts/evergreen-core.mjs';
 import {createAutopayChain,periodNormal,periodTest,vaultIdFor} from '../.work/off-chain/scripts/autopay-chain.mjs';
 
 const origin='https://autopay-fixture.invalid';
@@ -44,26 +44,32 @@ const storeState=merchantId=>({...emptyEvergreen(),shops:[{
   id:merchantId,address:merchant.snapshot.changeAddress,public:true,name:'Dyad Test',offers:[],
   payOffers:[{id:'sPlus',perks:'Perk',lovelace:'3000000'}]
 }]});
-const shop='bc'.repeat(16);
+const shop=createHmac('sha256',Buffer.alloc(32,15)).update('dyad-evergreen-v1:shop:').update(merchant.identity.payment).digest('hex').slice(0,32);
 const fixtureNow=timing.timeAt(142499187);
 const txWitness=(wallet,quote)=>({ticket:quote.ticket,witness:wallet.witness(quote.txHash)});
 assert.equal(vaultIdFor({txHash:'55'.repeat(32),outputIndex:0}),'e66d254554f2f914857ce1387ae5d9ffb4be8c72fd43dbc4b8049b9d4c0eb1fb');
 
 for (const period of [periodTest,periodNormal]) {
   let now=fixtureNow,revision=0,state=storeState(shop),fail=false;
-  let chainHeight=2000;
+  let chainHeight=2000,manualSerial=0,manualProof={status:'awaiting-index'},hideAssetHistory=false;
   const history=[];
   const tip=()=>({epoch:333,slot:timing.slotAt(now),height:chainHeight,blockTime:now/1000});
   const chainFetch=async(url,options={})=>{
     if (fail) return Response.json({}, {status:503});
-    if (url.includes('asset_txs?')) return Response.json(history.map(row=>({tx_hash:row.tx_hash})).reverse());
+    if (url.includes('asset_txs?')) {
+      const queried=new URL(url),id=queried.searchParams.get('_asset_name'),policy=queried.searchParams.get('_asset_policy');
+      if (hideAssetHistory) return Response.json([]);
+      const includes=asset=>asset.asset_name===id&&asset.policy_id===policy;
+      const direct=history.filter(row=>row.assets_minted.some(includes)||row.outputs.some(out=>out.asset_list.some(includes)));
+      return Response.json(direct.map(row=>({tx_hash:row.tx_hash})).reverse());
+    }
     assert.ok(url.endsWith('/tx_info'));
     const hashes=JSON.parse(options.body)._tx_hashes;
     return Response.json(history.filter(row=>hashes.includes(row.tx_hash)));
   };
   const store={read:async()=>({state,version:revision}),write:async(expected,next)=>{
     if(expected!==revision)return false;
-    state=next;revision++;return true;
+    state=checkEvergreenState(next);revision++;return true;
   }};
   let live;
   const protocolSnapshot=async()=>({params:DEFAULT_PROTOCOL_PARAMETERS,costModels:[DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST]});
@@ -75,7 +81,15 @@ for (const period of [periodTest,periodNormal]) {
     collateral_percent:150,max_collateral_inputs:3,min_fee_ref_script_cost_per_byte:15,
     cost_models:{PlutusV1:DEFAULT_V1_COST_MODEL_LIST,PlutusV2:DEFAULT_V2_COST_MODEL_LIST,PlutusV3:DEFAULT_V3_COST_MODEL_LIST}
   };
-  const handler=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:{},store,clock:()=>now,
+  const manualChain={
+    tip:async()=>tip(),merchantRevenue:async()=>({principalLovelace:'0'}),
+    pay:async(_wallet,_merchant,lovelace)=>({action:'pay',network:'preprod',unsignedCbor:'00',
+      txHash:String(++manualSerial).padStart(64,'0'),expiresAtSlot:tip().slot+90,feeLovelace:'170000',
+      previewRecord:{fixture:true},lovelace}),
+    assemble:async(preview,witness)=>{assert.equal(witness,'manual-fixture');return {txHash:preview.txHash,signedCbor:'00'};},
+    payReceipt:async()=>manualProof
+  };
+  const handler=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now,
     keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='test-only',
     autopayFactory:mac=>(live=createAutopayChain({period,tip,mac,reads,protocolSnapshot,now:()=>now,fetcher:chainFetch}))});
   async function call(path,payload,group='autopay',requestOrigin=origin,auth=false) {
@@ -110,7 +124,50 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal((await call('open-quote',{...input,wallet:merchant.snapshot})).code,'same-role');
   assert.equal((await call('open-quote',{...input,lovelace:'2000000'})).code,'price-changed');
 
-  const draft=await call('open-quote',input);
+  const manual=(action,payload=input)=>call('pay-'+action,payload,'evergreen');
+  const manualAssemble=draft=>manual('assemble',{ticket:draft.ticket,witness:'manual-fixture'});
+  const gate=async()=>{
+    const challenge=await call('challenge',{operation:'pay-access',address:member.snapshot.changeAddress,shop},'evergreen');
+    return call('prove',{challenge:challenge.challenge,signature:{}},'evergreen');
+  };
+  async function revenue() {
+    const challenge=await call('challenge',{operation:'pay-portfolio',address:merchant.snapshot.changeAddress},'evergreen');
+    const pass=await call('prove',{challenge:challenge.challenge,signature:{}},'evergreen');
+    return call('merchant-revenue',{wallet:merchant.snapshot,accessPass:pass.accessPass},'evergreen');
+  }
+  // Stale open quote cannot be assembled after a manual reservation wins.
+  const staleOpen=await call('open-quote',input);
+  const manualDraft=await manual('quote');
+  assert.equal((await manualAssemble(manualDraft)).http,200);
+  assert.equal((await call('assemble',txWitness(member,staleOpen))).code,'pay-mode-conflict');
+  assert.equal((await call('open-quote',input)).code,'pay-mode-conflict');
+  manualProof={status:'confirmed',confirmedAt:now};
+  const manualPaid=await manual('confirm',{...input,txHash:manualDraft.txHash});
+  assert.equal(manualPaid.status,'confirmed');
+  assert.equal((await call('open-quote',input)).code,'pay-mode-conflict');
+  assert.equal((await gate()).state,'eligible');
+  assert.equal((await revenue()).revenue.payConfirmedTotal,'3000000');
+  now=manualPaid.expiresAt+1000;
+  assert.equal((await gate()).state,'inactive');
+  // Both quotes can be created, but only one CAS reservation may release a
+  // fully assembled transaction; opposite mode rechecks on CAS retry.
+  let competingManual=await manual('quote');
+  let draft=await call('open-quote',input);
+  let [autoRace,manualRace]=await Promise.all([call('assemble',txWitness(member,draft)),manualAssemble(competingManual)]);
+  assert.deepEqual([autoRace.http,manualRace.http].sort(),[200,409]);
+  assert.equal([autoRace,manualRace].find(x=>x.http===409).code,'pay-mode-conflict');
+  if (manualRace.http===200) {
+    now+=240000;
+    manualProof={status:'expired'};
+    assert.equal((await manual('confirm',{...input,txHash:competingManual.txHash})).status,'expired');
+    draft=await call('open-quote',input);
+    competingManual=await manual('quote');
+  }
+  assert.equal((await gate()).state,'inactive');
+  const baseline=await revenue();
+  assert.equal(baseline.revenue.payConfirmedTotal,'3000000');
+  assert.equal(baseline.revenue.payConfirmedCount,1);
+
   assert.equal(draft.http,200,JSON.stringify(draft));
   assert.equal(draft.depositLovelace,'11000000');
   assert.ok(BigInt(draft.feeLovelace)>0n);
@@ -121,6 +178,9 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal(duplicate.http,200);
   assert.equal(opened.txHash,duplicate.txHash);
   assert.equal(state.autopayVaults.length,1);
+  assert.equal((await manualAssemble(competingManual)).code,'pay-mode-conflict');
+  assert.equal((await manual('quote')).code,'pay-mode-conflict');
+  assert.equal((await gate()).state,'inactive');
   const request={vaultId:draft.vaultId};
   assert.equal((await call('status',request)).state,'awaiting-index');
   const outputs=miner(draft,opened);
@@ -132,6 +192,9 @@ for (const period of [periodTest,periodNormal]) {
   const funded=await call('status',request);
   assert.equal(funded.state,'funded',JSON.stringify(funded));
   assert.equal(funded.eligible,false);
+  assert.equal((await gate()).state,'inactive');
+  assert.equal((await manual('quote')).code,'pay-mode-conflict');
+  assert.equal((await revenue()).revenue.payConfirmedTotal,'3000000');
   assert.equal((await call('charge-quote',{...request,wallet:keeper.snapshot})).code,'autopay-not-due');
 
   assert.equal(draft.reserveLovelace,'5000000');
@@ -202,12 +265,58 @@ for (const period of [periodTest,periodNormal]) {
   const remaining=paid.find(out=>out.asset_list.length);
   assert.equal(remaining.value,'8000000');
   assert.equal((await call('status',request)).eligible,false);
+  assert.equal((await gate()).state,'inactive');
+  assert.equal((await revenue()).revenue.payConfirmedTotal,'3000000');
   chainHeight+=6;
   if (cycle) assert.equal(await cycle(true),'confirmed');
   const valid=await call('status',request);
   assert.equal(valid.state,'active',JSON.stringify(valid));
   assert.equal(valid.eligible,true);
   assert.equal(valid.paidCycles,1);
+  const receiptGate=await gate();
+  assert.equal(receiptGate.state,'eligible');
+  assert.equal(receiptGate.expiresAt,valid.paidUntil);
+  assert.equal((await call('pay-access-check',{accessPass:receiptGate.accessPass},'evergreen')).state,'eligible');
+  const merchantRevenue=await revenue();
+  assert.equal(merchantRevenue.revenue.payConfirmedTotal,'6000000');
+  assert.equal(merchantRevenue.revenue.payConfirmedCount,2);
+  assert.equal(merchantRevenue.revenue.payActiveMembers,1);
+  assert.equal((await manual('quote')).code,'pay-mode-conflict');
+  const separateShop='ab'.repeat(16);
+  state.shops.push({id:separateShop,address:keeper.snapshot.changeAddress,public:true,name:'Other Merchant',offers:[],
+    payOffers:[{id:'sPlus',perks:'Perk',lovelace:'3000000'}]});
+  // The lock is scoped to member+merchant and does not block another shop.
+  assert.equal((await manual('quote',{...input,shop:separateShop})).http,200);
+  assert.equal((await call('open-quote',{...input,shop:separateShop})).http,200);
+  state.shops.pop();
+  // Corrupt the indexed merchant recipient: no access or revenue can be
+  // granted just because a vault counter says it advanced.
+  const merchantOut=history.at(-1).outputs.find(out=>out.payment_addr.bech32===address(merchant.identity));
+  const realAddress=merchantOut.payment_addr.bech32;
+  merchantOut.payment_addr.bech32=address(keeper.identity);
+  assert.equal((await gate()).http,503);
+  assert.equal((await revenue()).http,503);
+  merchantOut.payment_addr.bech32=realAddress;
+  const originalVariant=state.autopayVaults[0].periodMs;
+  state.autopayVaults[0].periodMs=period===periodTest?periodNormal:periodTest;
+  assert.equal((await manual('quote')).http,503);
+  assert.equal((await call('open-quote',input)).http,503);
+  assert.equal((await gate()).http,503);
+  assert.equal((await revenue()).http,503);
+  state.autopayVaults[0].periodMs=originalVariant;
+  // Unavailable/disabled observer must not unlock a parallel manual charge.
+  const disabled=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now});
+  const disabledResponse=await disabled(new Request(origin+'/api/v2/evergreen/pay-quote',{
+    method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify(input)
+  }));
+  assert.equal(disabledResponse.status,503);
+  // If the asset index lies about absence, the independent opening tx read
+  // prevents the reservation being released after its validity margin.
+  hideAssetHistory=true;
+  assert.ok(tip().slot>draft.expiresAtSlot+120 || now<=draft.firstDue+120000);
+  const realNow=now;now=Math.max(now,timing.timeAt(draft.expiresAtSlot+121));
+  assert.equal((await manual('quote')).http,503);
+  now=realNow;hideAssetHistory=false;
   assert.equal((await call('cancel-quote',{...request,wallet:keeper.snapshot})).code,'autopay-holder');
   if (!cycle) assert.equal((await call('assemble',txWitness(keeper,charged))).code,'autopay-state-changed');
 
@@ -259,9 +368,42 @@ for (const period of [periodTest,periodNormal]) {
   assert.equal(closed.state,'cancelled',JSON.stringify(closed));
   assert.equal(closed.eligible,true);
   assert.equal(closed.refundableLovelace,'0');
+  assert.equal((await gate()).state,'eligible');
+  assert.equal((await manual('quote')).code,'pay-mode-conflict');
+  assert.equal((await call('open-quote',input)).code,'autopay-open-pending');
+  assert.equal((await revenue()).revenue.payConfirmedTotal,'6000000');
   now=valid.paidUntil;
   assert.equal((await call('status',request)).eligible,false);
+  assert.equal((await gate()).state,'inactive');
+  assert.equal((await revenue()).revenue.payActiveMembers,0);
+  assert.equal((await manual('quote')).http,200);
+  // Re-enroll using a new seed. Closed row's verified payment must survive
+  // archival; the new deposit/reserve must not count as revenue.
+  member.utxos[0].input.txHash=(String(period===periodTest?'77':'88')).repeat(32);
+  member.snapshot.utxos=member.utxos.map(({input,output})=>
+    cst.TransactionUnspentOutput.fromCore([{txId:input.txHash,index:input.outputIndex},
+      {address:output.address,value:{coins:BigInt(output.amount[0].quantity)}}]).toCbor());
+  const reopened=await call('open-quote',input);
+  assert.equal(reopened.http,200,JSON.stringify(reopened));
+  assert.notEqual(reopened.vaultId,draft.vaultId);
+  assert.equal((await call('assemble',txWitness(member,reopened))).http,200);
+  assert.equal(state.autopayVaults.length,1);
+  assert.equal(state.autopayRevenue.entries[0].lovelace,'3000000');
+  assert.equal((await revenue()).revenue.payConfirmedTotal,'6000000');
+  assert.equal((await revenue()).revenue.payConfirmedCount,2);
+  assert.equal((await manual('quote')).code,'pay-mode-conflict');
   fail=true;
-  assert.equal((await call('status',request)).http,503);
+  assert.equal((await call('status',{vaultId:reopened.vaultId})).http,503);
+  assert.equal((await gate()).http,503);
+  assert.equal((await revenue()).http,503);
+  assert.notEqual((await manual('quote')).http,200);
+  // No funds are sent for the latest open; only after its validity margin and
+  // a successful empty opening transaction check can manual Pay resume.
+  fail=false;
+  now=timing.timeAt(reopened.expiresAtSlot+121);
+  assert.equal((await call('status',{vaultId:reopened.vaultId})).state,'opening-expired');
+  assert.equal((await manual('quote')).http,200);
+  assert.equal((await gate()).state,'inactive');
+  assert.equal((await revenue()).revenue.payConfirmedTotal,'6000000');
   console.log('Autopay API and offline Plutus evaluation passed for '+period+' ms.');
 }

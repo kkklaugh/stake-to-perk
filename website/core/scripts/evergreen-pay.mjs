@@ -54,8 +54,15 @@ export function payMerchantRevenue(state,shop,now) {
   };
 }
 
-export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio}) {
-  const keyFor = (shop,member) => mac('pay-membership',shop+':'+member.payment).toString('hex');
+export const payMembershipKey=(mac,shop,member)=>mac('pay-membership',shop+':'+member.payment).toString('hex');
+
+export function manualPayBlocks(state,shop,member,mac,now) {
+  const key=payMembershipKey(mac,shop,member);
+  return (state.payments??[]).some(row=>row.shop===shop && row.key===key &&
+    (row.confirmedAt===undefined || row.expiresAt>now));
+}
+export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting}) {
+  const keyFor = (shop,member) => payMembershipKey(mac,shop,member);
   function currentPayments(state,shop,member) {
     const key=keyFor(shop,member);
     const current=(state.payments??[]).filter(row=>row.shop===shop && row.key===key);
@@ -70,6 +77,14 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
   function paymentStatus(state,shop,member) {
     const {latest,pending}=currentPayments(state,shop,member);
     return {state:latest?'eligible':'inactive',tier:latest?.tier??null,expiresAt:latest?.expiresAt??null,pendingTxHash:pending?.txHash??null};
+  }
+  async function combinedStatus(state,shop,member) {
+    const manual=paymentStatus(state,shop,member);
+    const recurring=await autopayAccounting.access(state,shop,member);
+    const eligible=[...recurring,...(manual.tier?[manual]:[])];
+    const tier=tiers.findLast(t=>eligible.some(item=>item.tier===t.id))?.id??null;
+    const expiresAt=tier?Math.max(...eligible.filter(item=>item.tier===tier).map(item=>item.expiresAt)):null;
+    return {...manual,state:tier?'eligible':'inactive',tier,expiresAt};
   }
   function positions(state,member) {
     const memberships=[];
@@ -115,6 +130,7 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
     const {state}=await read();
     const selected=currentTerms(state,shop,tier,member,lovelace);
     if (selected.error) return reject(selected.error,409);
+    if (await autopayAccounting.blocksManual(state,shop,member)) return reject('pay-mode-conflict',409);
     if (paymentStatus(state,shop,member).pendingTxHash) return reject('pay-pending',409);
     const {previewRecord,...summary}=await chain.pay(input.wallet,selected.owner,lovelace,['dyad-pay-v1',shop,tier,randomBytes(16).toString('hex')]);
     const ticket=seal('pay-transaction',{origin,expires:clock()+120000,shop,tier,lovelace,member,
@@ -135,6 +151,7 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
       const selected=currentTerms(state,shop,tier,member,lovelace);
       if (selected.error || selected.shop?.address!==ownerAddress)
         return {response:reject(selected.error??'not-listed',409)};
+      if (await autopayAccounting.blocksManual(state,shop,member)) return {response:reject('pay-mode-conflict',409)};
       const txHash=preview.txHash;
       const now=clock();
       const payments=(state.payments??[]).filter(row=>row.confirmedAt===undefined || row.expiresAt>now-expiredRetentionMs);
@@ -188,7 +205,7 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
       const claim=open('pay-access',input.accessPass,origin);
       if (!claim || !merchantId.test(claim.shop) || !walletIdentity(claim.address)) return reject('proof',403);
       const {state}=await read();
-      const current=paymentStatus(state,claim.shop,walletIdentity(claim.address));
+      const current=await combinedStatus(state,claim.shop,walletIdentity(claim.address));
       return reply({state:current.state,tier:current.tier,expiresAt:current.expiresAt});
     }
     const member=walletIdentity(input.wallet?.changeAddress);
@@ -202,8 +219,8 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
     if (action==='pay-quote') return quote(input,origin,member);
     if (action==='pay-confirm') return confirm(input,member);
     const {state}=await read();
-    return reply(paymentStatus(state,input.shop,member));
+    return reply(await combinedStatus(state,input.shop,member));
   }
 
-  return {handle,paymentStatus};
+  return {handle,paymentStatus:combinedStatus};
 }

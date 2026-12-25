@@ -165,6 +165,19 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
             next.state.tag!==previous.state.tag || next.state.paid!==previous.state.paid+1))) throw Error('vault-history');
       if (closed && records.length) throw Error('vault-history');
       const payment=previous!==null && !closed;
+      if (payment) {
+        // An increment is not revenue evidence unless the decoded immutable
+        // terms still match and the actual indexed tx paid the contracted
+        // merchant; the reserve/output to self never counts as an installment.
+        const termsOf=({paid,nextDue,...terms})=>JSON.stringify(terms);
+        if (termsOf(next.state)!==termsOf(previous.state)) throw Error('vault-history');
+        const recipient=addressFor(previous.state.merchant);
+        const credited=row.outputs.filter(out=>out.payment_addr?.bech32===recipient).reduce((sum,out)=>{
+          if (typeof out.value!=='string' || !/^(0|[1-9][0-9]{0,19})$/.test(out.value)) throw Error('vault-payment');
+          return sum+BigInt(out.value);
+        },0n);
+        if (credited<BigInt(previous.state.amount)) throw Error('vault-payment');
+      }
       previous={closed,payment,state:next?.state??previous.state,utxo:next?.utxo??null,
         txHash:row.tx_hash,slot:row.absolute_slot,block:row.block_height,confirmed:head.height-row.block_height>=depth};
       entries.push(previous);
@@ -252,5 +265,12 @@ export function createAutopayChain({period,tip,mac,now:clockNow=Date.now,fetcher
       refundLovelace:action==='cancel'?String(cancelValue(state)):null}};
   }
 
-  return {terms,clock,observe,display,quote,authentic:state=>vaultTag(mac,policy,state)===state.tag,assemble:assembleWalletWitness};
+  async function verifyAbsent(openTxHash) {
+    if (!matches(hash32,openTxHash)) throw Error('vault-history');
+    const records=await request('tx_info',{_tx_hashes:[openTxHash],_inputs:true,_assets:true,_scripts:true});
+    // Successful inclusion, invalid inclusion, or malformed/incomplete data
+    // are not proof that the asset history is absent. Keep it blocked.
+    if (records.length!==0) throw Error('vault-history');
+  }
+  return {terms,clock,observe,display,quote,verifyAbsent,authentic:state=>vaultTag(mac,policy,state)===state.tag,assemble:assembleWalletWitness};
 }

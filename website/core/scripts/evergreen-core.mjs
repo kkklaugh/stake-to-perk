@@ -1,5 +1,5 @@
-import {autopayPath,createAutopayApi,validAutopayRows} from './autopay-api.mjs';
-import {createPay,payAction,payMerchantRevenue,validPayments,validPayRevenue} from './evergreen-pay.mjs';
+import {autopayPath,createAutopayApi,createAutopayAccounting,validAutopayRows,validAutopayRevenue} from './autopay-api.mjs';
+import {createPay,manualPayBlocks,payMembershipKey,payAction,payMerchantRevenue,validPayments,validPayRevenue} from './evergreen-pay.mjs';
 import {createPartnerApi,partnerPath} from './partner-api.mjs';
 import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 import {evaluateAccess,evaluateEligibility, getTier, hash32, index, isSelf, merchantId, network, normalizeOffers, observesStake, stakeLovelace, stakeOffer, tiers, version, walletIdentity} from './evergreen-policy.mjs';
@@ -57,7 +57,7 @@ export function checkEvergreenState(state) {
       new Set(state.shops.map(s=>walletIdentity(s.address).payment)).size !== state.shops.length ||
       new Set(state.shops.map(s=>walletIdentity(s.address).stake)).size !== state.shops.length ||
       (state.joins!=null && (!Array.isArray(state.joins)||state.joins.length>240||!state.joins.every(row=>hash32.test(row?.key)&&hash32.test(row?.txHash)&&index(row.until))||new Set(state.joins.map(row=>row.key)).size!==state.joins.length))||
-      !validAutopayRows(state.autopayVaults) || !validPaySessions(state.paySessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
+      !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
       !state.consumed.every(r=>Array.isArray(r) && r.length===2 && /^[A-Za-z0-9_-]{22}$/.test(r[0]) && index(r[1]))) throw Error('state');
   return state;
 }
@@ -116,7 +116,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
       const consumed = record.state.consumed.filter(([,expires])=>expires>clock());
       if (consumed.some(([nonce])=>nonce===claim.nonce)) return reject('used',409);
       if(consumed.length>=80){console.warn('[evergreen] catalog nonce rate limit');return reject('directory-rate-limit',429);}
-      const result = update(record.state.shops,record.state);
+      const result = await update(record.state.shops,record.state);
       if (result.error) return reject(result.error,result.status??409);
       const shops = result.shops ?? record.state.shops;
       if (shops.length > maxOffers) return reject('directory-full',409);
@@ -198,9 +198,12 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     return reject('busy',409);
   }
 
-  const pay=createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio});
+  const autopayChain=autopayFactory&&autopayFactory(mac);
+  const autopayAccounting=createAutopayAccounting({autopay:autopayChain,mac});
+  const manualBlocks=(state,shop,member)=>manualPayBlocks(state,shop,member,mac,clock());
+  const pay=createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting});
   const partnerApi=createPartnerApi({config:partnerConfig,secret,read,consume,verifyProof,chain,clock});
-  const autopay=autopayFactory&&createAutopayApi({autopay:autopayFactory(mac),read,write,retryDelay,clock,seal,open,mac,
+  const autopay=autopayChain&&createAutopayApi({autopay:autopayChain,accounting:autopayAccounting,manualBlocks,read,write,retryDelay,clock,seal,open,mac,
     reply,reject,allowsPayPortfolio});
 
   return async function evergreen(req) {
@@ -266,9 +269,9 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
           });
         }
         if (claim.operation === 'pay-access') {
-          return consume(claim,(shops,state)=>{
+          return await consume(claim,async(shops,state)=>{
             if (!shops.some(shop=>shop.id===claim.shop)) return {error:'not-found'};
-            const {state:status,tier,expiresAt}=pay.paymentStatus(state,claim.shop,owner);
+            const {state:status,tier,expiresAt}=await pay.paymentStatus(state,claim.shop,owner);
             const passExpiresAt=tier?Math.min(expiresAt,clock()+60000):null;
             const accessPass=tier?seal('pay-access',{origin:url.origin,expires:passExpiresAt,address:claim.address,shop:claim.shop}):null;
             return {reply:reply({state:status,tier,expiresAt,accessPass,accessPassExpiresAt:passExpiresAt})};
@@ -365,7 +368,14 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
         let payRevenue;
         if (input.accessPass!==undefined) {
           if (!allowsPayPortfolio(input,url.origin,state)) return reject('proof',403);
-          payRevenue=payMerchantRevenue(state,shop.id,clock());
+          const manual=payMerchantRevenue(state,shop.id,clock());
+          const recurring=await autopayAccounting.revenue(state,shop.id);
+          const active=new Set((state.payments??[]).filter(row=>row.shop===shop.id&&row.expiresAt>clock()).map(row=>row.key));
+          for (const payment of recurring.activePayments) active.add(payMembershipKey(mac,shop.id,{payment}));
+          payRevenue={payConfirmedTotal:String(BigInt(manual.payConfirmedTotal)+BigInt(recurring.total)),
+            payConfirmedCount:manual.payConfirmedCount+recurring.count,payActiveMembers:active.size,
+            payRevenueCoverage:manual.payRevenueCoverage==='all-recorded'&&recurring.coverage==='all-recorded'?
+              'all-recorded':'retained-plus-new'};
         }
         return reply({revenue:{...await chain.merchantRevenue(owner),...payRevenue}});
       }

@@ -1,4 +1,4 @@
-import {hash32,index,isSelf,merchantId,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
+import {decimal,hash28,hash32,index,isSelf,merchantId,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
 
 export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions|keeper-vaults)$/;
 const maxVaults=160;
@@ -14,8 +14,77 @@ export function validAutopayRows(rows) {
     new Set(rows.map(r=>r.id)).size===rows.length);
 }
 
-export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject}) {
-  const ownerKey = member => mac('autopay-owner',member.payment).toString('hex');
+export const autopayOwnerKey=(mac,member)=>mac('autopay-owner',member.payment).toString('hex');
+
+export function validAutopayRevenue(value) {
+  return value===undefined || (value && ['all-recorded','retained-plus-new'].includes(value.coverage) &&
+    Array.isArray(value.entries) && value.entries.length<=48 && value.entries.every(row=>
+      row && format(merchantId,row.shop) && format(decimal,row.lovelace) && index(row.count)) &&
+    new Set(value.entries.map(row=>row.shop)).size===value.entries.length);
+}
+function archiveRevenue(state) {
+  return state.autopayRevenue??{coverage:state.autopayVaults===undefined?'all-recorded':'retained-plus-new',entries:[]};
+}
+function addRevenue(totals,shop,lovelace,count) {
+  const prior=totals.entries.find(e=>e.shop===shop);
+  return {...totals,entries:[...totals.entries.filter(e=>e.shop!==shop),{
+    shop,lovelace:String(BigInt(prior?.lovelace??'0')+BigInt(lovelace)),count:(prior?.count??0)+count
+  }]};
+}
+
+// Every cross-mode decision reads all relevant rows, including historical
+// period variants. Never assume a different/disabled verifier means no vault.
+export function createAutopayAccounting({autopay,mac}) {
+  const ownerKey=member=>autopayOwnerKey(mac,member);
+  const related=(state,shop,member)=> (state.autopayVaults??[]).filter(row=>
+    row.shop===shop && (!member || row.key===ownerKey(member)));
+
+  async function inspect(row,head) {
+    if (!autopay || row.periodMs!==autopay.terms.periodMs) throw Error('autopay-variant-unavailable');
+    const proof=await autopay.observe(row.id,head);
+    const first=proof.entries[0];
+    if (proof.latest) {
+      if (!first || first.txHash!==row.txHash || !autopay.authentic(first.state) ||
+          first.state.shop!==row.shop || ownerKey({payment:first.state.member})!==row.key)
+        throw Error('autopay-authentication');
+    } else {
+      // A missing asset index is not sufficient evidence of a failed open.
+      // Cross-check the opening tx independently before releasing a reservation.
+      if (first) throw Error('autopay-authentication');
+      if (proof.head.slot>row.until+120) await autopay.verifyAbsent(row.txHash);
+    }
+    const view=autopay.display(row.id,proof);
+    const paid=proof.entries.filter(entry=>entry.confirmed && entry.payment);
+    const count=paid.length;
+    const lovelace=String(paid.reduce((sum,entry)=>sum+BigInt(entry.state.amount),0n));
+    const blocking=proof.head.slot<=row.until+120 || (proof.latest!==null &&
+      (view.state!=='cancelled' || view.eligible));
+    return {proof,view,count,lovelace,blocking,memberPayment:first?.state.member};
+  }
+
+  async function blocksManual(state,shop,member) {
+    for (const row of related(state,shop,member)) if ((await inspect(row)).blocking) return true;
+    return false;
+  }
+  async function access(state,shop,member) {
+    const views=await Promise.all(related(state,shop,member).map(row=>inspect(row)));
+    return views.map(x=>x.view).filter(v=>v.eligible===true)
+      .map(v=>({tier:v.tier,expiresAt:v.paidUntil}));
+  }
+  async function revenue(state,shop) {
+    const settled=archiveRevenue(state);
+    const prior=settled.entries.find(e=>e.shop===shop);
+    const current=await Promise.all(related(state,shop).map(row=>inspect(row)));
+    return {total:String(current.reduce((sum,item)=>sum+BigInt(item.lovelace),BigInt(prior?.lovelace??'0'))),
+      count:current.reduce((sum,item)=>sum+item.count,prior?.count??0),
+      activePayments:current.filter(item=>item.view.eligible).map(item=>item.memberPayment),
+      coverage:settled.coverage};
+  }
+  return {inspect,blocksManual,access,revenue};
+}
+
+export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject}) {
+  const ownerKey = member => autopayOwnerKey(mac,member);
   const {terms}=autopay;
   const rows = state => (state.autopayVaults??[]).filter(row=>row.periodMs===terms.periodMs);
   const quotePurpose='autopay-quote-v1';
@@ -33,14 +102,6 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
       identity.stake===authorization.merchant.stake;
   }
 
-  async function blocking(vault,head) {
-    if (head.slot<=vault.until+120) return true;
-    const proof=await autopay.observe(vault.id,head);
-    if (!proof.latest) return false;
-    const current=autopay.display(vault.id,proof);
-    return current.state!=='cancelled' || current.eligible;
-  }
-
   async function reserveOpen(claim,head) {
     for(let attempt=0;attempt<5;attempt++) {
       if (attempt) await retryDelay(attempt-1);
@@ -51,21 +112,29 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
       catch(error) {if(error?.code==='catalog-conflict') continue;throw error;}
       const listed=getMerchantOffer(record.state,claim);
       if (!listed || !offerLocked(listed,claim)) return 'price-changed';
+      if (!format(hash28,claim.memberPayment) || ownerKey({payment:claim.memberPayment})!==claim.key)
+        return 'preview-expired';
+      if (manualBlocks(record.state,claim.shop,{payment:claim.memberPayment})) return 'pay-mode-conflict';
       const all=record.state.autopayVaults??[];
       const existing=all.find(row=>row.id===claim.vaultId);
       if (existing) return existing.txHash===claim.preview.txHash && existing.key===claim.key?null:'autopay-open-pending';
-      const account=rows(record.state).filter(row=>row.key===claim.key);
+      const account=all.filter(row=>row.key===claim.key);
       const previous=account.filter(row=>row.shop===claim.shop);
       const removable=new Set();
+      let autopayRevenue=archiveRevenue(record.state);
       for (const row of previous) {
-        if (await blocking(row,fresh)) return 'autopay-open-pending';
+        const inspected=await accounting.inspect(row,fresh);
+        if (inspected.blocking) return 'autopay-open-pending';
+        // Atomically archive the final confirmed debits before deleting the
+        // settled reservation. The same row cannot be counted again on retry.
+        if (inspected.count) autopayRevenue=addRevenue(autopayRevenue,row.shop,inspected.lovelace,inspected.count);
         removable.add(row.id);
       }
       const retained=all.filter(row=>!removable.has(row.id));
       if (retained.length>=maxVaults || account.length-removable.size>=maxWalletVaults) return 'autopay-capacity';
       const pending={id:claim.vaultId,shop:claim.shop,key:claim.key,txHash:claim.preview.txHash,
         periodMs:terms.periodMs,until:claim.preview.expiresAtSlot};
-      if (await write(record.version,{...record.state,autopayVaults:[...retained,pending]})) return null;
+      if (await write(record.version,{...record.state,autopayVaults:[...retained,pending],autopayRevenue})) return null;
     }
     return 'busy';
   }
@@ -77,9 +146,7 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
   }
 
   async function summarize(row) {
-    const proof=await autopay.observe(row.id);
-    if (!known(proof,row)) throw Error('autopay-authentication');
-    const view=autopay.display(row.id,proof);
+    const {proof,view}=await accounting.inspect(row);
     return {...view,shop:row.shop,openTxHash:row.txHash,recoveryReceipt:recoveryReceipt(row.id,row.txHash),pendingTxHash:proof.latest?null:row.txHash,
       state:!proof.latest && proof.head.slot>row.until+120?'opening-expired':view.state};
   }
@@ -119,7 +186,7 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
         const {state}=await read();
         if (!allowsPayPortfolio(input,origin,state)) return reject('proof',403);
         const key=ownerKey(walletIdentity(input.wallet.changeAddress));
-        const positions=await Promise.all(rows(state).filter(row=>row.key===key).map(async row=>{
+        const positions=await Promise.all((state.autopayVaults??[]).filter(row=>row.key===key).map(async row=>{
           const view=await summarize(row);
           return {...view,merchantName:state.shops.find(shop=>shop.id===row.shop)?.name??null};
         }));
@@ -147,11 +214,12 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
         const merchant=walletIdentity(listed.merchant.address);
         if (isSelf(member,merchant)) return reject('same-role',409);
         const key=ownerKey(member);
-        for (const row of rows(state).filter(row=>row.key===key && row.shop===input.shop)) {
-          if (await blocking(row,head)) return reject('autopay-open-pending',409);
+        if (manualBlocks(state,input.shop,member)) return reject('pay-mode-conflict',409);
+        for (const row of (state.autopayVaults??[]).filter(row=>row.key===key && row.shop===input.shop)) {
+          if ((await accounting.inspect(row,head)).blocking) return reject('autopay-open-pending',409);
         }
         result=await autopay.quote(operation,{wallet:input.wallet,offer:listed.offer,shop:listed.merchant,cycles:input.cycles,head});
-        authorization={key,merchant,shop:input.shop,tier:input.tier,lovelace:input.lovelace};
+        authorization={key,memberPayment:member.payment,merchant,shop:input.shop,tier:input.tier,lovelace:input.lovelace};
       } else {
         if (!format(hash32,input.vaultId)) return reject('bad-request');
         const proof=await autopay.observe(input.vaultId,head);
@@ -171,7 +239,7 @@ export function createAutopayApi({autopay,read,write,retryDelay,clock,open,seal,
       if (ticket.length>206000) throw Error('autopay-ticket-size');
       return reply({...result.summary,ticket});
     } catch (error) {
-      const allowed=new Set(['autopay-holder','autopay-collateral','autopay-not-due','wallet-address','wallet-network',
+      const allowed=new Set(['autopay-holder','autopay-collateral','autopay-fee-budget','autopay-not-due','wallet-address','wallet-network',
         'wallet-size','unverified-wallet','no-funds','witness-format','witness-mismatch','witness-incomplete']);
       if (allowed.has(error?.code)) return reject(error.code,error.code==='autopay-holder'?403:409);
       return reject(error?.code==='directory-unavailable'?'directory-unavailable':'autopay-unavailable',503);

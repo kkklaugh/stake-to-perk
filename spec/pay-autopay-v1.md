@@ -115,3 +115,43 @@ Preprod acceptance requires separate funded member and keeper wallets with
 collateral, a published Pay tier, an explicitly enabled isolated deployment,
 one confirmed deposit, a keeper debit, and a member refund. Record both wallet
 fees separately, check no premature access and confirm expiry after refund.
+
+### Manual/recurring Pay interlock and verified ledger receipts
+
+The shared catalog compare-and-swap serializes manual and recurring Pay
+assemblies for the same merchant and payment credential. A pending manual
+transaction or an unexpired manually paid term blocks a new recurring vault.
+An unresolved recurring reservation or an open vault blocks manual Pay; once
+a confirmed cancellation leaves no paid membership period, manual Pay and a
+new recurring enrollment are available. A quote is not a reservation: the
+conflict is checked again before a complete signed transaction is released.
+A pending manual invoice must be reconciled via pay-confirm (confirmed or
+expired) before changing payment mode. A successful empty asset-history
+query releases an expired recurring reservation only after the validity
+margin and a separate empty tx_info check for its opening transaction. A
+provider error, mismatched row authentication, disabled verifier, or
+unavailable period variant does not release the interlock.
+
+Existing pay-access and pay-access-check use confirmed recurring installment
+evidence as well as the old manual receipts. The prepayment and refundable
+reserve are not eligibility; confirmed paid-through time survives cancellation.
+The authenticated revenue endpoint counts each confirmed debit at the
+contracted installment amount after checking the corresponding indexed
+merchant output and immutable terms. Archived confirmed recurring debits
+survive re-enrollment: the closed vault's final receipts are atomically added
+to an aggregate only when its row is removed. The reserve, unused budget,
+opening, refunds, pending and unconfirmed transactions never count as revenue.
+The member's manual portfolio endpoint remains manual-only; recurring
+positions remain in the recurring endpoint. Revenue and gate fail closed on
+index/provider failure for relevant indexed vaults.
+
+**Trust boundary:** this product-level interlock requires a single shared
+catalog with *all* its writers running the interlock. Never enable recurring
+Pay on a store still writable by older Preview deployments; use a freshly
+isolated staging store and/or disable old writer deployments. The validator
+limits each individual vault, but cannot prevent an independently signed
+direct payment or independently minted vault outside this application's
+reservation process. Index evidence relies on the configured Preprod
+provider and its validity-depth policy; an empty response is not a proof
+against a malicious/censored provider. Do not use these tests as an external
+security audit or enable mainnet.
