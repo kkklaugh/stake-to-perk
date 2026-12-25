@@ -89,7 +89,8 @@ for (const period of [periodTest,periodNormal]) {
     assemble:async(preview,witness)=>{assert.equal(witness,'manual-fixture');return {txHash:preview.txHash,signedCbor:'00'};},
     payReceipt:async()=>manualProof
   };
-  const handler=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now,
+  // Deliberately allow both modes in a migration regression fixture only, to prove the CAS interlock independently of the recurring-only endpoint guard.
+  const handler=createEvergreen({secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now,allowLegacyManualForMigrationFixture:true,
     keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='test-only',
     autopayFactory:mac=>(live=createAutopayChain({period,tip,mac,reads,protocolSnapshot,now:()=>now,fetcher:chainFetch}))});
   async function call(path,payload,group='autopay',requestOrigin=origin,auth=false) {
@@ -117,6 +118,38 @@ for (const period of [periodTest,periodNormal]) {
     return out;
   };
 
+  // Actual shipped behavior: old unsigned quote can never become an assembled
+  // manual payment once recurring mode is enabled. Previously signed pending
+  // transactions, however, are still reconciled and grant their paid term.
+  let migrationState=storeState(shop),migrationVersion=0;
+  const migrationStore={read:async()=>({state:migrationState,version:migrationVersion}),write:async(v,next)=>{
+    if(v!==migrationVersion)return false;
+    migrationState=checkEvergreenState(next);migrationVersion++;return true;
+  }};
+  const migrationConfig={secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,
+    store:migrationStore,clock:()=>now};
+  const oldHandler=createEvergreen(migrationConfig);
+  const newHandler=createEvergreen({...migrationConfig,autopayFactory:()=>live});
+  const migrationCall=async(h,path,payload)=>{
+    const res=await h(new Request(origin+'/api/v2/evergreen/'+path,{method:'POST',
+      headers:{'content-type':'application/json',origin},body:JSON.stringify(payload)}));
+    return {http:res.status,...await res.json()};
+  };
+  const legacyInput={shop,tier:'sPlus',lovelace:'3000000',wallet:member.snapshot};
+  const staleLegacy=await migrationCall(oldHandler,'pay-quote',legacyInput);
+  const readyLegacy=await migrationCall(oldHandler,'pay-quote',legacyInput);
+  assert.equal((await migrationCall(oldHandler,'pay-assemble',{ticket:readyLegacy.ticket,witness:'manual-fixture'})).http,200);
+  assert.equal((await migrationCall(newHandler,'pay-quote',legacyInput)).code,'pay-autopay-required');
+  assert.equal((await migrationCall(newHandler,'pay-assemble',{ticket:staleLegacy.ticket,witness:'manual-fixture'})).code,'pay-autopay-required');
+  assert.equal((await migrationCall(newHandler,'pay-assemble',{ticket:readyLegacy.ticket,witness:'manual-fixture'})).code,'pay-autopay-required');
+  manualProof={status:'confirmed',confirmedAt:now};
+  const migrated=await migrationCall(newHandler,'pay-confirm',{...legacyInput,txHash:readyLegacy.txHash});
+  assert.equal(migrated.state,'eligible');
+  assert.equal(migrated.status,'confirmed');
+  assert.equal((await migrationCall(newHandler,'pay-status',legacyInput)).expiresAt,migrated.expiresAt);
+  const legacyClaim=await migrationCall(newHandler,'challenge',{operation:'pay-access',address:member.snapshot.changeAddress,shop});
+  assert.equal((await migrationCall(newHandler,'prove',{challenge:legacyClaim.challenge,signature:{}})).state,'eligible');
+  manualProof={status:'awaiting-index'};
   assert.equal((await call('terms')).periodMs,period);
   assert.equal((await call('terms')).maxCycles,6);
   const input={shop,tier:'sPlus',cycles:2,lovelace:'3000000',wallet:member.snapshot};

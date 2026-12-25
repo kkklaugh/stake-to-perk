@@ -155,3 +155,10 @@ reservation process. Index evidence relies on the configured Preprod
 provider and its validity-depth policy; an empty response is not a proof
 against a malicious/censored provider. Do not use these tests as an external
 security audit or enable mainnet.
+
+When the recurring feature is enabled, new manual pay-quote / pay-assemble
+requests return HTTP 409 `pay-autopay-required` (even for a previously issued
+unsigned quote). Already assembled pending manual invoices remain confirmable;
+their paid member entitlement and merchant receipt continue until expiration.
+The mixed-mode CAS checks are retained as migration defense in depth and the
+test fixture explicitly exercises them. No changes are made to Stake/Yield.

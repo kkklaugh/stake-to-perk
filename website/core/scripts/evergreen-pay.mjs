@@ -61,7 +61,7 @@ export function manualPayBlocks(state,shop,member,mac,now) {
   return (state.payments??[]).some(row=>row.shop===shop && row.key===key &&
     (row.confirmedAt===undefined || row.expiresAt>now));
 }
-export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting}) {
+export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting,recurringOnly=false}) {
   const keyFor = (shop,member) => payMembershipKey(mac,shop,member);
   function currentPayments(state,shop,member) {
     const key=keyFor(shop,member);
@@ -200,6 +200,10 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
   }
 
   async function handle(action,input,origin) {
+    // After recurring Pay is enabled, no new manual fully signed invoices
+    // are issued, including an old quote from before migration. Already
+    // released signed pending receipts retain confirmation and access paths.
+    if (recurringOnly && (action==='pay-quote'||action==='pay-assemble')) return reject('pay-autopay-required',409);
     if (action==='pay-assemble') return assemble(input,origin);
     if (action==='pay-access-check') {
       const claim=open('pay-access',input.accessPass,origin);
