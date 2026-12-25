@@ -62,7 +62,7 @@ export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now
   if(typeof oidcToken!=='string'||!oidcToken||!namespacePattern.test(config?.namespace??'')||!storeId(config?.storeId))fail('migration-connection');
   const connection={access:'private',storeId:config.storeId,oidcToken};
   const sourcePath=legacyCatalogPath,targetPath='dyad-evergreen-autopay-production/'+config.namespace+'/catalog-v1.json';
-  async function gate(){if(now()<config.from||now()>=config.until||!await confirmFrozen(config.deployment))fail('migration-freeze-not-proved');}
+  async function gate(){if(now()<config.from||now()>=config.until||!await confirmFrozen(config.deployment)||now()<config.from||now()>=config.until)fail('migration-freeze-not-proved');}
   await gate();
   const original=await readStable(sdk,connection,sourcePath);
   if(!original)fail('migration-source-missing');
@@ -82,6 +82,7 @@ export async function migrateCatalogOnce({sdk,oidcToken,config,confirmFrozen,now
   if(!same(original,await readStable(sdk,connection,sourcePath)))fail('migration-source-changed');
   await gate();
   if(target===null){
+    if(now()+6000>=config.until)fail('migration-window-too-short');
     // No source write or deletion is ever made. A concurrent/ambiguous result
     // aborts this invocation; a later manually invoked readback can verify it.
     await sdk.put(targetPath,expected,{...connection,allowOverwrite:false,addRandomSuffix:false,contentType:'application/json',abortSignal:AbortSignal.timeout(6000)});
