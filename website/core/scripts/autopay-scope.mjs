@@ -28,7 +28,7 @@ export function evergreenAutopayScope(env,origin) {
      !origin||origin!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_ORIGIN||
      !/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin))return denied;
   return result('dyad-evergreen-autopay-staging-normal/'+ns+'/catalog-v1.json',
-    {enabled:true,periodMs:normalPeriodMs,enrollment:env.DYAD_AUTOPAY_ENROLLMENT==='1'});
+    {enabled:true,periodMs:normalPeriodMs,namespace:ns,enrollment:env.DYAD_AUTOPAY_ENROLLMENT==='1'});
  }
  if(env.DYAD_AUTOPAY_ENROLLMENT)return denied;
  const isolated=stage&&namespacePattern.test(ns??'');
@@ -50,20 +50,21 @@ export function requireMonthlyCatalog(state,scope) {
  return state;
 }
 
-export const heartbeatPath=scope=>scope.path?.replace(/catalog-v1\.json$/,'keeper-heartbeat-v1.json');
 export const heartbeatMaxAgeMs=45*60_000;
 export function validKeeperHeartbeat(value){
  if(!value||value.version!==1||value.network!=='preprod'||value.periodMs!==normalPeriodMs||
    !/^[a-f0-9]{56}$/.test(value.policy??'')||!Number.isSafeInteger(value.observedAt)||
    !Number.isSafeInteger(value.submitUntil)||typeof value.funded!=='boolean'||
-   typeof value.submitEnabled!=='boolean'||typeof value.healthy!=='boolean')throw Error('keeper-heartbeat');
+   typeof value.submitEnabled!=='boolean'||typeof value.healthy!=='boolean'||typeof value.feeBudgetReady!=='boolean'||
+   !/^[a-f0-9]{56}$/.test(value.keeperPayment??'')||!namespacePattern.test(value.namespace??'')||
+   !namespacePattern.test(value.journalNamespace??'')||!Number.isSafeInteger(value.fence)||value.fence<1)throw Error('keeper-heartbeat');
  return value;
 }
-export function canOpenWithHeartbeat(heartbeat,scope,terms,now=Date.now()){
- if(!scope.enrollment)return false;
+export function canOpenWithHeartbeat(heartbeat,scope,terms,now=Date.now(),keeperPayment){
+ if(!scope.enrollment||!/^[a-f0-9]{56}$/.test(keeperPayment??''))return false;
  try{
  const h=validKeeperHeartbeat(heartbeat);
- return h.policy===terms.policy&&h.periodMs===terms.periodMs&&h.funded&&h.healthy&&h.submitEnabled&&
+ return h.namespace===scope.namespace&&h.policy===terms.policy&&h.periodMs===terms.periodMs&&h.funded&&h.healthy&&h.submitEnabled&&h.feeBudgetReady&&h.keeperPayment===keeperPayment&&
   h.observedAt<=now&&now-h.observedAt<=heartbeatMaxAgeMs&&h.submitUntil>now+5*60_000;
  }catch{return false;}
 }

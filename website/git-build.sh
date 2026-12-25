@@ -18,3 +18,4 @@ node checks/evergreen-pay.mjs
 
 node checks/autopay-scope.mjs
 node checks/autopay-keeper.mjs
+node checks/autopay-health.mjs

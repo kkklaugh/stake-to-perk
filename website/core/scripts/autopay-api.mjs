@@ -1,6 +1,6 @@
 import {decimal,hash28,hash32,index,isSelf,merchantId,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
 
-export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions|keeper-vaults|keeper-heartbeat)$/;
+export const autopayPath = /^\/api\/v2\/autopay\/(terms|open-quote|charge-quote|cancel-quote|assemble|status|positions|keeper-vaults)$/;
 const maxVaults=160;
 const maxWalletVaults=10;
 const ticketTTL=120_000;
@@ -57,9 +57,12 @@ export function createAutopayAccounting({autopay,mac}) {
     const paid=proof.entries.filter(entry=>entry.confirmed && entry.payment);
     const count=paid.length;
     const lovelace=String(paid.reduce((sum,entry)=>sum+BigInt(entry.state.amount),0n));
+    // Reusing a deterministic seed is safe only after the validity margin AND
+    // an independently successful empty transaction lookup above.
+    const reclaimable=proof.latest===null && !first && proof.head.slot>row.until+120;
     const blocking=proof.head.slot<=row.until+120 || (proof.latest!==null &&
       (view.state!=='cancelled' || view.eligible));
-    return {proof,view,count,lovelace,blocking,memberPayment:first?.state.member};
+    return {proof,view,count,lovelace,blocking,reclaimable,memberPayment:first?.state.member};
   }
 
   async function blocksManual(state,shop,member) {
@@ -83,7 +86,7 @@ export function createAutopayAccounting({autopay,mac}) {
   return {inspect,blocksManual,access,revenue};
 }
 
-export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperHeartbeat}) {
+export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperNamespace}) {
   const ownerKey = member => autopayOwnerKey(mac,member);
   const {terms}=autopay;
   const rows = state => (state.autopayVaults??[]).filter(row=>row.periodMs===terms.periodMs);
@@ -118,14 +121,20 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
       if (manualBlocks(record.state,claim.shop,{payment:claim.memberPayment})) return 'pay-mode-conflict';
       const all=record.state.autopayVaults??[];
       const existing=all.find(row=>row.id===claim.vaultId);
-      if (existing) return existing.txHash===claim.preview.txHash && existing.key===claim.key?null:'autopay-open-pending';
+      if (existing) {
+        if (existing.key!==claim.key||existing.shop!==claim.shop||existing.periodMs!==terms.periodMs) return 'autopay-open-pending';
+        if (existing.txHash===claim.preview.txHash) return null; // identical still-valid retry
+        if (!(await accounting.inspect(existing,fresh)).reclaimable) return 'autopay-open-pending';
+        // Different transaction with same deterministic seed: include expired,
+        // strictly absent reservation in the existing CAS archival loop below.
+      }
       const account=all.filter(row=>row.key===claim.key);
       const previous=account.filter(row=>row.shop===claim.shop);
       const removable=new Set();
       let autopayRevenue=archiveRevenue(record.state);
       for (const row of previous) {
         const inspected=await accounting.inspect(row,fresh);
-        if (inspected.blocking) return 'autopay-open-pending';
+        if (inspected.blocking || (row.id===claim.vaultId&&!inspected.reclaimable)) return 'autopay-open-pending';
         // Atomically archive the final confirmed debits before deleting the
         // settled reservation. The same row cannot be counted again on retry.
         if (inspected.count) autopayRevenue=addRevenue(autopayRevenue,row.shop,inspected.lovelace,inspected.count);
@@ -155,10 +164,6 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
   async function handle(action,input,origin) {
     try {
       if (action==='terms') return reply({...terms,enrollmentOpen:await enrollmentAllowed(terms)});
-      if (action==='keeper-heartbeat') {
-        if (!keeperHeartbeat||!await keeperHeartbeat(input,terms))return reject('keeper-unavailable',503);
-        return reply({recorded:true});
-      }
       if (action==='keeper-vaults') {
         if (!terms.testMode && terms.periodMs!==2_592_000_000) return reject('autopay-not-found',404);
         if (input.after!=null && !format(hash32,input.after)) return reject('bad-request');
@@ -166,7 +171,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
         const eligible=rows(state).filter(row=>input.after==null||row.id>input.after)
           .sort((left,right)=>left.id.localeCompare(right.id));
         const page=eligible.slice(0,8);
-        return reply({policy:terms.policy,periodMs:terms.periodMs,
+        return reply({policy:terms.policy,periodMs:terms.periodMs,...(keeperNamespace?{namespace:keeperNamespace}:{}),
           next:eligible.length>page.length?page.at(-1).id:null,
           vaults:page.map(({id,txHash,until})=>({vaultId:id,openTxHash:txHash,expiresAtSlot:until}))});
       }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {evergreenAutopayScope as scope,canonicalPreprod,legacyCatalogPath,normalPeriodMs,testPeriodMs,requireMonthlyCatalog,heartbeatPath,canOpenWithHeartbeat,freezeReadOnlyRequest} from '../core/scripts/autopay-scope.mjs';
+import {evergreenAutopayScope as scope,canonicalPreprod,legacyCatalogPath,normalPeriodMs,testPeriodMs,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from '../core/scripts/autopay-scope.mjs';
 const ns='d'.repeat(32),old=legacyCatalogPath,stageOrigin='https://stage-fixture.vercel.app';
 const preview={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging'};
 const isolated={...preview,DYAD_AUTOPAY_CATALOG_NAMESPACE:ns};
@@ -40,15 +40,16 @@ assert.equal(requireMonthlyCatalog(migrated,monthly),migrated);
 assert.throws(()=>requireMonthlyCatalog({},monthly),/monthly-catalog-marker/);
 assert.throws(()=>requireMonthlyCatalog({...migrated,autopayVaults:[{periodMs:testPeriodMs}]},monthly),/monthly-catalog-marker/);
 assert.throws(()=>requireMonthlyCatalog({...migrated,releaseMigration:{...marker,namespace:'e'.repeat(32)}},monthly),/monthly-catalog-marker/);
-assert.equal(heartbeatPath(monthly),'dyad-evergreen-autopay-production/'+ns+'/keeper-heartbeat-v1.json');
+const keeperPayment='c'.repeat(56);
 const now=Date.now(),terms={policy:'a'.repeat(56),periodMs:normalPeriodMs};
-const heartbeat={version:1,network:'preprod',periodMs:normalPeriodMs,policy:terms.policy,observedAt:now-10_000,submitUntil:now+86_400_000,funded:true,healthy:true,submitEnabled:true};
+const heartbeat={version:1,network:'preprod',periodMs:normalPeriodMs,policy:terms.policy,observedAt:now-10_000,submitUntil:now+86_400_000,funded:true,healthy:true,submitEnabled:true,feeBudgetReady:true,keeperPayment,namespace:ns,journalNamespace:'d'.repeat(32),fence:1};
 const open=scope({...monthlyEnv,DYAD_AUTOPAY_ENROLLMENT:'1'},canonicalPreprod);
-assert.equal(canOpenWithHeartbeat(heartbeat,monthly,terms,now),false);
-assert.equal(canOpenWithHeartbeat(heartbeat,open,terms,now),true);
+assert.equal(canOpenWithHeartbeat(heartbeat,monthly,terms,now,keeperPayment),false);
+assert.equal(canOpenWithHeartbeat(heartbeat,open,terms,now,keeperPayment),true);
 for(const bad of [null,{...heartbeat,observedAt:now+1},{...heartbeat,observedAt:now-46*60_000},
  {...heartbeat,submitUntil:now+60_000},{...heartbeat,funded:false},{...heartbeat,healthy:false},{...heartbeat,submitEnabled:false},
- {...heartbeat,policy:'b'.repeat(56)},{...heartbeat,periodMs:testPeriodMs}])assert.equal(canOpenWithHeartbeat(bad,open,terms,now),false);
+ {...heartbeat,namespace:'f'.repeat(32)},{...heartbeat,fence:0},{...heartbeat,feeBudgetReady:false},{...heartbeat,keeperPayment:'d'.repeat(56)},{...heartbeat,policy:'b'.repeat(56)},{...heartbeat,periodMs:testPeriodMs}])assert.equal(canOpenWithHeartbeat(bad,open,terms,now,keeperPayment),false);
+assert.equal(canOpenWithHeartbeat(heartbeat,open,terms,now),false);
 const maintenance=scope({...monthlyEnv,DYAD_AUTOPAY_RELEASE_MODE:'maintenance',DYAD_AUTOPAY_ENROLLMENT:'1'},canonicalPreprod);
 assert.equal(maintenance.path,monthly.path);assert.equal(maintenance.enabled,true);assert.equal(maintenance.enrollment,false);
 console.log('Public scope: separate staging/normal/monthly, canonical-only, freeze, fail-closed migration marker, health gated enrollment passed');

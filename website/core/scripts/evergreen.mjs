@@ -1,6 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {createAutopayChain} from './autopay-chain.mjs';
-import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,heartbeatPath,validKeeperHeartbeat,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
+import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
+import {createAutopayHealth} from './autopay-health.mjs';
 import {parsePartnerConfig,partnerPath} from './partner-api.mjs';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {verifyWalletProof} from '../../../gate/dyad-preprod-gate/api/wallet-proof.mjs';
@@ -62,30 +63,17 @@ export async function evergreen(req) {
         return requestOrigin===origin && keeperToken.test(supplied??'') &&
           timingSafeEqual(Buffer.from(supplied,'hex'),Buffer.from(token,'hex'));
       } : undefined;
-    const health=scope.migrated&&oidc?privateStore(id,oidc,{path:heartbeatPath(scope),initial:()=>null,
-      validate:validKeeperHeartbeat}):null;
-    // Heartbeat is a separate private object; no CBOR, fee-wallet address or key.
-    const keeperHeartbeat=health&&keeperAccess?async(input,terms)=>{
-      if(input?.policy!==terms.policy||input.periodMs!==terms.periodMs||
-         typeof input.funded!=='boolean'||typeof input.healthy!=='boolean'||typeof input.submitEnabled!=='boolean'||
-         !Number.isSafeInteger(input.submitUntil))return false;
-      const now=Date.now();
-      // An autonomous operator requires a deliberate bounded permission window.
-      if(input.submitEnabled&&(input.submitUntil<=now||input.submitUntil>now+366*86_400_000))return false;
-      const record=validKeeperHeartbeat({version:1,network:'preprod',periodMs:terms.periodMs,policy:terms.policy,
-        observedAt:now,submitUntil:input.submitUntil,funded:input.funded,healthy:input.healthy,submitEnabled:input.submitEnabled});
-      for(let i=0;i<3;i++){
-       const old=await health.read({forWrite:true});
-       if(old.state&&old.state.observedAt>record.observedAt)return false;
-       if(await health.write(old.version,record))return true;
-      }
-      return false;
-    }:undefined;
+    // Worker alone writes readiness/journal; app must receive only a true
+    // provider read-only token. Never give it the writer token or AES key.
+    const keeperPayment=env.DYAD_AUTOPAY_KEEPER_PAYMENT;
+    const health=scope.migrated&&oidc?createAutopayHealth({url:env.DYAD_AUTOPAY_HEALTH_REDIS_URL,
+      readToken:env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN,namespace:scope.namespace,
+      journalNamespace:env.DYAD_AUTOPAY_HEALTH_JOURNAL_NAMESPACE}):null;
     const enrollmentAllowed=scope.migrated?async terms=>{
       if(!health||!keeperAccess)return false;
-      try{return canOpenWithHeartbeat((await health.read()).state,scope,terms);}catch{return false;}
+      try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
     }:()=>scope.enrollment;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,keeperAccess,keeperHeartbeat,enrollmentAllowed})(req);
+    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed})(req);
   } catch { return unavailable(); }
 }
 

@@ -93,7 +93,7 @@ for (const period of [periodTest,periodNormal]) {
   // Deliberately allow both modes in a migration regression fixture only, to prove the CAS interlock independently of the recurring-only endpoint guard.
   let allowEnrollment=true;
   const handler=createEvergreen({enrollmentAllowed:()=>allowEnrollment,secret:Buffer.alloc(32,15),verifyProof:()=>true,chain:manualChain,store,clock:()=>now,allowLegacyManualForMigrationFixture:true,
-    keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='test-only',
+    keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='test-only',keeperNamespace:'a'.repeat(32),
     autopayFactory:mac=>(live=createAutopayChain({period,tip,mac,reads,protocolSnapshot,now:()=>now,fetcher:chainFetch}))});
   async function call(path,payload,group='autopay',requestOrigin=origin,auth=false) {
     const res=await handler(new Request(origin+'/api/v2/'+group+'/'+path,payload?
@@ -285,6 +285,7 @@ for (const period of [periodTest,periodNormal]) {
       readDirectory:after=>call('keeper-vaults',{after},'autopay',origin,true),
       save:async updated=>{journal=structuredClone(updated);},emit:(event,data)=>events.push({event,...data})});
     const directory=await call('keeper-vaults',{},'autopay',origin,true);
+    assert.equal(directory.namespace,'a'.repeat(32));
     assert.deepEqual(directory.vaults,[{vaultId:request.vaultId,openTxHash:opened.txHash,expiresAtSlot:draft.expiresAtSlot}]);
     assert.equal((await cycle(false)),'scanned');
     assert.equal(submissions.length,0);
@@ -299,6 +300,7 @@ for (const period of [periodTest,periodNormal]) {
     collected={txHash:journal.pending.txHash,signedCbor:submissions[1],http:200};
   } else {
     const discovered=await call('keeper-vaults',{},'autopay',origin,true);
+    assert.equal(discovered.namespace,'a'.repeat(32));
     assert.equal(discovered.http,200);assert.equal(discovered.periodMs,periodNormal);
     assert.equal(discovered.vaults[0].vaultId,request.vaultId);
     charged=await call('charge-quote',{...request,wallet:keeper.snapshot});
@@ -454,10 +456,29 @@ for (const period of [periodTest,periodNormal]) {
   // No funds are sent for the latest open; only after its validity margin and
   // a successful empty opening transaction check can manual Pay resume.
   fail=false;
+  now=timing.timeAt(reopened.expiresAtSlot+120);
+  assert.equal((await call('open-quote',input)).code,'autopay-open-pending');
   now=timing.timeAt(reopened.expiresAtSlot+121);
+  // Asset index can be empty while the old opening tx was indexed; never reclaim it.
+  history.push({tx_hash:reopened.txHash,assets_minted:[],outputs:[]});
+  assert.equal((await call('open-quote',input)).http,503);
+  history.pop();
   assert.equal((await call('status',{vaultId:reopened.vaultId})).state,'opening-expired');
   assert.equal((await manual('quote')).http,200);
   assert.equal((await gate()).state,'inactive');
   assert.equal((await revenue()).revenue.payConfirmedTotal,'6000000');
-  console.log('Autopay API and offline Plutus evaluation passed for '+period+' ms.');
+  const retryDraft=await call('open-quote',input);
+  assert.equal(retryDraft.http,200,JSON.stringify(retryDraft));
+  assert.equal(retryDraft.vaultId,reopened.vaultId);
+  assert.notEqual(retryDraft.txHash,reopened.txHash);
+  assert.equal((await call('assemble',txWitness(member,reopened))).code,'preview-expired');
+  const [reclaimA,reclaimB]=await Promise.all([call('assemble',txWitness(member,retryDraft)),call('assemble',txWitness(member,retryDraft))]);
+  assert.equal(reclaimA.http,200,JSON.stringify(reclaimA));
+  assert.equal(reclaimB.http,200,JSON.stringify(reclaimB));
+  assert.equal(reclaimA.txHash,reclaimB.txHash);
+  assert.equal(state.autopayVaults.length,1);
+  assert.equal(state.autopayVaults[0].txHash,retryDraft.txHash);
+  assert.equal(state.autopayRevenue.entries[0].lovelace,'3000000');
+  assert.equal((await manual('quote')).code,'pay-mode-conflict');
+  console.log('Autopay API and offline Plutus evaluation + expired same-seed safe reclaim passed for '+period+' ms.');
 }
