@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import {generateRecoveryEntropy,recoveryPhrase,recoveryAddress,walletFromEntropy,sealRecovery,openLegacyRecoveryEntropy} from './vault.mjs';
+import {sealPasskeyEntropy,openPasskeyEntropy} from './passkey-vault.mjs';
+import {createPasskeyClient,registrationWire,assertionWire,registrationOptions,assertionOptions,base64url} from './passkey-client.mjs';
+import {PASSKEY_ORIGIN,PASSKEY_RP_ID,passkeyEnvelopeDigest,passkeyEnrollmentMessage,passkeyRecoveryMessage} from './passkey-protocol.mjs';
+import {verifyWalletProof} from '../wallet-proof.mjs';
+import {nativeWalletProvider} from './session.mjs';
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const subject=base64url(rand(32)),sessionId=base64url(rand(32)),credentialId=base64url(rand(32)),prfSalt='aa'.repeat(32),prf=rand(32),entropy=generateRecoveryEntropy();
+const initial=await walletFromEntropy(entropy),address=initial.address;initial.close();
+assert.equal(await recoveryAddress(recoveryPhrase(entropy)),address);
+const v=await sealPasskeyEntropy({entropy,prf,subject,address,credentialId,prfSalt});
+assert.equal(v.ciphertext.length,96);
+assert(!JSON.stringify(v).includes(Buffer.from(entropy).toString('hex')));assert(!JSON.stringify(v).includes(Buffer.from(prf).toString('hex')));
+const args={envelope:v,prf,subject,expectedAddress:address,credentialId,prfSalt};
+let recovered=await openPasskeyEntropy(args);assert.deepEqual(recovered,entropy);recovered.fill(0);
+for(const invalid of [{prf:rand(32)},{subject:base64url(rand(32))},{expectedAddress:'00'+'ee'.repeat(56)},{credentialId:base64url(rand(32))},{prfSalt:'bc'.repeat(32)},{envelope:{...v,ciphertext:'ff'.repeat(48)}},{envelope:{...v,hkdfSalt:'33'.repeat(32)}},{envelope:{...v,rpId:'evil.example'}}])await assert.rejects(()=>openPasskeyEntropy({...args,...invalid}));
+const secondId=base64url(rand(32)),secondPrf=rand(32),secondSalt='bb'.repeat(32);
+const secondEnvelope=await sealPasskeyEntropy({entropy,prf:secondPrf,subject,address,credentialId:secondId,prfSalt:secondSalt});
+assert.notEqual(secondEnvelope.ciphertext,v.ciphertext);
+recovered=await openPasskeyEntropy({envelope:secondEnvelope,prf:secondPrf,subject,expectedAddress:address,credentialId:secondId,prfSalt:secondSalt});assert.deepEqual(recovered,entropy);recovered.fill(0);
+const legacyPhrase=recoveryPhrase(entropy),oldEnvelope=await sealRecovery({subject,phrase:legacyPhrase,confirmedPhrase:legacyPhrase,password:'synthetic legacy test passphrase',expectedAddress:address});
+const migrated=await openLegacyRecoveryEntropy({envelope:oldEnvelope,subject,password:'synthetic legacy test passphrase',expectedAddress:address});
+assert.deepEqual(migrated,entropy);migrated.fill(0);
+console.log('Passkey AES-GCM entropy backup, independent credential rewrap, wrong PRF/address/subject/tamper denial, exact legacy migration PASS');
+
+const rawId=rand(32),id=base64url(rawId),prfReference=rand(32),records=new Map(),flows=new Map();
+let identity={subject,sessionId,bound:false,address:null,passkeysEnabled:true,signingEnabled:false},activeCredential=id,issuedPrf=null,mode='ok';
+const ch=()=>base64url(rand(32)),registration=(salt)=>({flowId:ch(),prfSalt:salt,options:{challenge:ch(),rp:{name:'Dyad wallet',id:PASSKEY_RP_ID},user:{id:subject,name:'Dyad wallet',displayName:'Dyad wallet'},pubKeyCredParams:[{type:'public-key',alg:-7}],attestation:'none',authenticatorSelection:{residentKey:'required',userVerification:'required'},excludeCredentials:[]}});
+const assertion=(key,salt)=>{const challenge=ch();return {flowId:ch(),credentialId:key,prfSalt:salt,challenge,options:{challenge,rpId:PASSKEY_RP_ID,userVerification:'required',allowCredentials:[{id:key,type:'public-key'}]}};};
+const b=()=>rand(32).buffer;
+const credential=(key,creation)=>{const decoded=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));issuedPrf=(key===id?prfReference:secondPrf).slice();return {id:key,rawId:decoded.buffer,type:'public-key',response:creation?{clientDataJSON:b(),attestationObject:b()}:{clientDataJSON:b(),authenticatorData:b(),signature:b(),userHandle:null},getClientExtensionResults:()=>({prf:creation?{enabled:mode!=='unsupported'}:mode==='unsupported'?{}:{results:{first:issuedPrf.buffer}}}),toJSON(){throw Error('Never serialize WebAuthn object');}};};
+const checks=(payload)=>{
+ assert(!JSON.stringify(payload).includes(Buffer.from(prfReference).toString('hex')));
+ assert(!JSON.stringify(payload).includes(base64url(prfReference)));
+ if(payload?.credential)assert.deepEqual(payload.credential.clientExtensionResults,{});
+};
+async function request(path,payload){
+ checks(payload);
+ if(path==='passkeys/register/start'){const flow=registration(activeCredential===id?prfSalt:secondSalt);flows.set(flow.flowId,flow);return flow;}
+ if(path==='passkeys/register/credential'){assert(flows.delete(payload.flowId));const flow=assertion(payload.credential.id,payload.credential.id===id?prfSalt:secondSalt);flows.set(flow.flowId,flow);return flow;}
+ if(path==='passkeys/register/finish'){
+  const flow=flows.get(payload.flowId);assert(flow&&flows.delete(payload.flowId));const digest=await passkeyEnvelopeDigest(payload.envelope);
+  const message=passkeyEnrollmentMessage({origin:PASSKEY_ORIGIN,subject,sessionId:identity.sessionId,address:payload.address,credentialId:flow.credentialId,flowId:flow.flowId,challenge:flow.challenge,envelopeDigest:digest});
+  assert(verifyWalletProof(payload.proof,payload.address,Buffer.from(message)));
+  if(identity.bound)assert.equal(payload.address,identity.address);
+  records.set(flow.credentialId,payload.envelope);identity={...identity,bound:true,address:payload.address};return {address:payload.address,credentialId:flow.credentialId};
+ }
+ if(path==='passkeys/unlock/start'){assert(records.has(payload.id));const flow=assertion(payload.id,records.get(payload.id).prfSalt);flows.set(flow.flowId,flow);return flow;}
+ if(path==='passkeys/unlock/finish'){const f=flows.get(payload.flowId);assert(f&&flows.delete(payload.flowId));const envelope=records.get(f.credentialId),flowId=ch(),challenge=ch(),envelopeDigest=await passkeyEnvelopeDigest(envelope);flows.set(flowId,{...f,flowId,challenge,envelopeDigest});return {address:identity.address,envelope,flowId,challenge,envelopeDigest};}
+ if(path==='passkeys/unlock/prove'){const f=flows.get(payload.flowId);assert(f&&flows.delete(payload.flowId));assert(verifyWalletProof(payload.proof,identity.address,Buffer.from(passkeyRecoveryMessage({origin:PASSKEY_ORIGIN,subject,sessionId:identity.sessionId,address:identity.address,credentialId:f.credentialId,flowId:f.flowId,challenge:f.challenge,envelopeDigest:f.envelopeDigest}))));return {verified:true,address:identity.address};}
+ throw Error('unexpected request');
+}
+const credentials={create:async({publicKey})=>{assert.equal(publicKey.rp.id,PASSKEY_RP_ID);return credential(activeCredential,true);},get:async({publicKey})=>{assert.equal(publicKey.rpId,PASSKEY_RP_ID);return credential(base64url(publicKey.allowCredentials[0].id),false);}};
+const api=createPasskeyClient({request,credentials,origin:PASSKEY_ORIGIN});
+assert.throws(()=>createPasskeyClient({request,credentials,origin:'https://evil.example'}));
+const reg=registration(prfSalt),a=assertion(id,prfSalt);
+assert.throws(()=>registrationOptions({...reg,options:{...reg.options,rp:{id:'evil.example',name:'Dyad'}}},PASSKEY_RP_ID));
+assert.throws(()=>assertionOptions({...a,options:{...a.options,allowCredentials:[]}},PASSKEY_RP_ID));
+assert.deepEqual(registrationWire(credential(id,true)).clientExtensionResults,{});
+assert.deepEqual(assertionWire(credential(id,false)).clientExtensionResults,{});
+const current=async()=>identity,signal=new AbortController().signal;
+const flow=await api.startRegistration({identity,current,signal});
+await api.finishRegistration({flow,identity,current,entropyProvider:async()=>entropy.slice(),signal});
+assert.equal(identity.address,address);assert(issuedPrf.every(x=>x===0));
+identity={...identity,sessionId:ch()};
+let result=await api.unlock({id,identity,current,signal});
+assert(issuedPrf.every(x=>x===0));
+const actual=await openPasskeyEntropy({...result,subject,expectedAddress:address});assert.deepEqual(actual,entropy);actual.fill(0);result.prf.fill(0);
+activeCredential=secondId;
+const add=await api.startRegistration({identity,current,signal});
+await api.finishRegistration({flow:add,identity,current,entropyProvider:()=>api.unlockEntropy({id,identity,current,signal}),signal});
+identity={...identity,sessionId:ch()};
+result=await api.unlock({id:secondId,identity,current,signal});result.prf.fill(0);assert.equal(records.size,2);
+mode='unsupported';await assert.rejects(()=>api.unlock({id,identity,current,signal}),/passkey-prf-unsupported/);
+mode='ok';let requested=0;
+const switched=createPasskeyClient({origin:PASSKEY_ORIGIN,credentials:{...credentials,get:async args=>{const c=await credentials.get(args);identity={...identity,sessionId:ch()};return c;}},request:async(...args)=>{requested++;return request(...args);}});
+await assert.rejects(()=>switched.unlock({id,identity,current,signal}),/identity-changed/);assert.equal(requested,1);
+console.log('Passkey client sanitized wire/no PRF output, two-step new bind, fresh session recovery proof, additional credential, missing PRF/account switch deny PASS');
+result=await api.unlock({id,identity,current,signal});
+const controller=nativeWalletProvider({identity:{current,unlockInput:async()=>({...result,passkey:true})},chain:{snapshot:async()=>{},submit:async()=>{}},review:{transaction:async()=>{},message:async()=>false},policy:{transaction:async()=>{},message:async()=>false},journal:{reserve:async()=>false,read:async()=>null,markAttempt:async()=>false}});
+const wallet=await controller.provider.enable();assert.equal(await wallet.getChangeAddress(),address);assert(result.prf.every(x=>x===0));await assert.rejects(()=>wallet.signData(address,'00'),/native-signing-paused/);controller.lock();
+entropy.fill(0);prf.fill(0);secondPrf.fill(0);prfReference.fill(0);
+console.log('Native WalletSession passkey exact address, transient PRF zeroized and signing-off remains fail-closed PASS');

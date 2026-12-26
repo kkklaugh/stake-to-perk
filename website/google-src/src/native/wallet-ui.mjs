@@ -5,16 +5,21 @@ import {nativePolicy} from './policy.mjs';
 import {createNativeStpPolicy} from './stp-policy.mjs';
 import {createNativeStpReads} from './stp-reads.mjs';
 import {nativeRpc} from './wallet-rpc.mjs';
-import {generateRecovery,recoveryAddress,sealRecovery,unlockRecovery,signProof,bech32} from './vault.mjs';
+import {generateRecovery,recoveryAddress,sealRecovery,unlockRecovery,signProof,bech32,generateRecoveryEntropy,recoveryEntropy,recoveryPhrase,openLegacyRecoveryEntropy} from './vault.mjs';
+import {createPasskeyClient} from './passkey-client.mjs';
+import {isCredentialId,isHex,isAddress} from './passkey-protocol.mjs';
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>{$(id).hidden=!yes;};
 const status=s=>{$('status').textContent=s;};
-const sections=['login','new','restore','protect','unlock','ready'];
+const sections=['login','new','restore','protect','unlock','ready','passkey-create','passkey-migrate','passkey-use','passkey-confirm'];
 let identity=null,handle=null,envelope=null,version=0,busy=false,pendingUnlock=null,reviewCancel=null,previouslyUnlocked=false;
-const clearSecrets=()=>{for(const id of ['phrase','confirm','restore-phrase','pass','pass2','unlock-pass'])$(id).value='';};
-function lockUi(){version++;reviewCancel?.();handle=null;pendingUnlock=null;clearSecrets();$('backup-file').value='';$('address').textContent='';show('ready',false);}
+let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null;
+function hideRecovery(){clearTimeout(recoveryTimer);recoveryTimer=null;$('recovery-display').value='';show('advanced-export',false);}
+const clearSecrets=()=>{for(const id of ['phrase','confirm','restore-phrase','pass','pass2','unlock-pass','legacy-pass','legacy-phrase'])$(id).value='';hideRecovery();};
+function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;registration=null;authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
 function lock(){controller.lock();}
-function expired(){lockUi();if(identity?.bound){render('unlock');status('Wallet locked. Return to Dyad and reconnect to continue using it.');}else{render('login');status('Wallet locked. Continue to restore or create the wallet.');}}
+function expired(){lockUi();if(identity?.passkeysEnabled===true){showPasskeyLanding();status('Wallet locked. Unlock with your registered passkey.');}
+else if(identity?.bound){render('unlock');status('Wallet locked. Return to Dyad and reconnect to continue using it.');}else{render('login');status('Wallet locked. Continue to restore or create the wallet.');}}
 function render(...visible){for(const id of sections)show(id,visible.includes(id));}
 const api=async(path,data)=>{
  const result=await fetch('/api/native-wallet/'+path,{...(data===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}),credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
@@ -40,7 +45,7 @@ const controller=nativeWalletProvider({onLock:expired,
  reserve:async record=>(await api('journal/reserve',record)).ok,
  markAttempt:async(address,hash)=>(await api('journal/attempt',{address,hash})).ok}
 });
-nativeRpc({getApi:()=>identity?.signingEnabled===true?handle:null,lock});
+nativeRpc({getApi:()=>identity?.signingEnabled===true&&(identity.passkeysEnabled!==true||authViaPasskey)?handle:null,lock});
 const storageKey=s=>'dyad-native-v1:'+s;
 function readBackup(s){try{return JSON.parse(localStorage.getItem(storageKey(s)));}catch{return null;}}
 function saveBackup(s,v){localStorage.setItem(storageKey(s),JSON.stringify(v));}
@@ -49,6 +54,27 @@ async function ensureCurrent(v,old){
  if(v!==version||!current||current.subject!==old.subject||current.sessionId!==old.sessionId)throw Error('identity-changed');
  return current;
 }
+function showPasskeyLanding(){
+ if(!identity)return render('login');
+ if(!identity.bound)return render('passkey-create');
+ if(!passkeys.length)return render('passkey-migrate');
+ const select=$('passkey-select'),old=select.value;select.replaceChildren();
+ passkeys.forEach((c,i)=>{const o=document.createElement('option');o.value=c.id;o.textContent='Registered passkey '+(i+1);select.append(o);});
+ if(passkeys.some(x=>x.id===old))select.value=old;
+ show('credential-selection',passkeys.length>1);render('passkey-use');
+}
+function selectedCredential(){
+ const id=$('passkey-select').value;
+ if(!passkeys.some(c=>c.id===id))throw Error('passkey-not-registered');return id;
+}
+function passkeyGuard(v,old){return async()=>{const x=await ensureCurrent(v,old);if(!x.passkeysEnabled)throw Error('passkey-paused');return x;};}
+function beginPasskeyOperation(){passkeyAbort?.abort();passkeyAbort=new AbortController();return passkeyAbort.signal;}
+function showReady(old,viaPasskey){
+ authViaPasskey=viaPasskey;$('address').textContent=bech32(old.address);
+ $('funding-note').textContent=identity.signingEnabled===true?'Receive test ADA at this address only.':'Identity and recovery acceptance only. Do not fund this wallet yet.';
+ show('export',!!envelope&&envelope.address===old.address);show('add-passkey',viaPasskey);show('passkey-advanced',viaPasskey);
+ render('ready');status(identity.signingEnabled!==true?'Recovery verified. Signing is disabled for this acceptance stage.':window.opener&&!previouslyUnlocked?'Recovery verified. Receive test-network funds only.':'Recovery verified. Return to Dyad and reconnect to use this wallet.');previouslyUnlocked=true;
+}
 async function start(){
  lock();const v=version;
  try{
@@ -56,6 +82,17 @@ async function start(){
   if(v!==version||document.hidden)return;
   show('logout',!!identity);
   if(!identity){render('login');show('google',!window.opener);show('standalone-login',!!window.opener);show('retry-login',!!window.opener);status(window.opener?'Sign in in a separate secure tab, then return here and continue.':'Sign in to create or restore your own wallet.');return;}
+  if(identity.passkeysEnabled===true){
+   passkeys=[];passkeyClient=createPasskeyClient({request:api});
+   const list=await api('passkeys');
+   if(v!==version)return;
+   if(list?.enabled!==true||!Array.isArray(list.credentials)||list.credentials.length>8||list.credentials.some(x=>!isCredentialId(x.id)||!isHex(x.prfSalt,64)||!isAddress(x.address)||x.address!==identity.address)||new Set(list.credentials.map(x=>x.id)).size!==list.credentials.length||!identity.bound&&list.credentials.length)throw Error('passkey-directory-unavailable');
+   passkeys=list.credentials;envelope=identity.bound?readBackup(identity.subject):null;
+   showPasskeyLanding();
+   status(identity.bound?(passkeys.length?'Unlock your existing wallet with its registered passkey.':'Verify your existing wallet once to add a passkey.'):'Your wallet will be created privately on this device and protected by a passkey.');
+   if(!passkeyClient.capable())status('This browser cannot use passkeys. Try a supported browser/device; no wallet was created.');
+   return;
+  }
   if(!identity.bound){
    render('new','protect');$('phrase').value=generateRecovery();
    status('New account · complete a verified recovery backup before receiving funds.');
@@ -66,7 +103,7 @@ async function start(){
   }
  }catch{render('login');status('Wallet identity unavailable. Retry when the service is restored.');}
 }
-function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(()=>{for(const id of ['pass','pass2','unlock-pass'])$(id).value='';status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
+function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;showPasskeyLanding();status(e?.message==='passkey-prf-unsupported'?'This passkey provider does not support secure wallet encryption. Try another supported device/browser. No wallet was replaced.':e?.name==='NotAllowedError'?'Passkey verification was cancelled or unavailable. Try again on a device with your registered passkey.':'Could not verify this passkey or wallet. Retry after reconnecting. Your existing wallet was not replaced.');}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
 $('retry-login').onclick=()=>run(start);
 $('google').onclick=()=>run(async()=>{if(window.opener)throw Error('standalone-sign-in-required');const r=await api('oauth/start',{});const u=new URL(r.url);if(u.origin!=='https://accounts.google.com')throw Error('oauth-origin');location.assign(u.href);});
 $('save').onclick=()=>run(async()=>{
@@ -106,21 +143,80 @@ $('unlock-button').onclick=()=>run(async()=>{
  const unlocked=await controller.provider.enable();
  try{const current=await ensureCurrent(v,old);if(!current.bound||current.address!==old.address)throw Error('binding');handle=unlocked;identity=current;saveBackup(old.subject,envelope);}
  catch(e){controller.lock();throw e;}finally{pendingUnlock=null;}
- $('address').textContent=bech32(old.address);$('funding-note').textContent=identity.signingEnabled===true?'Receive test ADA at this address only.':'Identity and recovery acceptance only. Do not fund this wallet yet.';render('ready');status(identity.signingEnabled!==true?'Recovery verified. Signing is disabled for this acceptance stage.':window.opener&&!previouslyUnlocked?'Recovery verified. Receive test-network funds only.':'Recovery verified. Return to Dyad and reconnect to use this wallet.');previouslyUnlocked=true;
+ showReady(old,false);
 });
 $('backup-file').onchange=()=>run(async()=>{const file=$('backup-file').files?.[0];if(!file||file.size>4096||!identity?.bound)throw Error('invalid-backup');const candidate=JSON.parse(await file.text());if(candidate.subject!==identity.subject||candidate.address!==identity.address)throw Error('wrong-account-wallet');envelope=candidate;$('backup-file').value='';status('Encrypted backup loaded. Enter its independent passphrase to verify it.');});
 $('recover-button').onclick=()=>{lock();render('restore','protect');status('You must restore the exact bound wallet.');};
-$('lock').onclick=()=>{lock();render('unlock');status('Wallet locked. Return to Dyad and reconnect to use it.');};
-$('logout').onclick=()=>run(async()=>{lock();await api('logout',{});identity=envelope=null;await start();});
+$('lock').onclick=()=>{lock();if(identity?.passkeysEnabled===true)showPasskeyLanding();else render('unlock');status('Wallet locked. Return to Dyad and reconnect to use it.');};
+$('logout').onclick=()=>run(async()=>{lock();await api('logout',{});identity=envelope=passkeyClient=null;passkeys=[];await start();});
 $('export').onclick=()=>run(async()=>{
  if(!handle||!identity?.bound||!envelope)throw Error('locked');
  await ensureCurrent(version,identity);
  const url=URL.createObjectURL(new Blob([JSON.stringify(envelope)],{type:'application/json'}));
  try{const a=document.createElement('a');a.href=url;a.download='dyad-wallet-encrypted-backup.json';a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
 });
+
+async function startPasskey(mode){
+ if(!identity?.passkeysEnabled||!passkeyClient)throw Error('passkey-paused');
+ const old=identity,v=version;
+ if(mode==='new'&&old.bound||mode!=='new'&&!old.bound||mode==='additional'&&!passkeys.length)throw Error('identity-changed');
+ const oldId=mode==='additional'?selectedCredential():null;
+ const signal=beginPasskeyOperation(),current=passkeyGuard(v,old);
+ const flow=await passkeyClient.startRegistration({identity:old,current,signal});
+ await current();
+ registration={mode,flow,old,oldId,version:v};
+ show('legacy-confirm',mode==='legacy');show('legacy-pass-label',!!envelope&&envelope.address===old.address);
+ $('passkey-confirm-note').textContent=mode==='additional'?'Confirm the new backup passkey, then verify your existing passkey.':mode==='legacy'?'Confirm this new passkey, then verify the existing wallet.':'Confirm the passkey to create and protect your wallet.';
+ render('passkey-confirm');status('Complete one more device verification to finish.');
+}
+$('create-passkey').onclick=()=>run(()=>startPasskey('new'));
+$('migrate-passkey').onclick=()=>run(()=>startPasskey('legacy'));
+$('recover-passkey').onclick=()=>run(()=>startPasskey('legacy'));
+$('backup-passkey').onclick=()=>run(()=>startPasskey('additional'));
+$('add-passkey').onclick=()=>run(async()=>{lock();await startPasskey('additional');});
+$('cancel-passkey').onclick=()=>run(start);
+$('legacy-file').onchange=()=>run(async()=>{const file=$('legacy-file').files?.[0];if(!file||file.size>4096||!identity?.bound)throw Error('invalid-backup');const x=JSON.parse(await file.text());if(x.subject!==identity.subject||x.address!==identity.address)throw Error('wrong-account-wallet');envelope=x;$('legacy-file').value='';show('legacy-pass-label',true);status('Existing encrypted backup loaded. Enter its passphrase once.');});
+$('confirm-passkey').onclick=()=>run(async()=>{
+ const reg=registration;if(!reg||reg.version!==version)throw Error('registration-expired');
+ const {old,flow,mode,oldId}=reg,signal=beginPasskeyOperation(),current=passkeyGuard(reg.version,old);
+ async function entropyProvider(){
+  if(mode==='new')return generateRecoveryEntropy();
+  if(mode==='additional')return passkeyClient.unlockEntropy({id:oldId,identity:old,current,signal});
+  const words=$('legacy-phrase').value.trim(),password=$('legacy-pass').value;clearSecrets();
+  if(words)return recoveryEntropy(words);
+  if(!envelope||!password)throw Error('existing-wallet-proof-required');
+  return openLegacyRecoveryEntropy({envelope,subject:old.subject,password,expectedAddress:old.address});
+ }
+ const result=await passkeyClient.finishRegistration({flow,identity:old,current,entropyProvider,signal});
+ await current();registration=null;clearSecrets();
+ // Force fresh server read and actual passkey restore for later access;
+ // no address is changed and the old encrypted backup is never overwritten.
+ await start();
+ status(mode==='additional'?'Backup passkey added. Verify recovery on another device before funding.':'Passkey wallet created or upgraded. Unlock with your passkey; verify recovery on another device before funding.');
+});
+$('unlock-passkey').onclick=()=>run(async()=>{
+ const old=identity,v=version,id=selectedCredential(),signal=beginPasskeyOperation(),current=passkeyGuard(v,old);
+ let supplied;
+ try{
+  supplied=await passkeyClient.unlock({id,identity:old,current,signal});
+  await current();pendingUnlock={...supplied,passkey:true};
+  const unlocked=await controller.provider.enable();
+  const after=await current();if(!after.bound||after.address!==old.address)throw Error('wrong-account-wallet');
+  identity=after;handle=unlocked;showReady(old,true);
+ }catch(e){controller.lock();throw e;}finally{pendingUnlock=null;supplied?.prf.fill(0);}
+});
+$('show-recovery').onclick=()=>run(async()=>{
+ const old=identity,v=version,id=selectedCredential(),signal=beginPasskeyOperation(),current=passkeyGuard(v,old);
+ if(!handle||!authViaPasskey)throw Error('locked');
+ let entropy;
+ try{entropy=await passkeyClient.unlockEntropy({id,identity:old,current,signal});await current();hideRecovery();$('recovery-display').value=recoveryPhrase(entropy);show('advanced-export',true);recoveryTimer=setTimeout(hideRecovery,60000);status('Recovery words are private. They will be hidden automatically.');}
+ finally{entropy?.fill(0);}
+});
+$('hide-recovery').onclick=hideRecovery;
+
 addEventListener('pagehide',lock);
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){reviewCancel?.();if(!handle){lock();}else{clearSecrets();$('backup-file').value='';}}
+ if(document.hidden){reviewCancel?.();if(passkeyAbort&&!passkeyAbort.signal.aborted){lock();}else if(!handle){lock();}else{clearSecrets();$('backup-file').value='';}}
  else if(!handle&&!busy)void start();
 });
 void start();

@@ -1,5 +1,5 @@
 // Dormant source candidate; never serve the signer from a third-party script origin.
-import {Bip32PrivateKey,ready} from '@cardano-sdk/crypto';
+import {Bip32PrivateKey,Ed25519PrivateKey,ready} from '@cardano-sdk/crypto';
 import {Cardano,Serialization} from '@cardano-sdk/core';
 import {entropyToMnemonic,mnemonicToEntropy,validateMnemonic} from '@scure/bip39';
 import {wordlist} from '@scure/bip39/wordlists/english';
@@ -22,22 +22,32 @@ async function aes(password,salt){
  try{const k=await crypto.subtle.importKey('raw',input,'PBKDF2',false,['deriveKey']);
  return await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:bytes(salt),iterations},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}finally{input.fill(0);}
 }
-async function keys(phrase){
- if(!validPhrase(phrase))throw Error('invalid-recovery');
+export async function walletFromEntropy(input){
+ if(!(input instanceof Uint8Array)||input.length!==32)throw Error('invalid-recovery');
  await ready();
- const entropy=mnemonicToEntropy(phrase,wordlist);
- let root,account,pay,stake;
+ const entropy=Buffer.from(input);
+ let root,account,payNode,stakeNode,pay,stake,success=false;
  try {
-  root=Bip32PrivateKey.fromBip39Entropy(Buffer.from(entropy),'');
+  root=Bip32PrivateKey.fromBip39Entropy(entropy,'');
   account=root.derive([1852+h,1815+h,h]);
-  pay=account.derive([0,0]).toRawKey();
-  stake=account.derive([2,0]).toRawKey();
+  payNode=account.derive([0,0]);stakeNode=account.derive([2,0]);
+  // SDK toRawKey may alias the child Buffer; retain only independent 64-byte
+  // key copies and zeroize the complete derived child nodes.
+  pay=Ed25519PrivateKey.fromExtendedBytes(Buffer.from(payNode.toRawKey().bytes()));
+  stake=Ed25519PrivateKey.fromExtendedBytes(Buffer.from(stakeNode.toRawKey().bytes()));
   const address='00'+pay.toPublic().hash().hex()+stake.toPublic().hash().hex();
   if(!addressRx.test(address))throw Error('invalid-address');
-  return {pay,stake,address,close(){pay.bytes().fill(0);stake.bytes().fill(0);}};
- }finally{entropy.fill(0);root?.bytes().fill(0);account?.bytes().fill(0);}
+  success=true;return {pay,stake,address,close(){pay.bytes().fill(0);stake.bytes().fill(0);}};
+ }finally{entropy.fill(0);root?.bytes().fill(0);account?.bytes().fill(0);payNode?.bytes().fill(0);stakeNode?.bytes().fill(0);if(!success){pay?.bytes().fill(0);stake?.bytes().fill(0);}}
 }
-export function generateRecovery(){const entropy=random(32);try{return entropyToMnemonic(entropy,wordlist);}finally{entropy.fill(0);}}
+async function keys(phrase){
+ const entropy=recoveryEntropy(phrase);
+ try{return await walletFromEntropy(entropy);}finally{entropy.fill(0);}
+}
+export function generateRecoveryEntropy(){return random(32);}
+export function recoveryEntropy(phrase){if(!validPhrase(phrase))throw Error('invalid-recovery');return mnemonicToEntropy(phrase,wordlist);}
+export function recoveryPhrase(entropy){if(!(entropy instanceof Uint8Array)||entropy.length!==32)throw Error('invalid-recovery');return entropyToMnemonic(entropy,wordlist);}
+export function generateRecovery(){const entropy=generateRecoveryEntropy();try{return recoveryPhrase(entropy);}finally{entropy.fill(0);}}
 export async function recoveryAddress(phrase){const k=await keys(phrase);try{return k.address;}finally{k.close();}}
 function validateEnvelope(v){
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join(',')!=='address,ciphertext,iv,salt,subject,version'||
@@ -53,15 +63,19 @@ export async function sealRecovery({subject,phrase,confirmedPhrase,password,expe
  const k=await aes(password,v.salt),plain=enc.encode(phrase);
  try{v.ciphertext=hex(await crypto.subtle.encrypt({name:'AES-GCM',iv:bytes(v.iv),additionalData:aad(v),tagLength:128},k,plain));return validateEnvelope(v);}finally{plain.fill(0);}
 }
-export async function unlockRecovery({envelope,subject,password,expectedAddress}){
+export async function openLegacyRecoveryEntropy({envelope,subject,password,expectedAddress}){
  const v=validateEnvelope(envelope);
  if(v.subject!==subject||v.address!==expectedAddress)throw Error('wrong-account-wallet');
- const k=await aes(password,v.salt);let plain;
+ const k=await aes(password,v.salt);let plain,entropy,handle;
  try{plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(v.iv),additionalData:aad(v),tagLength:128},k,bytes(v.ciphertext)));
-  const handle=await keys(dec.decode(plain));
-  if(handle.address!==expectedAddress){handle.close();throw Error('invalid-address');}
-  return handle;
- }finally{plain?.fill(0);}
+  entropy=recoveryEntropy(dec.decode(plain));handle=await walletFromEntropy(entropy);
+  if(handle.address!==expectedAddress)throw Error('invalid-address');
+  return entropy;
+ }catch(e){entropy?.fill(0);throw e;}finally{handle?.close();plain?.fill(0);}
+}
+export async function unlockRecovery(args){
+ const entropy=await openLegacyRecoveryEntropy(args);
+ try{return await walletFromEntropy(entropy);}finally{entropy.fill(0);}
 }
 // An authenticated, independently reviewed wallet action supplies an exact approved
 // body hash. This function itself cannot authorize a spend or submit a transaction.

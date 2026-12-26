@@ -1,6 +1,7 @@
 // Isolated origin signer. Only an explicitly pinned runtime can instantiate
 // a reviewed action policy + persistent journal; never mount this on dApp.
 import {unlockRecovery,signProof,signWitness} from './vault.mjs';
+import {unlockPasskeyRecovery} from './passkey-vault.mjs';
 import {journalIntent,reservationMessage,messageHex} from './reservation-proof.mjs';
 import {nativePin} from './pins.mjs';
 import {Serialization} from '@cardano-sdk/core';
@@ -33,14 +34,20 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
    const found=await identity.current();
    if(!found?.bound||!addr.test(found.address)||!found.subject||!found.sessionId)throw Error('backup-and-wallet-binding-required');
    const supplied=await identity.unlockInput(found);
-   if(v!==version)throw Error('native-wallet-changed');
-   const unlocked=await unlockRecovery({envelope:supplied.envelope,subject:found.subject,password:supplied.password,expectedAddress:found.address});
+   if(v!==version){supplied.prf?.fill(0);throw Error('native-wallet-changed');}
+   const viaPasskey=supplied.passkey===true;let unlocked;
+   try{
+    if(viaPasskey){
+     if(found.passkeysEnabled!==true)throw Error('native-passkey-paused');
+     unlocked=await unlockPasskeyRecovery({envelope:supplied.envelope,prf:supplied.prf,credentialId:supplied.credentialId,prfSalt:supplied.prfSalt,subject:found.subject,expectedAddress:found.address});
+    }else unlocked=await unlockRecovery({envelope:supplied.envelope,subject:found.subject,password:supplied.password,expectedAddress:found.address});
+   }finally{supplied.prf?.fill(0);if(typeof supplied.password==='string')supplied.password='';}
    try{const after=await identity.current();
-   if(v!==version||after?.sessionId!==found.sessionId||after.subject!==found.subject||after.address!==found.address||!after.bound)throw Error('native-wallet-changed');
+   if(v!==version||after?.sessionId!==found.sessionId||after.subject!==found.subject||after.address!==found.address||!after.bound||viaPasskey&&after.passkeysEnabled!==true)throw Error('native-wallet-changed');
    }catch(e){unlocked.close();throw e;}
    key=unlocked;account=found;const active=found;controller=new AbortController();const signal=controller.signal;touch();
-   const check=()=>checked(v,active);
-   const signing=async()=>{const found=await check();if(found.signingEnabled!==true)throw Error('native-signing-paused');return found;};
+   const check=async()=>{const found=await checked(v,active);if(viaPasskey&&found.passkeysEnabled!==true){clear();throw Error('native-passkey-paused');}return found;};
+   const signing=async()=>{const found=await check();if(found.signingEnabled!==true||found.passkeysEnabled===true&&!viaPasskey)throw Error('native-signing-paused');return found;};
    async function currentSnapshot(){await check();const s=await chain.snapshot(active.address);await check();if(s?.network!=='preprod'||s.address!==active.address||s.verifiedPreprod!==true||!Array.isArray(s.utxos)||typeof s.balanceCbor!=='string')throw Error('unverified-preprod-snapshot');return s;}
    return {
     getNetworkId:async()=>{await check();return 0;},
