@@ -52,7 +52,12 @@ async function deniedPhase(expected,headers=validHeaders,body='{}'){
  const result=await diagParent(diagRequest(headers,body));assert.equal(result.status,403);assert.deepEqual(await result.json(),{code:'proof-denied'});assert.equal(observed.at(-1),expected);
 }
 await deniedPhase('request-scope',{...validHeaders,origin:PARENT});
-await deniedPhase('trusted-header-missing',{'x-dyad-bootstrap-probe-oidc':jwt({})});
+// Edge consumed default token: missing custom token, invalid custom token,
+ // or valid custom token without authenticated HMAC all remain denials.
+await deniedPhase('jwt-format',{});
+await deniedPhase('jwt-format',{'x-dyad-bootstrap-probe-oidc':'invalid'});
+await deniedPhase('jwt-issuer-audience',{'x-dyad-bootstrap-probe-oidc':jwt({aud:PARENT})});
+await deniedPhase('probe-hmac-freshness',{'x-dyad-bootstrap-probe-oidc':jwt({})});
 await deniedPhase('trusted-header-format',{...validHeaders,'x-vercel-trusted-oidc-idp-token':'bad'});
 await deniedPhase('jwt-format',{'x-vercel-trusted-oidc-idp-token':'fixture.trusted.sig'});
 const parts=jwt({}).split('.');
@@ -63,7 +68,7 @@ jwksMode='ok';const badSignature=Buffer.alloc(256).toString('base64url');
 await deniedPhase('jwt-signature',{...validHeaders,'x-dyad-bootstrap-probe-oidc':[parts[0],parts[1],badSignature].join('.')});
 await deniedPhase('probe-body',validHeaders,'not json');
 await deniedPhase('probe-hmac-freshness');
-const captured=[];const originalWarn=console.warn;try{console.warn=x=>captured.push(x);recordBootstrapParentFailure('trusted-header-missing');recordBootstrapParentFailure('trusted-header-missing');recordBootstrapParentFailure('arbitrary private string');recordBootstrapParentFailure('jwt-clock');}finally{console.warn=originalWarn;}
-assert.deepEqual(captured,['native-proof-parent:trusted-header-missing','native-proof-parent:jwt-clock']);
+const captured=[];const originalWarn=console.warn;try{console.warn=x=>captured.push(x);recordBootstrapParentFailure('trusted-header-format');recordBootstrapParentFailure('trusted-header-format');recordBootstrapParentFailure('arbitrary private string');recordBootstrapParentFailure('jwt-clock');}finally{console.warn=originalWarn;}
+assert.deepEqual(captured,['native-proof-parent:trusted-header-format','native-proof-parent:jwt-clock']);
 const preCount=observed.length;await diagParent(diagRequest(validHeaders,'{}',PARENT+'/wrong'));assert.equal(observed.length,preCount);
 console.log('Bootstrap proof-only integrated nofund: real synthetic RSA exact signer deployment/audience, independent HMAC trigger/probe/response, actual self metadata/zero flags, wrong role/host/route/secret/replay/claim/response denied, exchange failure no fallback, no wallet/DB/tx code PASS');

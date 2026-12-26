@@ -58,7 +58,7 @@ async function checkJwt(raw,pin,fetcher,now,phase=()=>{}){
 // Temporary private diagnostics: finite categories, never values, raw
 // token, request headers, HMAC material, payload, error stack or identity.
 // The application's externally visible denial remains identical.
-const parentFailureCodes=Object.freeze(['request-scope','trusted-header-missing','trusted-header-format','jwt-format','jwt-header','jwt-clock','jwt-issuer-audience','jwt-subject','jwt-owner','jwt-project','jwt-deployment','jwt-environment','jwks-transport','jwks-http','jwks-content-type','jwks-response','jwks-key','jwt-signature','probe-body','probe-hmac-freshness','post-mode']);
+const parentFailureCodes=Object.freeze(['request-scope','trusted-header-format','jwt-format','jwt-header','jwt-clock','jwt-issuer-audience','jwt-subject','jwt-owner','jwt-project','jwt-deployment','jwt-environment','jwks-transport','jwks-http','jwks-content-type','jwks-response','jwks-key','jwt-signature','probe-body','probe-hmac-freshness','post-mode']);
 export function createBootstrapParent({env,pin,fetcher=fetch,now=Date.now,diagnostic=()=>{}}={}){
  const mode=parentMode(env,pin);if(!mode)return null;
  return async req=>{
@@ -68,8 +68,13 @@ export function createBootstrapParent({env,pin,fetcher=fetch,now=Date.now,diagno
    const url=new URL(req.url);
    logEligible=url.origin===PARENT&&url.pathname===PATH&&!url.search&&req.method==='POST'&&jsonContent(req);
    need(logEligible&&!browser(req)&&!req.headers.has('authorization')&&!req.headers.has('x-dyad-native-intent-oidc'));
-   phase='trusted-header-missing';const rawTrusted=req.headers.get('x-vercel-trusted-oidc-idp-token');need(rawTrusted!==null);
-   phase='trusted-header-format';need(token(rawTrusted));
+   // Vercel consumes this reserved admission header at its protected edge.
+   // The signer still sends it to Vercel; this exact no-money app handler
+   // must independently authenticate the custom JWT + HMAC regardless of
+   // whether the platform forwards the default token. A present malformed
+   // raw header remains a denial; absence never grants app authorization.
+   phase='trusted-header-format';const rawTrusted=req.headers.get('x-vercel-trusted-oidc-idp-token');
+   if(rawTrusted!==null)need(token(rawTrusted));
    need(await checkJwt(req.headers.get('x-dyad-bootstrap-probe-oidc'),pin,fetcher,now,setPhase));
    phase='probe-body';const q=await body(req,2048);
    phase='probe-hmac-freshness';validProbe(q,mode.key,pin.signerDeploymentId,now);
