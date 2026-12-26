@@ -2,7 +2,15 @@
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 export const nativeManualParent='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
 export const nativeManualVersion='dyad-native-manual-owner-v1';
-export const nativeManualOwnerPin=null;
+export const nativeManualOwnerPin=Object.freeze({
+ ownerScopeCommitment:'0a42b1b67ffa9c8b426d60f50f7b8f161ecc7486c63cf0a6e0e3ba6b04d82ca5',
+ signerOrigin:'https://dyad-native-wallet-preprod.vercel.app',
+ signerProjectId:'prj_hmy6aB9OSEPxGFx52cJes1zDKoQp',
+ signerDeploymentId:'dpl_4CAMgPTMnmPZorAFiNiDAxXvLEpb',
+ ownerSlug:'uni-ser-vity',ownerId:'team_6rs1KeTK7oIfAiubUPSel9pp',signerProjectSlug:'dyad-native-wallet-preprod',
+ audience:nativeManualParent+'/api/v2/evergreen/native-manual-owner-intent',
+ signerAttemptPublicKey:'db42b59e4dbde00c7f8921eaac29c81ca92f4d5cc6a2e4c771eea6d47267383e'
+});
 // Public source contains only a salted review commitment. Runtime may
 // resolve it using exact private existing namespace and owner authorization.
 export const manualOwnerScopeCommitment=({namespace,ownerDigest,salt})=>manualDigest(JSON.stringify(['dyad-native-manual-owner-scope-v1',nativeManualParent,'prj_EYivUZaVUygMTVNrrihY5OFMLzhj','staging-pay-wallet-v3',namespace,ownerDigest,salt]));

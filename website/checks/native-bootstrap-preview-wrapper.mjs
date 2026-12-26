@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,sign} from 'node:crypto';
 import {SOURCE,PARENT,PATH,AUDIENCE,PARENT_PROJECT,SIGNER_PROJECT,createBootstrapSigner,makeBootstrapTrigger} from '../core/scripts/native-bootstrap-probe.mjs';
+import {nativeManualOwnerPin,nativeManualPath} from '../core/scripts/native-manual-owner-wire.mjs';
 import {reviewedBootstrapParentPin as pin} from '../core/scripts/native-bootstrap-probe-pins.mjs';
 const key=randomBytes(32).toString('hex'),trigger=randomBytes(32).toString('hex'),challenge=()=>randomBytes(32).toString('hex');
 const fixed=new URL(PARENT),generated='fixture-immutable.vercel.app',signerOrigin='https://dyad-native-wallet-preprod.vercel.app';
@@ -21,6 +22,16 @@ const signer=createBootstrapSigner({env:{VERCEL_PROJECT_ID:SIGNER_PROJECT,VERCEL
 const run=async()=>{const x={challenge:challenge(),issuedAt:Date.now()};return signer(new Request('https://fixture-signer.vercel.app/api/probe/run',{method:'POST',headers:{'content-type':'application/json','x-dyad-bootstrap-trigger-mac':makeBootstrapTrigger({...x,key:trigger})},body:JSON.stringify(x)}));};
 const deny=async(origin,path,method='POST',headers={},query='')=>wrapper.fetch(new Request(rewritten(origin,path)+query,{method,headers,...(method==='POST'?{body:'{}'}:{})}));
 const deniedOrigin=async r=>{assert.equal(r.status,403);assert.deepEqual(await r.json(),{error:'Untrusted origin'});};
+if(nativeManualOwnerPin){
+ // Once the independent personal-test pin exists, no legacy probe or
+ // writer may pass even if every private manual credential is absent.
+ for(const [origin,path] of [[PARENT,PATH],['https://'+generated,PATH],[PARENT,'/api/v3/pay-wallet/open-quote'],[PARENT,'/api/v3/pay-wallet/assemble'],[PARENT,'/api/v2/autopay/charge-quote'],[PARENT,'/api/v2/evergreen/quote'],[PARENT,'/api/google-wallet/test']]){
+  const r=await deny(origin,path);assert.equal(r.status,503);assert.equal((await r.json()).code,'native-manual-isolation-paused');
+ }
+ const unauth=await deny(PARENT,nativeManualPath,'POST',{origin:PARENT,'content-type':'application/json'});assert.equal(unauth.status,403);
+ const noPrivateConfig=await deny(PARENT,nativeManualPath,'POST',{'content-type':'application/json'});assert.equal(noPrivateConfig.status,503);
+ assert.equal(jwks,0);console.log('Actual bundled Preview manual pin freezes legacy probe/all ordinary writers, missing private config fails closed, browser denied PASS');
+}else{
 await deniedOrigin(await deny('https://'+generated,PATH));
 await deniedOrigin(await deny('https://not-the-site.vercel.app',PATH));
 await deniedOrigin(await deny('http://'+fixed.host,PATH));
@@ -46,3 +57,5 @@ tamperHmac=true;assert.equal((await run()).status,403);assert.equal(jwks,3);tamp
 malformedRaw=true;assert.equal((await run()).status,403);assert.equal(jwks,3);malformedRaw=false;
 process.env.DYAD_PAY_WALLET_V3_WRITES='1';const off=await run();assert.equal(off.status,403);assert.equal(jwks,3);
 console.log('Actual bundled Preview router: exact originless probe admitted only to independent JWT+HMAC+zero-money check; wrong host/path/method/browser headers, normal POST CSRF and prior partner rule preserved PASS');
+
+}
