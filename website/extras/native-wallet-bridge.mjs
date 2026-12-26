@@ -56,7 +56,7 @@ export function getNativeWalletProvider(){
    }else if(e.data.type==='dyad-native-result'&&c.active?.id===e.data.id){
     const p=c.active;
     if(Date.now()>=p.deadline)return abortConnection(c,'wallet-request-timeout');
-    if(e.data.ok!==true)return abortConnection(c,'wallet-request-denied');
+    if(e.data.ok!==true)return abortConnection(c,e.data.code==='chain-read-unavailable'?'wallet-chain-unavailable':'wallet-request-denied');
     c.active=null;clearTimeout(p.timeout);p.resolve(e.data.value);drain();
    }
   };

@@ -51,7 +51,7 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
    key=unlocked;account=found;const active=found;controller=new AbortController();const signal=controller.signal;touch();
    const managedProof=viaPasskey&&active.passkeyRecoveryManagementEnabled===true?Object.freeze({credentialId,verificationVersion}):{};
    const check=async()=>{const found=await checked(v,active);if(viaPasskey&&(found.passkeysEnabled!==true||found.passkeyRecoveryManagementEnabled!==active.passkeyRecoveryManagementEnabled||active.passkeyRecoveryManagementEnabled===true&&!verifiedSession(found,credentialId,verificationVersion))){clear();throw Error('native-passkey-paused');}return found;};
-   const signing=async()=>{const found=await check();if(found.signingEnabled!==true||found.passkeysEnabled===true&&(!viaPasskey||!verifiedSession(found,credentialId,verificationVersion)||found.passkeyRecoveryReady!==true))throw Error('native-signing-paused');return found;};
+   const signing=async(kind='message')=>{const found=await check();if(found.signingEnabled!==true||found.passkeysEnabled===true&&(!viaPasskey||!verifiedSession(found,credentialId,verificationVersion)||found.passkeyRecoveryReady!==true)||kind==='transaction'&&found.passkeysEnabled===true&&found.transactionsEnabled!==true)throw Error('native-signing-paused');return found;};
    // Revocation on another device invalidates the actual server sessions.
    // Poll only active managed handles; background reads do not extend idle
    // time or fresh verification. Operations also recheck before returning
@@ -68,24 +68,24 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
     getUtxos:async()=>(await currentSnapshot()).utxos,
     getBalance:async()=>(await currentSnapshot()).balanceCbor,
     signTx:async(cbor,_partial=true,intentEnvelope=null)=>run(async()=>{
-      await signing();const tx=Serialization.Transaction.fromCbor(cbor),expected=tx.getId();
+      await signing('transaction');const tx=Serialization.Transaction.fromCbor(cbor),expected=tx.getId();
       if(await journal.read(active.address)||!hash.test(expected)||tx.witnessSet().vkeys()?.size())throw Error('unresolved-signing-action');
       // This policy must be a reviewed, bundled signer-origin operation and
       // fresh verified ledger check, not an untrusted RPC callback or Boolean.
       const verified=await policy.transaction({cbor,hash:expected,address:active.address,snapshot:await currentSnapshot(),intentEnvelope});
       if(!verified||verified.hash!==expected)throw Error('unsupported-wallet-operation');
       const approved=await review.transaction({cbor,hash:expected,address:active.address,network:'preprod',verified});
-      await signing();
+      await signing('transaction');
       if(approved?.hash!==expected||approved.address!==active.address||approved.approved!==true)throw Error('signature-denied');
       const refreshed=await policy.transaction({cbor,hash:expected,address:active.address,snapshot:await currentSnapshot(),intentEnvelope});
       if(refreshed?.hash!==expected||refreshed.stakeApproved!==verified.stakeApproved||JSON.stringify(refreshed.display)!==JSON.stringify(verified.display))throw Error('wallet-preview-changed');
-      await signing();
+      await signing('transaction');
       const witness=signWitness(key,cbor,expected,verified.stakeApproved===true);
       const {kind,action}=journalIntent(intentEnvelope);
       const reserveMessage=reservationMessage({origin,sessionId:active.sessionId,address:active.address,hash:expected,kind,action,...managedProof});
       const proof=signProof(key,active.address,messageHex(reserveMessage));
       if(!await journal.reserve({hash:expected,address:active.address,unsigned:cbor,witness,kind,action,proof,...managedProof}))throw Error('signer-race');
-      await signing();approvedPending={hash:expected,address:active.address,unsigned:cbor,witness,intentEnvelope,verified};touch();
+      await signing('transaction');approvedPending={hash:expected,address:active.address,unsigned:cbor,witness,intentEnvelope,verified};touch();
       return witness;
     }),
     signData:async(address,payload)=>run(async()=>{
@@ -97,7 +97,7 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
       touch();return signProof(key,address,payload);
     }),
     submitTx:async(cbor)=>run(async()=>{
-      await signing();const tx=Serialization.Transaction.fromCbor(cbor),expected=tx.getId();
+      await signing('transaction');const tx=Serialization.Transaction.fromCbor(cbor),expected=tx.getId();
       const pending=await journal.read(active.address),local=approvedPending;
       if(pending?.hash!==expected||pending.address!==active.address||pending.attempted||local?.hash!==expected||local.address!==active.address)throw Error('unapproved-submission');
       assertAssembledPreview(local.unsigned,cbor,expected);
@@ -108,13 +108,13 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
       if(observed.size!==expectedWitness.size||[...expectedWitness].some(([pub,sig])=>observed.get(pub)!==sig))throw Error('changed-wallet-witness');
       const refreshed=await policy.transaction({cbor:local.unsigned,hash:expected,address:active.address,snapshot:await currentSnapshot(),intentEnvelope:local.intentEnvelope});
       if(refreshed?.hash!==expected||refreshed.stakeApproved!==local.verified.stakeApproved||JSON.stringify(refreshed.display)!==JSON.stringify(local.verified.display))throw Error('wallet-preview-changed');
-      await signing();
+      await signing('transaction');
       approvedPending=null;
       if(!await journal.markAttempt(active.address,expected,managedProof))throw Error('signer-race');
       // Journal remains until independent receipt or proven expiry. A lost
       // response, account switch, browser reload or popup closure never clears it.
-      await signing();
-      const receipt=await chain.submit({cbor,expected,address:active.address,signal,guard:signing,finalGuard:()=>assertLive(v,active)});
+      await signing('transaction');
+      const receipt=await chain.submit({cbor,expected,address:active.address,signal,guard:()=>signing('transaction'),finalGuard:()=>assertLive(v,active)});
       if(receipt!==expected)throw Error('unknown-submission');
       return receipt;
     }),

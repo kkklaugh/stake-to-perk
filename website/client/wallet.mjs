@@ -37,7 +37,7 @@ export class WalletSession {
       return { state: utxos.length ? "connected" : "empty", address: this.current.address };
     } catch (error) {
       if (version !== this.#version) return { state: "cancelled" };
-      return { state: refusal(error) ? "denied" : "error" };
+      return { state: id==='dyad-native'&&error?.message==='wallet-chain-unavailable' ? 'chain-unavailable' : refusal(error) ? "denied" : "error" };
     }
   }
 

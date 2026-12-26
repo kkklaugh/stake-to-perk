@@ -269,7 +269,7 @@ const copy = {
   wrong:['請切換到 Cardano Preprod。','Switch to Cardano Preprod.'],
   missing:['找不到可用的擴充錢包。','No supported wallet extension found.'],
   error:['錢包或 Preprod 暫時無法完成查詢。','The wallet or Preprod could not complete the request.'],
-  googleFailed:['Google 錢包未能連線。','Google wallet could not connect.'],
+  googleFailed:['Google 錢包未能連線。','Google wallet could not connect.'],nativeChainUnavailable:['Passkey 已驗證，但 Cardano Preprod 鏈上資料暫時無法讀取。請稍後重新連線，不必重新建立錢包或 Passkey。','Passkey verified, but Cardano Preprod data is temporarily unavailable. Reconnect later; do not recreate the wallet or passkey.'],
   googlePrimary:["登入 Google","Continue with Google"],googleSecondary:["其他 Cardano 錢包","Other Cardano wallets"],google:['使用 Google 錢包','Use Google wallet'], googleName:['Google 錢包','Google wallet'],
   googleComing:['正在查詢 Google 錢包。','Checking Google wallet.'],
   googleUnavailable:['這個網址尚無 Google 錢包設定。','Google wallet is not configured for this origin.'],
@@ -1183,7 +1183,7 @@ async function connect(providerId) {
   const result=await session.connect(native?{[nativeWalletId]:getNativeWalletProvider()}:hosted?{[walletProviderID]:getHostedWalletProvider()}:window.cardano,providerId);
   if (token!==generation) return;
   if (!session.current) {
-    clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing'}[result.state]??(hosted||native?'googleFailed':'error'));
+    clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing','chain-unavailable':'nativeChainUnavailable'}[result.state]??(hosted||native?'googleFailed':'error'));
     return;
   }
   if (!walletIdentity(session.current.address)) { clearWallet('wrong'); return; }

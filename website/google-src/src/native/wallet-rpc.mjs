@@ -29,7 +29,7 @@ export function nativeRpc({getApi,lock,pin=nativePin,target=window}){
    const value=await active[d.method](...args);
    if(active!==getApi())throw Error('wallet-changed');
    send({type:'dyad-native-result',id:d.id,ok:true,value});
-  }catch{send({type:'dyad-native-result',id:d.id,ok:false});}finally{flight=false;}
+  }catch(e){const code=['native-chain-read-unavailable','unverified-preprod','wallet-preparation-ledger','koios-unavailable','koios-response','koios-tip'].includes(e?.message)?'chain-read-unavailable':undefined;send({type:'dyad-native-result',id:d.id,ok:false,...(code?{code}:{})});}finally{flight=false;}
  }
  target.addEventListener('message',listen);
  return ()=>{target.removeEventListener('message',listen);lock();};

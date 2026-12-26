@@ -1,6 +1,8 @@
 // Dedicated signer origin only, no third-party scripts.
 import {nativeWalletProvider} from './session.mjs';
 import {nativePreprodChain} from './chain.mjs';
+import {createNativeChainFetcher} from './chain-fetcher.mjs';
+import {createWalletPreparationLedger} from '../../../core/scripts/wallet-preparation-ledger.mjs';
 import {nativePolicy} from './policy.mjs';
 import {createNativeStpPolicy} from './stp-policy.mjs';
 import {createNativeStpReads} from './stp-reads.mjs';
@@ -37,10 +39,11 @@ function review(details,approved){
   dialog.addEventListener('cancel',cancel,{once:true});$('review-confirm').onclick=()=>finish(true);$('review-reject').onclick=()=>finish(false);dialog.showModal();
  });
 }
+const chainFetcher=createNativeChainFetcher({authorization:()=>({address:identity?.address,credentialId:identity?.passkeyVerifiedCredentialId,verificationVersion:identity?.passkeyVerificationVersion})});
 const controller=nativeWalletProvider({onLock:expired,
  identity:{current:()=>api('session'),unlockInput:async()=>{if(!pendingUnlock)throw Error('explicit-unlock-required');const x=pendingUnlock;pendingUnlock=null;return x;}},
- chain:nativePreprodChain(),
- policy:nativePolicy({stp:createNativeStpPolicy(createNativeStpReads())}),
+ chain:nativePreprodChain(chainFetcher),
+ policy:nativePolicy({fetcher:chainFetcher,stp:createNativeStpPolicy({...createNativeStpReads({fetcher:chainFetcher}),ledger:createWalletPreparationLedger(chainFetcher)})}),
  review:{transaction:({verified,address,hash})=>review(verified.display,{approved:true,address,hash}),message:({payload})=>review(new TextDecoder().decode(Uint8Array.from(payload.match(/../g),x=>parseInt(x,16))),true)},
  journal:{read:async address=>(await api('journal/read',{address})).pending,
  reserve:async record=>(await api('journal/reserve',record)).ok,
@@ -107,7 +110,7 @@ $('cancel-device-prompt').onclick=()=>{passkeyAbort?.abort(new DOMException('Dev
 function showReady(old,viaPasskey){
  authViaPasskey=viaPasskey;$('address').textContent=bech32(old.address);
  const management=identity.passkeyRecoveryManagementEnabled===true,ready=management&&identity.passkeyRecoveryReady===true;
- $('funding-note').textContent=identity.signingEnabled===true&&(!identity.passkeysEnabled||ready&&identity.passkeySessionVerified===true)?'Receive test ADA at this address only.':'Identity and recovery acceptance only. Do not fund this wallet yet.';
+ $('funding-note').textContent=identity.transactionsEnabled===true&&identity.signingEnabled===true&&(!identity.passkeysEnabled||ready&&identity.passkeySessionVerified===true)?'Receive test ADA at this address only.':'Connection and recovery acceptance only. Do not fund this wallet yet.';
  show('export',!!envelope&&envelope.address===old.address);show('add-passkey',viaPasskey);show('passkey-advanced',viaPasskey);
  show('passkey-management',viaPasskey&&management);
  if(management){
@@ -115,7 +118,7 @@ function showReady(old,viaPasskey){
   $('recovery-readiness').textContent=ready?count+' distinct passkeys have restored this wallet. Verify provider independence before funding.':count+' recovery-verified passkey'+(count===1?'':'s')+'. A second verified recovery is required before transaction access.';
   show('verify-backup',passkeys.length>1);show('manage-passkeys',passkeys.length>1&&count>=1);
  }
- render('ready');status(identity.signingEnabled!==true||identity.passkeysEnabled===true&&(!ready||identity.passkeySessionVerified!==true)?'Recovery verified. Signing is disabled for this acceptance stage.':window.opener&&!previouslyUnlocked?'Recovery verified. Receive test-network funds only.':'Recovery verified. Return to Dyad and reconnect to use this wallet.');previouslyUnlocked=true;
+ render('ready');status(identity.signingEnabled!==true||identity.passkeysEnabled===true&&(!ready||identity.passkeySessionVerified!==true)?'Recovery verified. Signing is disabled for this acceptance stage.':window.opener?'Recovery verified. Keep this window open while Dyad connects; review the read-only membership proof if requested.':'Recovery verified. Connect through Dyad when ready.');previouslyUnlocked=true;
 }
 async function start(){
  lock();const v=version;
