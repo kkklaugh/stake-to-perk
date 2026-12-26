@@ -312,7 +312,7 @@ console.log('Existing V2 keeper directory remains available under V3 maintenance
 // owner CIP8; simulated signer issuer, catalog and ledger, no network/submit.
 const {createNativeManualOwnerApi,nativeManualScope}=await import('../.work/off-chain/scripts/native-manual-owner.mjs');
 const {validNativeManualCatalog}=await import('../core/scripts/native-manual-owner-schema.mjs');
-const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,manualJournalDigest,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
+const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,manualJournalDigest,manualCancelUnreservedBytes,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
 const {createNativeOwnerTerminal}=await import('../core/scripts/native-owner-terminal.mjs');
 const {reviewedPreviewPayWalletPin}=await import('../core/scripts/pay-wallet-v3-pins.mjs');
 const signerParser=process.env.DYAD_MANUAL_SIGNER_MODULE?await import(pathToFileURL(process.env.DYAD_MANUAL_SIGNER_MODULE).href):null;
@@ -329,7 +329,7 @@ try{
   if(url.endsWith('/tip'))return Response.json([{block_no:height,abs_slot:timing.slotAt(now),block_time:Math.floor(now/1000)}]);
   return fetcher(url,opt);
  }});
- const api=createNativeManualOwnerApi({walletChain:pc,accounting:pa,read:pread,write:pwrite,snapshot:async a=>({network:'preprod',verifiedPreprod:true,address:a,utxos:pw.snapshot().utxos}),seal:pseal,open:popen,verifyProof:verifyWalletProof,verifySigner:async()=>currentSigner,verifyAttemptAttestation:async(x,b)=>verify(null,b,issuer.publicKey,Buffer.from(x.attestation,'hex')),proveTerminal:realTerminal,preparationFence:()=>false,allowedOwnerDigest:hh(ownerHex),authorize:async p=>['status','pending-status'].includes(p)||allow,clock:()=>now});assert(api);
+ const api=createNativeManualOwnerApi({walletChain:pc,accounting:pa,read:pread,write:pwrite,snapshot:async a=>({network:'preprod',verifiedPreprod:true,address:a,utxos:pw.snapshot().utxos}),seal:pseal,open:popen,verifyProof:verifyWalletProof,verifySigner:async()=>currentSigner,verifyAttemptAttestation:async(x,b)=>verify(null,b,issuer.publicKey,Buffer.from(x.attestation,'hex')),proveTerminal:realTerminal,preparationFence:()=>false,allowedOwnerDigest:hh(ownerHex),authorize:async p=>['status','pending-status','cancel-unreserved'].includes(p)||allow,clock:()=>now});assert(api);
  const scopePin={namespace:'11'.repeat(16),ownerDigest:hh(ownerHex)},scope={namespace:scopePin.namespace,path:'dyad-evergreen-pay-wallet-v3-preview/'+scopePin.namespace+'/catalog-v1.json',walletV3:{mode:'preview',writesEnabled:false,chargesEnabled:false}};
  const env={VERCEL_PROJECT_ID:'prj_EYivUZaVUygMTVNrrihY5OFMLzhj',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:nativeManualParent,DYAD_NATIVE_MANUAL_OWNER_ENABLED:'1',DYAD_PAY_WALLET_V3_WRITES:'0',DYAD_PAY_WALLET_V3_CHARGES:'0',DYAD_AUTOPAY_ENROLLMENT:'0'};
  assert.equal(nativeManualScope(env,nativeManualParent,scope),null);assert(nativeManualScope(env,nativeManualParent,scope,scopePin));
@@ -365,9 +365,27 @@ try{
  const legacyEnv={...env,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'0',DYAD_AUTOPAY_CATALOG_NAMESPACE:scopePin.namespace,DYAD_PAY_WALLET_V3_UI:'1'};
  assert(evergreenAutopayScope(legacyEnv,nativeManualParent).allowed);
  assert.equal(evergreenAutopayScope({...legacyEnv,DYAD_PAY_WALLET_V3_WRITES:'1'},'https://immutable-prior.vercel.app').allowed,false);
+ // Explicit fresh owner proof cancels only a nonce without any durable
+ // quote. Both cancellation and quote compete on the same catalog version.
+ const cancelledNonce=hh('request never delivered'),cancelRequest={owner:ownerHex,sessionBinding,nonce:cancelledNonce,issuedAt:now};
+ cancelRequest.proof=pw.proof(manualCancelUnreservedBytes(cancelRequest));
+ const conflictingQuote={owner:ownerHex,sessionBinding,nonce:cancelledNonce,issuedAt:now,intent:{action:'open',lovelace:'10000000'}};
+ conflictingQuote.proof=pw.proof(manualQuoteConsentBytes(conflictingQuote));
+ await assert.rejects(api['cancel-unreserved']({...cancelRequest,proof:pw.proof(manualCancelUnreservedBytes({...cancelRequest,nonce:hh('wrong')}))}));
+ // Simulate cancellation response loss after durable CAS.
+ unknown=true;await assert.rejects(api['cancel-unreserved'](cancelRequest),/unknown/);unknown=false;
+ assert.equal((await api['pending-status']({owner:ownerHex,sessionBinding:hh('fresh'),nonce:cancelledNonce})).status,'cancelled-unreserved');
+ const cancelledVersion=pv;assert.equal((await api['cancel-unreserved'](cancelRequest)).status,'cancelled-unreserved');assert.equal(pv,cancelledVersion);
+ const lateQuote={...conflictingQuote,sessionBinding:hh('new session')};lateQuote.proof=pw.proof(manualQuoteConsentBytes(lateQuote));await assert.rejects(api.quote(lateQuote));
+ const raceNonce=hh('simultaneous cancellation'),raceQuote={...conflictingQuote,nonce:raceNonce},raceCancel={...cancelRequest,nonce:raceNonce};raceQuote.proof=pw.proof(manualQuoteConsentBytes(raceQuote));raceCancel.proof=pw.proof(manualCancelUnreservedBytes(raceCancel));
+ const raceResults=await Promise.allSettled([api['cancel-unreserved'](raceCancel),api.quote(raceQuote)]);assert.equal(raceResults.filter(x=>x.status==='fulfilled').length,1);
+ if(ps.nativeManualIntents.some(x=>x.nonce===raceNonce))throw Error('expected fast cancel fixture to win before chain quote; no synthetic cleanup');
+ assert(ps.nativeManualNonceTombstones.some(x=>x.nonce===raceNonce));assert(validNativeManualCatalog(ps));
+ const malformedTomb=structuredClone(ps);malformedTomb.nativeManualNonceTombstones.push({...malformedTomb.nativeManualNonceTombstones[0]});assert(!validNativeManualCatalog(malformedTomb));
+ const capState=structuredClone(ps);capState.nativeManualNonceTombstones=Array.from({length:64},(_,i)=>({...ps.nativeManualNonceTombstones[0],nonce:hh('cap '+i)}));assert(validNativeManualCatalog(capState));capState.nativeManualNonceTombstones.push({...capState.nativeManualNonceTombstones[0],nonce:hh('overflow')});assert(!validNativeManualCatalog(capState));
  const lost={owner:ownerHex,sessionBinding,nonce:hh('lost response'),issuedAt:now,intent:{action:'open',lovelace:'10000000'}};lost.proof=pw.proof(manualQuoteConsentBytes(lost));
  unknown=true;await assert.rejects(api.quote(lost),/unknown/);unknown=false;
- const lostRow=ps.nativeManualIntents.at(-1);assert.equal(lostRow.phase,'reserved');assert(validNativeManualCatalog(ps));
+ const lostRow=ps.nativeManualIntents.at(-1);const cannotCancel={...cancelRequest,nonce:lost.nonce};cannotCancel.proof=pw.proof(manualCancelUnreservedBytes(cannotCancel));await assert.rejects(api['cancel-unreserved'](cannotCancel));assert.equal(lostRow.phase,'reserved');assert(validNativeManualCatalog(ps));
  await assert.rejects(api.quote(lost));
  const noHash={owner:ownerHex,sessionBinding:hh('fresh status'),nonce:lost.nonce},vBefore=pv;
  allow=false;const discovered=await api['pending-status'](noHash);assert.equal(discovered.txHash,lostRow.scope.hash);assert.equal(discovered.status,'pending');assert.equal(pv,vBefore);
@@ -375,6 +393,7 @@ try{
  const corrupt=structuredClone(ps);corrupt.payWallets=corrupt.payWallets.filter(r=>r.walletId!==lostRow.scope.walletId);assert(!validNativeManualCatalog(corrupt));
  now+=300000;const unresolved=await api.status({owner:ownerHex,sessionBinding:hh('fresh reconnect'),txHash:lostRow.scope.hash});assert.equal(unresolved.status,'pending');assert.equal(ps.nativeManualIntents.at(-1).phase,'reserved');
  const newQuote={...lost,nonce:hh('not allowed while sticky'),issuedAt:now};newQuote.proof=pw.proof(manualQuoteConsentBytes(newQuote));await assert.rejects(api.quote(newQuote));
+ console.log('PASS explicit fresh owner no-row cancellation tombstone, lost response, cross-session late quote, atomic race, malformed and cap, existing quote never cancelled.');
  console.log('PASS manual unknown committed reserve withholds quote, exact new request denied; missing source evidence after TTL remains sticky, corrupted old-writer linkage fails, noncanonical historical stage origin denied.');
  if(signerParser)console.log('PASS exact real parent open/topup/close packet parsed by independent signer module; quote/body/ticket digests match.');
  console.log('PASS direct native manual owner actual pinned local Plutus open/topup/close+refund; real owner CIP8 before quote & final review, atomic existing catalog+Pay reserve, one-use consent/attempt CAS, actual independent confirmed source/terminal, wrong issuer/current signer/paused/scope/unsupported action denial. No real funds.');

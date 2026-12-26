@@ -17,4 +17,12 @@ export function validNativeManualRows(rows){
  new Set(rows.map(r=>r.nonce)).size===rows.length&&new Set(rows.map(r=>r.scope.hash)).size===rows.length&&new Set(rows.filter(r=>pending.has(r.phase)).map(r=>r.ownerKey)).size===rows.filter(r=>pending.has(r.phase)).length;
 }
 export function manualPayLink(state,r){const pay=(state.payWallets??[]).find(x=>x.walletId===r.scope.walletId&&x.key===r.ownerKey);return !!pay&&(r.scope.action==='open'?pay.openTxHash===r.scope.hash&&pay.until===r.expiresAtSlot:pay.pending?.txHash===r.scope.hash&&pay.pending.fromTx===r.fromTx&&pay.pending.until===r.expiresAtSlot&&pay.pending.action===r.scope.action);}
-export function validNativeManualCatalog(state){return validNativeManualRows(state?.nativeManualIntents)&&(state?.nativeManualIntents??[]).filter(r=>pending.has(r.phase)).every(r=>manualPayLink(state,r));}
+// A separate finite recovery headroom, not shared with quote admissions.
+export const manualTombstoneLimit=64;
+export function validNativeManualTombstones(xs){
+ return xs===undefined||Array.isArray(xs)&&xs.length<=manualTombstoneLimit&&xs.every(x=>exact(x,['nonce','addressDigest','cancelledAt','proofDigest'])&&[x.nonce,x.addressDigest,x.proofDigest].every(hash)&&int(x.cancelledAt))&&new Set(xs.map(x=>x.nonce)).size===xs.length;
+}
+export function validNativeManualCatalog(state){
+ const rows=state?.nativeManualIntents??[],tombs=state?.nativeManualNonceTombstones??[];
+ return validNativeManualRows(state?.nativeManualIntents)&&validNativeManualTombstones(state?.nativeManualNonceTombstones)&&rows.every(r=>!tombs.some(t=>t.nonce===r.nonce))&&rows.filter(r=>pending.has(r.phase)).every(r=>manualPayLink(state,r));
+}

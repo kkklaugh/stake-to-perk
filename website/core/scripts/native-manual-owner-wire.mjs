@@ -16,6 +16,7 @@ export const manualCanonical=x=>JSON.stringify(sorted(x));
 export const manualQuoteDigest=packet=>{const {ticket,...rest}=packet;return manualDigest(manualCanonical(rest));};
 export const manualScope=packet=>({action:packet.intent.action,walletId:packet.quote.walletId,hash:packet.quote.txHash,quoteDigest:manualQuoteDigest(packet),unsignedDigest:manualDigest(packet.quote.unsignedCbor),expiresAtSlot:packet.quote.expiresAtSlot});
 export const manualQuoteConsentBytes=x=>Buffer.from(JSON.stringify([nativeManualVersion,'quote-consent',nativeManualParent,'preprod',x.owner,x.sessionBinding,x.nonce,x.issuedAt,manualIntent(x.intent)]),'utf8');
+export const manualCancelUnreservedBytes=x=>Buffer.from(JSON.stringify([nativeManualVersion,'cancel-unreserved',nativeManualParent,'preprod',x.owner,x.sessionBinding,x.nonce,x.issuedAt]),'utf8');
 export const manualAttemptBytes=x=>Buffer.from(JSON.stringify([nativeManualVersion,'attempt',nativeManualParent,'preprod',x.owner,x.sessionBinding,manualCanonical(x.scope),x.ticketDigest,x.signedDigest,x.witnessDigest,x.consentDigest,x.journalDigest,x.attestedAt]),'utf8');
 
 export const manualOwnerConsentBytes=x=>Buffer.from(JSON.stringify(['dyad-native-manual-owner-consent-v1','preprod','https://dyad-native-wallet-preprod.vercel.app',nativeManualParent,x.owner,x.sessionBinding,x.scope.action,x.scope.walletId,x.scope.hash,x.scope.quoteDigest,x.scope.unsignedDigest,x.scope.expiresAtSlot,x.ticketDigest]),'utf8');
@@ -33,7 +34,7 @@ const validScope=x=>manualExact(x,scopeKeys)&&Object.hasOwn(actions,x.action)&&[
 const proof=x=>manualExact(x,['signature','key'])&&typeof x.signature==='string'&&/^(?:[a-f0-9]{2}){1,4096}$/.test(x.signature)&&typeof x.key==='string'&&/^(?:[a-f0-9]{2}){1,1024}$/.test(x.key);
 const ticket=x=>typeof x==='string'&&x.length<=206000&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(x);
 const common=['ticket','owner','sessionBinding','scope','ticketDigest','reservationId'];
-const fields={quote:['owner','sessionBinding','nonce','issuedAt','intent','proof'],confirm:[...common,'proof'],attempt:[...common,'consentDigest','signedDigest','witnessDigest','journalDigest','attestedAt','attestation'],'attempt-check':[...common,'consentDigest','signedDigest','witnessDigest','journalDigest'],status:['owner','sessionBinding','txHash'],'pending-status':['owner','sessionBinding','nonce']};
+const fields={quote:['owner','sessionBinding','nonce','issuedAt','intent','proof'],confirm:[...common,'proof'],attempt:[...common,'consentDigest','signedDigest','witnessDigest','journalDigest','attestedAt','attestation'],'attempt-check':[...common,'consentDigest','signedDigest','witnessDigest','journalDigest'],status:['owner','sessionBinding','txHash'],'pending-status':['owner','sessionBinding','nonce'],'cancel-unreserved':['owner','sessionBinding','nonce','issuedAt','proof']};
 const bodyFields=['version','parent','signer','phase','challenge','issuedAt','payload'],rFields=['version','parent','signer','phase','challenge','requestDigest','expiresAt','result'];
 function validateRequest(x,now){
  need(manualExact(x,bodyFields)&&x.version===nativeManualVersion&&x.parent===nativeManualParent&&x.signer===nativeManualSigner&&manualHash(x.challenge)&&integer(x.issuedAt)&&x.issuedAt<=now+1000&&now-x.issuedAt<=15000&&Object.hasOwn(fields,x.phase)&&manualExact(x.payload,fields[x.phase]));
@@ -45,6 +46,7 @@ function validateRequest(x,now){
  if(x.phase==='attempt')need(manualHash(p.consentDigest)&&manualHash(p.signedDigest)&&manualHash(p.witnessDigest)&&p.journalDigest===manualJournalDigest(p)&&integer(p.attestedAt)&&typeof p.attestation==='string'&&/^[0-9a-f]{128}$/.test(p.attestation));
  if(x.phase==='status')need(manualHash(p.txHash));
  if(x.phase==='pending-status')need(manualHash(p.nonce));
+ if(x.phase==='cancel-unreserved')need(manualHash(p.nonce)&&integer(p.issuedAt)&&proof(p.proof));
 }
 const reqCanon=x=>JSON.stringify([x.version,x.parent,x.signer,x.phase,x.challenge,x.issuedAt,manualCanonical(x.payload)]);
 const eq=(a,b)=>manualHash(a)&&manualHash(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));
@@ -65,7 +67,8 @@ function validateResult(x,r){
   if(p.intent.action==='open')need(manualExact(r.state,['state'])&&['not-created','closed'].includes(r.state.state)&&q.sourceVaultRef===null&&q.priorDatumCbor===null);
   else need(manualExact(r.state,['state','confirmed','pendingTxHash','walletId','txHash','balanceLovelace'])&&r.state.state==='open'&&r.state.confirmed===true&&r.state.pendingTxHash===null&&r.state.walletId===q.walletId&&manualHash(r.state.txHash)&&manualExact(q.sourceVaultRef,['txHash','outputIndex'])&&q.sourceVaultRef.txHash===r.state.txHash&&integer(q.sourceVaultRef.outputIndex)&&typeof q.priorDatumCbor==='string'&&/^(?:[0-9a-f]{2})+$/.test(q.priorDatumCbor));
  }else if(x.phase==='confirm'||x.phase==='attempt'||x.phase==='attempt-check')need(manualExact(r,['status','txHash','reservationId'])&&r.status===(x.phase==='confirm'?'reserved':'attempted')&&r.txHash===p.scope.hash&&r.reservationId===p.ticketDigest);
- else if(x.phase==='pending-status')need(manualExact(r,['status','nonce','txHash','action','walletId','expiresAtSlot'])&&r.nonce===p.nonce&&(r.status==='unknown'?[r.txHash,r.action,r.walletId,r.expiresAtSlot].every(v=>v===null):['pending','confirmed','confirmed-invalid','expired-unconfirmed'].includes(r.status)&&manualHash(r.txHash)&&['open','topup','close'].includes(r.action)&&/^[0-9a-f]{64}$/.test(r.walletId)&&integer(r.expiresAtSlot)));
+ else if(x.phase==='pending-status')need(manualExact(r,['status','nonce','txHash','action','walletId','expiresAtSlot'])&&r.nonce===p.nonce&&(['unknown','cancelled-unreserved'].includes(r.status)?[r.txHash,r.action,r.walletId,r.expiresAtSlot].every(v=>v===null):['pending','confirmed','confirmed-invalid','expired-unconfirmed'].includes(r.status)&&manualHash(r.txHash)&&['open','topup','close'].includes(r.action)&&/^[0-9a-f]{64}$/.test(r.walletId)&&integer(r.expiresAtSlot)));
+ else if(x.phase==='cancel-unreserved')need(manualExact(r,['status','nonce'])&&r.status==='cancelled-unreserved'&&r.nonce===p.nonce);
  else need(manualExact(r,['status','txHash'])&&['pending','confirmed','confirmed-invalid','expired-unconfirmed'].includes(r.status)&&r.txHash===p.txHash);
 }
 export function makeNativeManualResponse(request,result,{key,now=Date.now}={}){
