@@ -1199,3 +1199,14 @@ body.v2-shell[data-v2-input=pointer] :is(button,a[href],summary,[role=tab],#wall
 @media(prefers-reduced-motion:reduce){#pay-smart-wallet-dialog button.slide-grip{transition:none}}
 
 .pay-funding-guide{border:0!important;min-width:0;background:#f4e8cf;color:#5b451e;border-radius:16px;padding:12px;display:grid;gap:7px;font-size:.83rem;line-height:1.45}.pay-funding-guide[hidden],#pay-funding-address-row[hidden]{display:none!important}.pay-funding-guide strong{color:inherit;font-weight:700;background:none!important;padding:0!important;white-space:normal}.pay-funding-guide p,.pay-funding-guide small{margin:0;color:inherit}.pay-funding-guide small{font-size:.75rem}#pay-funding-address-row{display:grid;gap:6px;min-width:0}#pay-funding-address-row input{width:100%;box-sizing:border-box;min-width:0;font-size:.8rem;background:#fff9eb;color:#49371b;border:0;border-radius:9px;padding:10px;user-select:text}#pay-funding-address-row label{font-weight:650;font-size:.78rem}#pay-funding-copy{min-height:44px!important;background:#4d583e!important;color:#fff!important;border:0!important;border-radius:12px!important;padding:9px 12px!important;width:100%}#pay-funding-copy-status{font-size:.75rem}
+
+/* Native testnet identity proof is explicit; this compact banner stays
+   visible while waiting without covering the mobile navigation or form. */
+body.v2-shell .native-portfolio-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;background:#e7eee5;border-radius:14px;color:#153d2f;margin:0 0 14px}
+body.v2-shell .native-portfolio-banner[hidden]{display:none!important}
+body.v2-shell .native-portfolio-copy{min-width:0;flex:1}
+body.v2-shell .native-portfolio-copy strong{display:block;font-size:0.98rem}
+body.v2-shell .native-portfolio-copy p{margin:4px 0 0;color:#465c50;font-size:.82rem;line-height:1.4}
+body.v2-shell #native-portfolio-action{flex:none;white-space:normal;max-width:44%;background:#153d2f;color:#fff;border:0;border-radius:100px;padding:10px 16px;font-size:.85rem;line-height:1.2}
+body.v2-shell #native-portfolio-action:disabled{opacity:.65}
+@media(max-width:760px){body.v2-shell .native-portfolio-banner{padding:12px;gap:10px;margin-bottom:10px}body.v2-shell #native-portfolio-action{max-width:42%;padding:10px 12px}}

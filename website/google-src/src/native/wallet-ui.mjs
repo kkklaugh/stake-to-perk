@@ -49,7 +49,10 @@ const controller=nativeWalletProvider({onLock:expired,
  reserve:async record=>(await api('journal/reserve',record)).ok,
  markAttempt:async(address,hash,managedProof={})=>(await api('journal/attempt',{address,hash,...managedProof})).ok}
 });
-nativeRpc({getApi:()=>identity?.signingEnabled===true&&(identity.passkeysEnabled!==true||authViaPasskey&&identity.passkeyRecoveryManagementEnabled===true&&identity.passkeyRecoveryReady===true&&identity.passkeySessionVerified===true)?handle:null,lock});
+nativeRpc({getApi:()=>identity?.signingEnabled===true&&(identity.passkeysEnabled!==true||authViaPasskey&&identity.passkeyRecoveryManagementEnabled===true&&identity.passkeyRecoveryReady===true&&identity.passkeySessionVerified===true)?handle:null,lock,onPhase:phase=>{
+ const text={connected:'Connected to Dyad. Keep this wallet tab open while Preprod data is checked.', 'chain-check':'Checking Cardano Preprod data. Keep this wallet tab open.', 'chain-ready':'Preprod data checked. Return to the original Dyad tab to start read-only identity verification.', 'message-review':'Review the requested message below. This is not a transaction.', 'message-ready':'Message signature returned. Return to the original Dyad tab to finish identity verification.'};
+ if(text[phase])status(text[phase]);
+}});
 const storageKey=s=>'dyad-native-v1:'+s;
 function readBackup(s){try{return JSON.parse(localStorage.getItem(storageKey(s)));}catch{return null;}}
 function saveBackup(s,v){localStorage.setItem(storageKey(s),JSON.stringify(v));}

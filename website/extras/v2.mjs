@@ -8,7 +8,7 @@ import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
-import {nativeWalletAvailable,nativeWalletId,getNativeWalletProvider,clearNativeConnection} from '/native-wallet-bridge.mjs';
+import {nativeWalletAvailable,nativeWalletId,getNativeWalletProvider,clearNativeConnection,focusNativeConnection} from '/native-wallet-bridge.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
 import {assertAssembledPreview,assertAutopayQuoteRisk,assertPinnedAutopayTerms,assertAutopayWalletIntent} from '/autopay-assemble-guard.mjs';
 import {memberFeeScheme,memberFeeTerms,memberFeeRecord,memberFeeBudget,validMemberFeeOpenQuote,validMemberFeeCancelQuote,memberFeePosition} from '/v2.member-fee.mjs';
@@ -52,6 +52,17 @@ const copy = {
   yieldNotLive:['尚未開放 Yield 訂閱。','Yield subscriptions are not yet available.'],
   portfolioRetry:['重試登入驗證','Retry wallet verification'],portfolioConnecting:['正在確認錢包身份…','Verifying wallet identity…'],
   portfolioRetryHint:['登入驗證未完成。請重試，才能查看私人 Pay 訂閱。','Wallet verification did not complete. Retry to view private Pay memberships.'],
+  nativeProofReady:['錢包已連接，確認身分','Wallet connected · verify identity'],
+  nativeProofReadyNote:['只需確認一次唯讀會員訊息，不會花費 tADA。','Confirm one read-only membership message. No tADA will be spent.'],
+  nativeProofChallenge:['正在準備身分驗證','Preparing identity verification'],
+  nativeProofReview:['等待錢包確認','Waiting for wallet confirmation'],
+  nativeProofReviewNote:['請切回原先開啟的 Dyad 錢包分頁，確認唯讀會員訊息；不要關閉分頁。','Switch back to the existing Dyad wallet tab and confirm the read-only membership message. Keep both tabs open.'],
+  nativeProofFocus:['回到錢包確認','Return to wallet'],
+  nativeProofFinishing:['正在驗證唯讀訊息','Verifying read-only message'],
+  nativeProofTimeout:['驗證等候逾時，請重新連接','Verification timed out · reconnect'],
+  nativeProofTimeoutNote:['使用原有 Passkey 重新連接即可，不需建立新錢包。','Reconnect with your existing passkey. Do not create a new wallet.'],
+  nativeProofReconnect:['重新連接','Reconnect'],
+  nativeProofClosed:['錢包連線已中斷','Wallet connection closed'],
   payEventExpiry:['會員資格到期日','Membership expires'],payEventPending:['付款待確認','Payment pending'],payEventActive:['會員付款已確認','Membership payment confirmed'],
 
   payRevenueTitle:['Pay 已確認收款','Confirmed Pay receipts'],payRevenueNote:['累計鏈上確認的直接付款，不包含質押本金或手續費。','Cumulative confirmed direct payments, excluding stake principal and network fees.'],
@@ -334,6 +345,7 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false,subscriptionReads=0;
 let marketMode='stake',merchantMode='stake';
 let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
+let nativeProofPhase='',nativeProofTimer=null,nativeProofDeadline=0;
 let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null,payFundingIssue=null,payFundingCopyFeedback='';
 const payFundingCodes=new Set(['autopay-collateral','autopay-funding-shortfall','no-funds','unverified-wallet']);
 const autoEligible=p=>p.eligible===true&&Number(p.paidUntil)>Date.now()&&amountOK(p.lovelace);
@@ -574,6 +586,29 @@ function decorateActions() {
     mark.append(make('i'),make('i'));el.append(mark);
   }
 }
+function renderNativePortfolio(){
+ const native=session.current?.id===nativeWalletId;
+ const visible=(native&&!validPortfolio())||nativeProofPhase==='timeout';
+ const el=$('native-portfolio-banner'),btn=$('native-portfolio-action');
+ el.hidden=!visible;if(!visible)return;
+ const phase=nativeProofPhase||'ready';
+ const titles={ready:'nativeProofReady',challenge:'nativeProofChallenge',review:'nativeProofReview',finishing:'nativeProofFinishing',timeout:'nativeProofTimeout'};
+ $('native-portfolio-title').textContent=t(titles[phase]??'nativeProofReady');
+ $('native-portfolio-note').textContent=t(phase==='review'?'nativeProofReviewNote':phase==='timeout'?'nativeProofTimeoutNote':'nativeProofReadyNote');
+ btn.textContent=t(phase==='timeout'?'nativeProofReconnect':portfolioAuthorizing?'nativeProofFocus':'payVerify');
+ btn.disabled=(!portfolioAuthorizing&&busy)||phase==='challenge'||phase==='finishing';
+}
+function nativePortfolioAction(){
+ if(expireNativeProof())return;
+ if(portfolioAuthorizing&&session.current?.id===nativeWalletId){if(nativeProofPhase==='review')focusNativeConnection();return;}
+ if(!session.current&&nativeProofPhase==='timeout'){$('wallet-toggle').click();return;}
+ void authorizePayPortfolio();
+}
+function stopNativeProofTimer(){clearTimeout(nativeProofTimer);nativeProofTimer=null;nativeProofDeadline=0;}
+function expireNativeProof(){
+ if(!nativeProofDeadline||Date.now()<nativeProofDeadline||!portfolioAuthorizing||validPortfolio())return false;
+ clearWallet('nativeProofTimeout');nativeProofPhase='timeout';render();return true;
+}
 function render() {
   document.documentElement.lang = language ? 'en' : 'zh-Hant';
   document.title='Dyad';
@@ -667,6 +702,7 @@ function render() {
   renderShell();
   renderPayMethod();
   decorateActions();
+  renderNativePortfolio();
   renderWait();
 }
 
@@ -1152,6 +1188,7 @@ function applyPayProfile(value){
   }
 }
 function clearWallet(state) {
+  stopNativeProofTimer();nativeProofPhase='';
   if(session.current&&portfolioPass){const address=session.current.address,pass=portfolioPass;
     void request(API+'/pay-portfolio-revoke',{wallet:{networkId:0,changeAddress:address},accessPass:pass}).catch(()=>{});
   }
@@ -1215,7 +1252,7 @@ async function connect(providerId) {
   void syncPublicProfile(session.current);
   // Wallet consent precedes one address-bound, read-only identity signature.
   // Never issue another signature automatically on navigation or polling.
-  await authorizePayPortfolio();
+  if(native){nativeProofPhase='ready';payMemberState='auth';render();}else await authorizePayPortfolio();
   if(token!==generation||!session.current)return;
   if(merchantPage&&revenueTab&&!validPortfolio())void readRevenue();
   if (receipt) void checkReceipt();
@@ -1316,24 +1353,29 @@ async function readPayDirectory(foreground=false){return readDirectory(foregroun
 async function authorizePayPortfolio(){
   if(!session.current||portfolioAuthorizing||busy)return;
   if(validPortfolio()){void readPayPositions();return;}
-  const token=generation;
-  portfolioAuthorizing=true;payMemberState='checking';render();
+  const token=generation,native=session.current.id===nativeWalletId;
+  portfolioAuthorizing=true;payMemberState='checking';
+  if(native){nativeProofPhase='challenge';stopNativeProofTimer();nativeProofDeadline=Date.now()+90000;nativeProofTimer=setTimeout(()=>{if(token===generation)expireNativeProof();},90000);}render();
   await run(async active=>{
     const {changeAddress:address}=await session.snapshot({identityOnly:true});
     const challenge=await request(API+'/challenge',{operation:'pay-portfolio',address});
     if(!await recheck(active))return;
     let signature;
+    if(native){if(expireNativeProof())return;nativeProofPhase='review';render();}
     try{signature=await active.api.signData(address,challenge.message);}
-    catch(error){throw Object.assign(Error('wallet message signature'),{code:error?.code===3?'sign-cancelled':'sign-failed'});}
+    catch(error){if(native){if(token===generation&&session.current===active){clearWallet('nativeProofClosed');nativeProofPhase='timeout';render();}return;}throw Object.assign(Error('wallet message signature'),{code:error?.code===3?'sign-cancelled':'sign-failed'});}
     if(!await recheck(active))return;
+    if(native){if(expireNativeProof())return;nativeProofPhase='finishing';render();}
     const result=await request(API+'/prove',{challenge:challenge.challenge,signature});
     if(!await recheck(active))return;
+    if(native&&expireNativeProof())return;
     if(typeof result.accessPass!=='string'||!Number.isSafeInteger(result.accessPassExpiresAt)||result.accessPassExpiresAt<=Date.now())throw Error('portfolio');
     portfolioPass=result.accessPass;portfolioExpiry=result.accessPassExpiresAt;payMemberState='checking';
+    if(native){stopNativeProofTimer();nativeProofPhase='';render();}
     await readPayPositions();
     if(revenueTab)await readRevenue();
-  });
-  if(token===generation){portfolioAuthorizing=false;if(!validPortfolio())payMemberState='auth';render();}
+  },{showWait:!native});
+  if(token===generation){if(native){stopNativeProofTimer();nativeProofPhase=validPortfolio()?'':'ready';}portfolioAuthorizing=false;if(!validPortfolio())payMemberState='auth';render();}
 }
 async function readPayPositions(){
   const active=session.current;if(!active)return;
@@ -1435,19 +1477,19 @@ function renderPayMethod(){
 function closePayMethod(){
   const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;payFundingIssue=null;payFundingCopyFeedback='';$('pay-funding-address').value='';
 }
-async function run(task) {
+async function run(task,{showWait=true}={}) {
   const active=session.current;
   if (busy || !active) return;
   busy=true;
   feedback='';
-  const wait=startWait();
+  const wait=showWait?startWait():null;
   render();
   try {
     await task(active);
   } catch(error) {
     if (session.current===active) feedback=statusKey(error);
   } finally {
-    finishWait(wait);
+    if(wait)finishWait(wait);
     if(session.current===active) { busy=false; render(); }
   }
 }
@@ -1626,6 +1668,7 @@ $('v2-status-close').onclick=dismissWait;
 $('island-action').onclick=dismissIsland;
 $('v2-status-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissWait();});
 function autoUpdate(){
+  if(!document.hidden&&expireNativeProof())return;
   if(document.hidden||busy||quote||$('wallet-chooser').open||$('pay-authorize-dialog').open||$('pay-smart-wallet-dialog').open)return;
   const now=Date.now();
   if(receiptState==='awaiting'&&!receiptChecking&&now-lastReceiptCheck>=12000)void checkReceipt();
@@ -1646,8 +1689,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('merchant-settings-tab').onclick=()=>{revenueTab=false;renderRevenue();};
   $('merchant-revenue-tab').onclick=()=>{revenueTab=true;renderRevenue();if(Date.now()-lastRevenueCheck>=60000||validPortfolio()&&revenueData?.payConfirmedTotal==null)void readRevenue();};
   $('refresh-revenue').onclick=()=>readRevenue();
-  $('pay-revenue-verify').onclick=authorizePayPortfolio;
-  $('pay-verify').onclick=authorizePayPortfolio;
+  $('pay-revenue-verify').onclick=nativePortfolioAction;
+  $('pay-verify').onclick=nativePortfolioAction;
+  $('native-portfolio-action').onclick=nativePortfolioAction;
   $('pay-method-back').onclick=closePayMethod;
   $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
   $('pay-budget-count').onchange=renderPayMethod;

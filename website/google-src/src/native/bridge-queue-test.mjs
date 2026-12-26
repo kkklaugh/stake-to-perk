@@ -24,8 +24,8 @@ globalThis.window={open:url=>{assert.equal(url,signer+'/wallet');return fakePopu
 globalThis.setTimeout=(fn,ms)=>timer(fn,ms,false);globalThis.clearTimeout=k=>timers.delete(k);
 globalThis.setInterval=(fn,ms)=>timer(fn,ms,true);globalThis.clearInterval=k=>timers.delete(k);Date.now=()=>now;
 try{
- const {nativeWalletAvailable,getNativeWalletProvider,clearNativeConnection}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
- assert(nativeWalletAvailable());globalThis.location={origin:'https://public.fixture.invalid'};assert(!nativeWalletAvailable());assert.equal(getNativeWalletProvider(),null);globalThis.location={origin:parent};
+ const {nativeWalletAvailable,getNativeWalletProvider,clearNativeConnection,focusNativeConnection}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ assert(nativeWalletAvailable());assert.equal(focusNativeConnection(),false);globalThis.location={origin:'https://public.fixture.invalid'};assert(!nativeWalletAvailable());assert.equal(getNativeWalletProvider(),null);globalThis.location={origin:parent};
  const requests=p=>p.sent.filter(x=>x.type==='dyad-native-request');
  function response(p,data,origin=signer,source=p){emit('message',{source,origin,data:{channel:p.sent[0].channel,...data}});}
  async function connect(){
@@ -40,6 +40,7 @@ try{
   const x=requests(p).at(-1);response(p,{type:'dyad-native-result',id:x.id,ok,value});return x;
  }
  let {p,api}=await connect();
+ assert.equal(focusNativeConnection(),true);assert.equal(p.focused,1);assert.equal(requests(p).length,0);p.focused=0;
  const mutable={kind:'wallet-preparation',quote:{amount:'5'}};
  const calls=[api.getNetworkId(),api.getChangeAddress(),api.getUsedAddresses(),api.signTx('00',true,{intentEnvelope:mutable}),api.submitTx('01')];
  mutable.quote.amount='999';
@@ -66,7 +67,7 @@ try{
  // New channel unaffected by stale popup results; cancellation drains all.
  const stale=p;({p,api}=await connect());
  const canceled=Promise.allSettled([api.getBalance(),api.getNetworkId(),api.submitTx('04')]);
- assert.equal(requests(p).length,1);clearNativeConnection();assert(p.closed);
+ assert.equal(requests(p).length,1);clearNativeConnection();assert(p.closed);assert.equal(focusNativeConnection(),false);
  assert((await canceled).every(x=>x.status==='rejected'));assert.equal(requests(p).length,1);
  response(stale,{type:'dyad-native-result',id:requests(stale).at(-1).id,ok:true,value:'late'});
  ({p,api}=await connect());

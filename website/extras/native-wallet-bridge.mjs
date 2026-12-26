@@ -23,6 +23,10 @@ function abortConnection(c,reason='wallet-disconnected'){
  try{if(!c.popup.closed)c.popup.close();}catch{}
 }
 export function clearNativeConnection(){abortConnection(connection);}
+export function focusNativeConnection(){
+ const c=connection;if(!c||!c.ready)return false;
+ try{if(c.popup.closed)return false;c.popup.focus();return true;}catch{return false;}
+}
 export function getNativeWalletProvider(){
  if(!nativeWalletAvailable())return null;
  return {name:'Dyad wallet',async enable(){
