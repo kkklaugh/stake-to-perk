@@ -44,21 +44,21 @@ export function createNativeHandoff({clock=Date.now,seal,open,verifyProof,consum
    if(!exact(input,['challenge','expectedOwner','mode'])||!['connect','switch'].includes(input.mode)||input.mode==='switch'&&input.expectedOwner!==null||!hash(input.challenge)||(input.expectedOwner!==null&&!handoffAddress(input.expectedOwner)))return reject('native-handoff-invalid',400);
    const state=randomBytes(32).toString('hex'),nonce=randomBytes(16).toString('base64url'),issuedAt=clock(),expiresAt=issuedAt+handoffTTL;
    const claim={protocol:handoffProtocol,origin,state,challenge:input.challenge,expectedOwner:input.expectedOwner,mode:input.mode,nonce,issuedAt,expires:expiresAt};
-   const startAuth=issuer.start({state,challenge:claim.challenge,expiresAt,mode:claim.mode});if(!sig(startAuth))return reject('native-handoff-unavailable',503);
+   const startAuth=await issuer.start({state,challenge:claim.challenge,expiresAt,mode:claim.mode});if(!sig(startAuth))return reject('native-handoff-unavailable',503);
    return reply({protocol:handoffProtocol,state,challenge:claim.challenge,expiresAt,mode:claim.mode,startAuth,ticket:seal('native-public-handoff-start',claim)});
   }
   if(action==='native-handoff-redeem'){
    if(!exact(input,['state','verifier','ticket','code','proof','address','expiresAt','sessionBinding','credentialBinding','issuerSignature','attestedAt'])||!hash(input.state)||!hash(input.verifier)||!hash(input.code)||!hash(input.sessionBinding)||!hash(input.credentialBinding)||!sig(input.issuerSignature)||!int(input.attestedAt)||!handoffAddress(input.address)||!int(input.expiresAt)||!proofShape(input.proof))return reject('native-handoff-invalid',400);
    let c;try{c=open('native-public-handoff-start',input.ticket,origin);}catch{return reject('native-handoff-proof',403);}
    const time=clock();
-   if(!c||c.protocol!==handoffProtocol||c.state!==input.state||(c.expectedOwner!==null&&c.expectedOwner!==input.address)||c.expires!==input.expiresAt||!int(c.issuedAt)||c.issuedAt>time||c.expires-c.issuedAt!==handoffTTL||c.expires<=time||input.attestedAt>time+1000||time-input.attestedAt>30000||input.attestedAt<c.issuedAt||!eq(c.challenge,digest(input.verifier))||!issuer.verifyRedeem({...input,challenge:c.challenge})||!verifyProof(input.proof,input.address,nativeHandoffMessage({state:c.state,challenge:c.challenge,address:input.address,expiresAt:c.expires,sessionBinding:input.sessionBinding,credentialBinding:input.credentialBinding})))return reject('native-handoff-proof',403);
+   if(!c||c.protocol!==handoffProtocol||c.state!==input.state||(c.expectedOwner!==null&&c.expectedOwner!==input.address)||c.expires!==input.expiresAt||!int(c.issuedAt)||c.issuedAt>time||c.expires-c.issuedAt!==handoffTTL||c.expires<=time||input.attestedAt>time+1000||time-input.attestedAt>30000||input.attestedAt<c.issuedAt||!eq(c.challenge,digest(input.verifier))||await issuer.verifyRedeem({...input,challenge:c.challenge})!==true||await verifyProof(input.proof,input.address,nativeHandoffMessage({state:c.state,challenge:c.challenge,address:input.address,expiresAt:c.expires,sessionBinding:input.sessionBinding,credentialBinding:input.credentialBinding}))!==true)return reject('native-handoff-proof',403);
    // Atomic shared consumed nonce + existing portfolio session insert. No
    // duplicate authorization on replay even with correct proof/verifier.
    return consume(c,(_shops,state)=>issuePortfolio({claim:c,state,address:input.address,origin}));
   }
   if(action==='native-handoff-snapshot'){
-   if(!exact(input,['wallet','accessPass'])||!exact(input.wallet,['networkId','changeAddress'])||input.wallet.networkId!==0||!handoffAddress(input.wallet.changeAddress)||!await readPortfolio(input,origin))return reject('native-handoff-proof',403);
-   try{const data=await snapshot(input.wallet.changeAddress);if(!await readPortfolio(input,origin))return reject('native-handoff-proof',403);return reply(data);}catch{return reject('native-handoff-chain',503);}
+   if(!exact(input,['wallet','accessPass'])||!exact(input.wallet,['networkId','changeAddress'])||input.wallet.networkId!==0||!handoffAddress(input.wallet.changeAddress)||await readPortfolio(input,origin)!==true)return reject('native-handoff-proof',403);
+   try{const data=await snapshot(input.wallet.changeAddress);if(await readPortfolio(input,origin)!==true)return reject('native-handoff-proof',403);return reply(data);}catch{return reject('native-handoff-chain',503);}
   }
   return reject('native-handoff-unavailable',503);
  };
