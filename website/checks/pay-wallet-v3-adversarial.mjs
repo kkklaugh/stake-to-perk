@@ -312,7 +312,7 @@ console.log('Existing V2 keeper directory remains available under V3 maintenance
 // owner CIP8; simulated signer issuer, catalog and ledger, no network/submit.
 const {createNativeManualOwnerApi,nativeManualScope}=await import('../.work/off-chain/scripts/native-manual-owner.mjs');
 const {validNativeManualCatalog}=await import('../core/scripts/native-manual-owner-schema.mjs');
-const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,manualJournalDigest,manualCancelUnreservedBytes,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
+const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,manualJournalDigest,manualCancelUnreservedBytes,manualOwnerScopeCommitment,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
 const {createNativeOwnerTerminal}=await import('../core/scripts/native-owner-terminal.mjs');
 const {reviewedPreviewPayWalletPin}=await import('../core/scripts/pay-wallet-v3-pins.mjs');
 const signerParser=process.env.DYAD_MANUAL_SIGNER_MODULE?await import(pathToFileURL(process.env.DYAD_MANUAL_SIGNER_MODULE).href):null;
@@ -330,8 +330,8 @@ try{
   return fetcher(url,opt);
  }});
  const api=createNativeManualOwnerApi({walletChain:pc,accounting:pa,read:pread,write:pwrite,snapshot:async a=>({network:'preprod',verifiedPreprod:true,address:a,utxos:pw.snapshot().utxos}),seal:pseal,open:popen,verifyProof:verifyWalletProof,verifySigner:async()=>currentSigner,verifyAttemptAttestation:async(x,b)=>verify(null,b,issuer.publicKey,Buffer.from(x.attestation,'hex')),proveTerminal:realTerminal,preparationFence:()=>false,allowedOwnerDigest:hh(ownerHex),authorize:async p=>['status','pending-status','cancel-unreserved'].includes(p)||allow,clock:()=>now});assert(api);
- const scopePin={namespace:'11'.repeat(16),ownerDigest:hh(ownerHex)},scope={namespace:scopePin.namespace,path:'dyad-evergreen-pay-wallet-v3-preview/'+scopePin.namespace+'/catalog-v1.json',walletV3:{mode:'preview',writesEnabled:false,chargesEnabled:false}};
- const env={VERCEL_PROJECT_ID:'prj_EYivUZaVUygMTVNrrihY5OFMLzhj',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:nativeManualParent,DYAD_NATIVE_MANUAL_OWNER_ENABLED:'1',DYAD_PAY_WALLET_V3_WRITES:'0',DYAD_PAY_WALLET_V3_CHARGES:'0',DYAD_AUTOPAY_ENROLLMENT:'0'};
+ const namespace='11'.repeat(16),ownerDigest=hh(ownerHex),salt=hh('fixture scope salt'),scopePin={ownerScopeCommitment:manualOwnerScopeCommitment({namespace,ownerDigest,salt})},scope={namespace,path:'dyad-evergreen-pay-wallet-v3-preview/'+namespace+'/catalog-v1.json',walletV3:{mode:'preview',writesEnabled:false,chargesEnabled:false}};
+ const env={VERCEL_PROJECT_ID:'prj_EYivUZaVUygMTVNrrihY5OFMLzhj',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:nativeManualParent,DYAD_NATIVE_MANUAL_OWNER_ENABLED:'1',DYAD_PAY_WALLET_V3_WRITES:'0',DYAD_PAY_WALLET_V3_CHARGES:'0',DYAD_AUTOPAY_ENROLLMENT:'0',DYAD_AUTOPAY_CATALOG_NAMESPACE:namespace,DYAD_NATIVE_MANUAL_OWNER_DIGEST:ownerDigest,DYAD_NATIVE_MANUAL_OWNER_SCOPE_SALT:salt};
  assert.equal(nativeManualScope(env,nativeManualParent,scope),null);assert(nativeManualScope(env,nativeManualParent,scope,scopePin));
  for(const bad of [{...env,VERCEL_ENV:'production'},{...env,DYAD_PAY_WALLET_V3_WRITES:'1'},{...env,DYAD_PAY_WALLET_V3_CHARGES:'1'},{...env,DYAD_AUTOPAY_ENROLLMENT:'1'}])assert.equal(nativeManualScope(bad,nativeManualParent,scope,scopePin),null);
  assert.equal(nativeManualScope(env,'https://immutable-other.vercel.app',scope,scopePin),null);
@@ -362,7 +362,7 @@ try{
  assert((await pc.observe(first.walletId)).latest.closed);
  const bad={owner:ownerHex,sessionBinding,nonce:hh('bad'),issuedAt:now,intent:{action:'mandate'}};await assert.rejects(api.quote({...bad,proof:{signature:'aa',key:'aa'}}));
  const {evergreenAutopayScope}=await import('../core/scripts/autopay-scope.mjs');
- const legacyEnv={...env,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'0',DYAD_AUTOPAY_CATALOG_NAMESPACE:scopePin.namespace,DYAD_PAY_WALLET_V3_UI:'1'};
+ const legacyEnv={...env,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'0',DYAD_AUTOPAY_CATALOG_NAMESPACE:namespace,DYAD_PAY_WALLET_V3_UI:'1'};
  assert(evergreenAutopayScope(legacyEnv,nativeManualParent).allowed);
  assert.equal(evergreenAutopayScope({...legacyEnv,DYAD_PAY_WALLET_V3_WRITES:'1'},'https://immutable-prior.vercel.app').allowed,false);
  // Explicit fresh owner proof cancels only a nonce without any durable

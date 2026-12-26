@@ -3,6 +3,9 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 export const nativeManualParent='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
 export const nativeManualVersion='dyad-native-manual-owner-v1';
 export const nativeManualOwnerPin=null;
+// Public source contains only a salted review commitment. Runtime may
+// resolve it using exact private existing namespace and owner authorization.
+export const manualOwnerScopeCommitment=({namespace,ownerDigest,salt})=>manualDigest(JSON.stringify(['dyad-native-manual-owner-scope-v1',nativeManualParent,'prj_EYivUZaVUygMTVNrrihY5OFMLzhj','staging-pay-wallet-v3',namespace,ownerDigest,salt]));
 export const manualHash=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 export const manualOwner=x=>typeof x==='string'&&/^00[a-f0-9]{112}$/.test(x);
 export const manualDigest=x=>createHash('sha256').update(x,'utf8').digest('hex');
