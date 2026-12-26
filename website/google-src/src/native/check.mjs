@@ -10,3 +10,6 @@ for(const entry of ['test','http-test','security-test','stp-policy-test','stp-re
  const r=spawnSync(process.execPath,[outfile],{stdio:'inherit'});
  if(r.status!==0)throw Error('native fixture '+entry+' failed');
 }
+
+// This fixture reads exact parent module source with a local origin shim.
+if(spawnSync(process.execPath,['src/native/bridge-queue-test.mjs'],{stdio:'inherit'}).status!==0)throw Error('native parent bridge FIFO fixture failed');

@@ -31,7 +31,32 @@ try{
  await page.waitForFunction(()=>document.querySelector('#status').textContent==='ready');
  assert.equal(await sign.evaluate(()=>!!window.opener),true);
  await page.bringToFront();await page.click('#check');await page.waitForFunction(()=>document.querySelector('#status').textContent==='0');
- await sign.bringToFront();await sign.click('#lock');await sign.waitForSelector('#unlock:not([hidden])');
+ // Actual V2-style concurrent RPCs over the real two-origin bridge into the
+ // unchanged one-flight signer. Each reads the real synthetic bound identity.
+ const values=await page.evaluate(()=>Promise.all([window.api.getNetworkId(),window.api.getChangeAddress(),window.api.getUsedAddresses(),window.api.getNetworkId()]));
+ assert.equal(values[0],0);assert.equal(values[3],0);assert.equal(values[1],values[2][0]);assert.match(values[1],/^00[0-9a-f]{112}$/);
+ const control=ms=>auth.evaluate(ms=>fetch('/fixture-delay?ms='+ms).then(r=>r.json()),ms);
+ const counts=()=>auth.evaluate(()=>fetch('/fixture-stat').then(r=>r.json()));
+ await control(500);
+ await page.evaluate(()=>{window.pendingBatch=Promise.allSettled([window.api.getNetworkId(),window.api.getChangeAddress(),window.api.getUsedAddresses()]);});
+ for(let i=0;i<100&&(await counts()).sessionReads===0;i++)await new Promise(r=>setTimeout(r,20));
+ assert.equal((await counts()).sessionReads,1);
+ await page.click('#close');const canceled=await page.evaluate(()=>window.pendingBatch);
+ assert(canceled.every(x=>x.status==='rejected'));assert.equal((await counts()).sessionReads,1);
+ await control(0);
+ const reconnect=async()=>{
+  const win=await popup(page,'#open');await win.waitForSelector('#unlock:not([hidden])');
+  await win.type('#unlock-pass',password);await win.click('#unlock-button');await win.waitForSelector('#ready:not([hidden])');
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='ready');
+  return win;
+ };
+ const timed=await reconnect();
+ await control(3500);
+ await page.evaluate(()=>{window.pendingBatch=Promise.allSettled([window.api.getNetworkId(),window.api.getChangeAddress(),window.api.getUsedAddresses()]);});
+ const timeout=await page.evaluate(()=>window.pendingBatch);assert(timeout.every(x=>x.status==='rejected'));
+ assert.equal((await counts()).sessionReads,1);for(let i=0;i<30&&!timed.isClosed();i++)await new Promise(r=>setTimeout(r,20));assert(timed.isClosed());
+ await control(0);
+ const last=await reconnect();await last.bringToFront();await last.click('#lock');await last.waitForSelector('#unlock:not([hidden])');
  await page.click('#check');await page.waitForFunction(()=>document.querySelector('#status').textContent==='denied');
- console.log('Actual Chromium cross-site parent→signer opener, standalone strict-COOP simulated auth redirect, same wallet recovery, RPC read and lock denial PASS');
+ console.log('Actual Chromium cross-site parent→signer opener, standalone strict-COOP simulated auth redirect, same wallet recovery, concurrent FIFO reads, real popup cancellation, fixture-shortened timeout and lock denial PASS');
 }finally{await browser.close();}
