@@ -1,7 +1,7 @@
 # Native same-tab read-only identity acceptance (source only)
 
 This is a **no-money** Preview candidate. It does not activate or deploy
-anything. Both reviewed role-specific issuer public-key pins are null in source;
+anything. Both reviewed role-specific issuer public-key pins are public-only;
 no real keys, Google/Passkey credentials, staging data, or chain funds are used.
 The independently reviewed signer companion owns first-party Google, Passkey
 verification and durable one-use code issuance. Legacy UTXOS and CIP30 choices
@@ -17,7 +17,7 @@ are not part of this handoff; a separate funded review is required.
 
 ## Activation gates
 
-Static reviewed issuer pin null is deliberate. `DYAD_NATIVE_READ_HANDOFF_PARENT_SEED`
+The static reviewed public-only pair is pinned; activation still requires the exact stage scope and both corresponding private issuer secrets. `DYAD_NATIVE_READ_HANDOFF_PARENT_SEED`
 (raw32-byte private seed) and `DYAD_NATIVE_READ_HANDOFF_SIGNER_PUBLIC_KEY` (raw32-byte
 public key) parent-only; signer complementary role. Distinct Ed25519 keypairs,
 no reuse of probe/HMAC/OAuth/portfolio secret. Parent runtime additional exact

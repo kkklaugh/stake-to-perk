@@ -13,9 +13,9 @@ const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 const digest=x=>createHash('sha256').update(x,'utf8').digest('hex');
 const eq=(a,b)=>hash(a)&&hash(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));
 const proofShape=p=>exact(p,['signature','key'])&&typeof p.signature==='string'&&/^(?:[a-f0-9]{2}){1,4096}$/.test(p.signature)&&typeof p.key==='string'&&/^(?:[a-f0-9]{2}){1,1024}$/.test(p.key);
-// Source-only static null pins: no environment-only activation. Two
+// Reviewed isolated nofund public issuer pins; no environment-only activation. Two
 // independent Ed25519 issuer keys, never OAuth/probe/catalog secrets.
-export const reviewedNativeHandoffIssuerPins=null;
+export const reviewedNativeHandoffIssuerPins=Object.freeze({parentPublicKey:'e3566d1ecaeff01178819c5840f9cf2025b1ba70ae819b8dbd53560fd4efa254',signerPublicKey:'960bc386fbb60ee3ffd4844e851aed04ca9d01750b8f4c82d1728fa8e525fcd9'});
 const bytes=x=>Buffer.from(JSON.stringify(x),'utf8');
 export const nativeHandoffStartBytes=x=>bytes(['dyad-native-read-handoff-start-v1',nativeTermsStageOrigin,handoffSigner,x.state,x.challenge,x.expiresAt,x.mode]);
 export const nativeHandoffRedeemBytes=x=>bytes(['dyad-native-read-handoff-issued-v1',nativeTermsStageOrigin,handoffSigner,x.state,x.challenge,x.address,x.expiresAt,x.sessionBinding,x.credentialBinding,digest(x.code),digest(JSON.stringify([x.proof.signature,x.proof.key])),x.attestedAt]);
