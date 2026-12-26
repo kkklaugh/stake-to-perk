@@ -1187,7 +1187,7 @@ async function recheck(active,generationAtStart=generation) {
   catch { if(generationAtStart===generation) clearWallet(active.api.nativeHandoffReadOnly?'nativeSameTabExpired':'changed'); return false; }
   return generationAtStart===generation && session.current===active;
 }
-async function connect(providerId,{completed=null,switchWallet=false}={}) {
+async function connect(providerId,{completed=null,switchWallet=false,legacyWallet=false}={}) {
   const native=providerId===nativePublicWalletId;
   clearWallet(native&&completed?'nativeSameTabReturning':'connecting');
   const token=generation;
@@ -1196,6 +1196,9 @@ async function connect(providerId,{completed=null,switchWallet=false}={}) {
     try{await nativeHandoff.begin(view,{switchWallet});}catch{if(token===generation)clearWallet('nativeSameTabFailed');}return;
   }
   const hosted=providerId===walletProviderID;
+  // Public native never falls back automatically; use the original UTXOS
+  // provider only from the separately labeled, explicit user choice.
+  if(hosted&&publicPreprod&&legacyWallet!==true){clearWallet('googleFailed');return;}
   let providers;
   try{providers=native?{[nativePublicWalletId]:nativeHandoff.provider(completed)}:hosted?{[walletProviderID]:getHostedWalletProvider()}:window.cardano;}
   catch{if(native)void nativeHandoff.revoke(completed);if(token===generation)clearWallet(native?'nativeSameTabFailed':'googleFailed');return;}

@@ -159,7 +159,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted,lega
   }
   if(legacyButton)legacyButton.onclick=()=>{
     if(!legacyHosted||legacyButton.hidden||legacyButton.disabled||legacyState!=='ready'||state==='connecting'||state==='nativeSameTabReturning')return;
-    selected=t('nativeLegacyChoice');void connect(legacyHosted.id);
+    selected=t('nativeLegacyChoice');void connect(legacyHosted.id,{legacyWallet:true});
   };
   async function prepareHostedChoice() {
     if (!hosted || !hostedButton || hostedState==='loading' || hostedState==='ready') return;
