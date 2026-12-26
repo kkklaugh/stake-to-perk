@@ -107,11 +107,11 @@ for(const period of [periodTest,periodNormal]){
  now=view.paidUntil+1000;assert.equal((await account.access(chainRecord,shop.id,member.identity)).length,0);
  // API fixture uses real quote and witnessed assembly, CAS reservation, versioned
  // status, and mixed legacy row inspection; no v1 row may be charged by new keeper.
- let stored=chainRecord,rev=0,sequence=0;
+ let stored=chainRecord,rev=0,sequence=0,allowV2Enrollment=true;
  const tickets=new Map(),apiDependencies={
    accounting:account,manualBlocks:()=>false,read:async()=>({state:stored,version:rev}),
    write:async(v,next)=>{if(v!==rev)return false;assert(validAutopayRows(next.autopayVaults));stored=next;rev++;return true;},
-   retryDelay:async()=>{},clock:()=>now,mac,allowsPayPortfolio:()=>true,
+   retryDelay:async()=>{},clock:()=>now,mac,allowsPayPortfolio:()=>true,enrollmentAllowed:()=>allowV2Enrollment,
    open:(_purpose,ticket)=>tickets.get(ticket),seal:(_purpose,claims)=>{const key=String(++sequence);tickets.set(key,claims);return key;},
    reply:body=>({http:200,...body}),reject:(code,http=400)=>({http,code})
  };
@@ -134,11 +134,14 @@ for(const period of [periodTest,periodNormal]){
  await mine(legacy,{preview:oldTicket.preview,summary:oldOpen,state:oldState},legacyMember);height+=7;
  assert.equal((await api('status',{vaultId:oldOpen.vaultId},'https://fixture.test')).recoveryReceipt.scheme,'dyad-autopay-v1');
  assert.equal((await api('charge-quote',{wallet:keeper.snapshot,vaultId:oldOpen.vaultId},'https://fixture.test')).code,'autopay-not-spendable');
+ allowV2Enrollment=false;
+ assert.equal((await api('terms',{},'https://fixture.test')).enrollmentOpen,false);
  const oldCancel=await api('cancel-quote',{wallet:legacyMember.snapshot,vaultId:oldOpen.vaultId},'https://fixture.test');
  assert.equal(oldCancel.http,200);assert.equal(oldCancel.scheme,'dyad-autopay-v1');assert.equal(oldCancel.refundLovelace,'9000000');
  const oldCancelAssemble=await api('assemble',{ticket:oldCancel.ticket,witness:legacyMember.witness(oldCancel.txHash)},'https://fixture.test');
  assert.equal(oldCancelAssemble.http,200);
  // A separately scoped actual v2 open/assemble uses no prior reservation.
+ allowV2Enrollment=true;
  const freshShop={...shop,id:'cd'.repeat(16)};
  stored={...stored,shops:[shop,freshShop]};
  const newer={...legacyInput,shop:freshShop.id};
@@ -150,6 +153,21 @@ for(const period of [periodTest,periodNormal]){
  const freshSigned=await api('assemble',{ticket:freshOpen.ticket,witness:newMember.witness(freshOpen.txHash)},'https://fixture.test');
  assert.equal(freshSigned.http,200);assert.equal(freshSigned.recoveryReceipt.scheme,memberFeeScheme);
  assert.equal(stored.autopayVaults.at(-1).scheme,memberFeeScheme);
+ // Once V3 public UI is exposed, existing V2 renewals remain permitted;
+ // only new V2 enrollment is closed. Use exact synthetic V2 ledger state.
+ const freshTicket=tickets.get(freshOpen.ticket),freshBody=cst.Transaction.fromCbor(freshSigned.signedCbor).body();
+ const freshVault=freshBody.outputs().find(o=>o.toCore().address===live.terms.scriptAddress);
+ const freshState=decodeVault(freshVault.datum().asInlineData().toCbor(),period,memberFeeScheme);
+ await mine(live,{preview:freshTicket.preview,summary:freshOpen,state:freshState},newMember);height+=7;
+ allowV2Enrollment=false;
+ assert.equal((await api('terms',{},'https://fixture.test')).enrollmentOpen,false);
+ assert.equal((await api('open-quote',newer,'https://fixture.test')).code,'autopay-enrollment-paused');
+ now=freshState.firstDue+1000;
+ const existingRenew=await api('charge-quote',{wallet:keeper.snapshot,vaultId:freshOpen.vaultId},'https://fixture.test');
+ assert.equal(existingRenew.http,200);
+ const renewSigned=await api('assemble',{ticket:existingRenew.ticket,witness:keeper.witness(existingRenew.txHash)},'https://fixture.test');
+ assert.equal(renewSigned.http,200);
+
 
  console.log('member-fee real local Plutus',period,terms.policy,'settlement fee',String(fee),'exact merchant credit/refund, collateral only, confirmed access and fail-closed fee evidence OK');
 }

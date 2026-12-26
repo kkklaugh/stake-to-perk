@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
-import {v3Terms,v3Status} from '../extras/v2.pay-wallet.mjs';
-import {V3_POLICY,V3_SCRIPT,V3_KEEPER} from '../extras/v2.pay-wallet-ledger.mjs';
+import {v3Terms,v3Status,bindPayWalletV3} from '../extras/v2.pay-wallet.mjs';
+import {V3_POLICY,V3_SCRIPT,V3_KEEPER,reviewedPayWalletPin,pinnedV3Terms} from '../extras/v2.pay-wallet-ledger.mjs';
 import {WalletSession} from '../client/wallet.mjs';
-const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:false,periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000',policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER};
+const stageOrigin='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
+const publicOrigin='https://stake-to-perk-preprod.vercel.app';
+const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:false,periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000',policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER,sharedFloorLovelace:'2000000',confirmationBlocks:6};
 const mandate={shop:'a'.repeat(32),merchantName:'Example studio',tier:'sPro',paidTier:'sPlus',lovelace:'3000000',nonce:'1',state:'active',enabled:true,eligible:true,paidUntil:1900000000000,nextDue:1900000000000};
 const status={network:'preprod',scheme:terms.scheme,policy:terms.policy,walletId:'b'.repeat(64),state:'open',confirmed:true,balanceLovelace:'22000000',minimumStateLovelace:'5000000',spendableLovelace:'17000000',mandates:[mandate]};
-assert(v3Terms(terms));for(const x of [{uiEnabled:false},{scheme:'dyad-autopay-member-fee-v2'},{periodMs:300000},{network:'mainnet'},{policy:'legacy'}])assert.equal(v3Terms({...terms,...x}),false);
+assert(v3Terms(terms));assert(reviewedPayWalletPin(stageOrigin));assert(pinnedV3Terms(terms,stageOrigin));for(const url of [publicOrigin,publicOrigin+'/v2',stageOrigin+'.evil.example',stageOrigin.replace('https:','http:'),'https://dyadprotocol.com/','https://'+new URL(stageOrigin).hostname+':444/']){assert.equal(reviewedPayWalletPin(url),null);assert(!pinnedV3Terms(terms,url));}assert(!pinnedV3Terms({...terms,policy:'314dcd30549f97de5d93d15cbd559597d425fcc314efc4175e86e83b'},stageOrigin));
+// Mock only the hidden UI containers; public must not read terms or latch even
+// when the hypothetical server would claim Preview policy and write enabled.
+let requests=0;const container={hidden:true},dialog={open:false,addEventListener(){}};const previousLocation=globalThis.location,previousDocument=globalThis.document;try{globalThis.document={getElementById:id=>id==='pay-smart-wallet'?container:dialog};for(const origin of [publicOrigin,stageOrigin+'.evil.example','https://dyadprotocol.com']){globalThis.location={href:origin+'/v2'};const ui=bindPayWalletV3({request:async()=>{requests++;return {...terms,writesEnabled:true}},context:()=>null,language:()=>1,refresh:()=>{},connect:()=>{}});await ui.readTerms();assert(!ui.enabled());assert(container.hidden);}}finally{if(previousLocation===undefined)delete globalThis.location;else globalThis.location=previousLocation;if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;}assert.equal(requests,0);for(const x of [{uiEnabled:false},{scheme:'dyad-autopay-member-fee-v2'},{periodMs:300000},{network:'mainnet'},{policy:'legacy'}])assert.equal(v3Terms({...terms,...x}),false);
 assert.equal(v3Status(status,terms),status);
 const firstMandate={...mandate,paidTier:null,paidUntil:null,eligible:false,state:'pending'};
 assert(v3Status({...status,mandates:[firstMandate]},terms));

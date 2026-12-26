@@ -1,7 +1,7 @@
 import {discoverWallets,walletCoinValue} from '/wallet.mjs';
 import {displayWalletAddress} from '/wallet-address.mjs';
 
-export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
+export function walletControls({session,connect,disconnect,recheck,t,hosted,legacyHosted}) {
   const get = id=>document.getElementById(id);
   const widget = get('wallet-widget');
   const trigger = get('wallet-toggle');
@@ -23,6 +23,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
 
   function name(id) {
     if(id===hosted?.id) return t('googleName');
+    if(id===legacyHosted?.id)return 'UTXOS';
     return discoverWallets(window.cardano).find(wallet=>wallet.id===id)?.name || id;
   }
   function number(value) {
@@ -117,7 +118,10 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
       };
       return button;
     }));
-    if (!providers.length) {
+    if(legacyHosted){
+      const legacy=document.createElement('button');legacy.type='button';legacy.className='wallet-choice';legacy.textContent='UTXOS · Legacy';legacy.onclick=async()=>{if(await legacyHosted.prepare())void connect(legacyHosted.id);};choices.append(legacy);
+    }
+    if (!providers.length&&!legacyHosted) {
       const empty=document.createElement('p');
       empty.className='wallet-no-extension';
       empty.textContent=t('missing');

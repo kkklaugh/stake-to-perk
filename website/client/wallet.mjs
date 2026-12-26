@@ -61,7 +61,7 @@ export class WalletSession {
     await this.snapshot(options);
     if (this.current !== active) throw new Error("Wallet changed. Reconnect.");
     // Explicit second user action only, CIP-30 returns a witness set.
-    return active.api.signTx(tx, true);
+    return active.id==='dyad-native'?active.api.signTx(tx,true,options):active.api.signTx(tx,true);
   }
 }
 

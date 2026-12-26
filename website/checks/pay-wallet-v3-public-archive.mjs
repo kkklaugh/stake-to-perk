@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';import {publicV3PrivateArchive} from '../keeper/pay-wallet-v3-public-archive.mjs';
+const ns='ab'.repeat(16),journalKey='dyad-private-keeper/v3-public-v1/public/'+ns+'/journal-v1.json',map=new Map();
+let wrong=false,corrupt=false;
+const provider={put:async(n,b,opt)=>{assert.equal(opt.access,'private');assert.equal(opt.allowOverwrite,false);if(map.has(n))throw Error('collision');map.set(n,b);},get:async n=>({statusCode:200,stream:new Response(corrupt?'bad':map.get(n)).body,blob:{url:'https://fixture.'+(wrong?'public':'private')+'.blob.vercel-storage.com/'+n,pathname:n}})};
+const opts={provider,storeId:'store_fixture123',oidcToken:'fixture',backupKeyHex:'cd'.repeat(32),journalKey,forbiddenStoreIds:['store_v2fixture','store_catalogfixture','store_stagefixture']},save=publicV3PrivateArchive(opts);
+const state={journalNamespace:ns,pending:{phase:'reserved',hash:'11'.repeat(32),cbor:'deadbeef'}};
+assert.equal(await save({version:'fixture',state,scope:journalKey,fence:1}),true);assert.ok(![...map.values()][0].includes('deadbeef'));
+await assert.rejects(()=>save({version:'fixture',state,scope:journalKey,fence:1}),/collision/);
+wrong=true;await assert.rejects(()=>save({version:'fixture',state,scope:journalKey,fence:2}));wrong=false;
+corrupt=true;await assert.rejects(()=>save({version:'fixture',state,scope:journalKey,fence:3}));
+assert.throws(()=>publicV3PrivateArchive({...opts,storeId:'store_v2fixture'}));assert.throws(()=>publicV3PrivateArchive({...opts,forbiddenStoreIds:['store_v2fixture','store_v2fixture','store_v2fixture']}));
+console.log('future public V3 immutable independent private archive scope/digest/AEAD, collision/public/corrupt fail-closed PASS');

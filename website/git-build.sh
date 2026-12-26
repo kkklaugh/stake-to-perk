@@ -18,12 +18,18 @@ node checks/partner-api.mjs
 node checks/evergreen-pay.mjs
 
 node checks/autopay-scope.mjs
+node checks/pay-wallet-v3-public-scope.mjs
 node checks/autopay-keeper.mjs
 node checks/autopay-health.mjs
 
 node --experimental-transform-types checks/autopay-member-fee.mjs
 
 node checks/v2-member-fee.mjs
+node checks/autopay-funding.mjs
+node checks/wallet-preparation-api.mjs
+node checks/wallet-preparation-ledger.mjs
+node checks/wallet-preparation-ui.mjs
+node --experimental-transform-types .work/off-chain/wallet-preparation.mjs
 node checks/v3-pay-wallet-ui.mjs
 node checks/v3-pay-wallet-actions.mjs
 node checks/v3-pay-wallet-ledger.mjs
@@ -31,3 +37,14 @@ node checks/v3-pay-wallet-ledger.mjs
 node --experimental-transform-types checks/pay-wallet-v3.mjs
 node --experimental-transform-types checks/pay-wallet-v3-adversarial.mjs
 node --experimental-transform-types checks/pay-wallet-v3-recovery.mjs
+
+node --experimental-transform-types checks/pay-wallet-v3-acceptance.mjs
+node --experimental-transform-types checks/pay-wallet-v3-journal.mjs
+node checks/pay-wallet-v3-library-archive.mjs
+node checks/pay-wallet-v3-public-archive.mjs
+node checks/pay-wallet-v3-public-postgres.mjs
+node --experimental-transform-types checks/pay-wallet-v3-public-recurring.mjs
+
+# Native Google wallet is isolated Preprod acceptance only; keep its independent signer fixtures
+# and browser artifact compiling with every reviewed unified build.
+(cd google-src && node src/native/check.mjs && node src/native/build.mjs)

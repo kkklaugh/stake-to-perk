@@ -106,6 +106,48 @@ const charge=await live.quote('charge',{wallet:keeper.snapshot(),latest:await la
 const chargeFee=BigInt(charge.summary.feeLovelace);
 await assert.rejects(async()=>live.quote('charge',{wallet:owner.snapshot(),latest:await latest(),head:await live.clock(),shop:shop.id,nonce:'0'}),e=>e.code==='wallet-keeper');
 const oldState=await latest();
+// Separate synthetic public route state demonstrates the same catalog CAS
+// logic under ready -> exact processing-known -> archived health. No actual
+// public pin, host, secret or provider is used.
+let publicCatalog=structuredClone(catalog),publicVersion=0;
+const baseReadyJournalVersion='11111111-1111-4111-8111-111111111111',processingJournalVersion='22222222-2222-4222-8222-222222222222';
+const readyHealth={status:'ready',fence:2,deploymentSha:'41'.repeat(20),namespace:'42'.repeat(16),journalNamespace:'43'.repeat(16),submitUntil:now+600000,observedAt:now,journalVersion:baseReadyJournalVersion,intent:null};
+let publicHealth=readyHealth;
+const publicCfg={mode:'public',uiEnabled:true,writesEnabled:true,chargesEnabled:true,publicHealthRead:async()=>publicHealth};
+const publicApi=createPayWalletApi({walletChain:live,accounting:account,legacyBlocks:async()=>false,
+ read:async()=>({state:structuredClone(publicCatalog),version:publicVersion}),
+ write:async(v,next)=>{if(v!==publicVersion)return false;publicCatalog=structuredClone(next);publicVersion++;return true;},
+ retryDelay:async()=>{},clock:()=>now,seal:(_purpose,claim)=>{const key=String(++ticketId);tickets.set(key,claim);return key;},
+ open:(_purpose,ticket,origin)=>{const c=tickets.get(ticket);return c?.origin===origin?c:null;},
+ reply:(x,status=200)=>({status,...x}),reject:(code,status=400)=>({status,code}),allowsPayPortfolio:()=>true,config:publicCfg,keeperNamespace:readyHealth.namespace});
+const publicArgs={wallet:keeper.snapshot(),walletId,shop:shop.id,nonce:'0'},publicOrder=await publicApi('charge-quote',publicArgs,origin,true);
+assert.equal(publicOrder.status,200);assert.equal(tickets.get(publicOrder.ticket).publicHealth.fence,readyHealth.fence);assert.equal(tickets.get(publicOrder.ticket).publicHealth.readyJournalVersion,baseReadyJournalVersion);assert.equal(publicVersion,0);
+const publicCheck={ticket:publicOrder.ticket,txHash:publicOrder.txHash,phase:'before-sign'};
+assert.notEqual((await publicApi('charge-check',publicCheck,origin,true)).status,200); // not processing-known yet
+const publicIntent={walletId,txHash:publicOrder.txHash,sourceVaultRef:publicOrder.sourceVaultRef,shop:shop.id,nonce:'0',revision,baseReadyJournalVersion,phase:'prepared'};
+const knownHealth={...readyHealth,journalVersion:processingJournalVersion,status:'processing-known',intent:publicIntent};publicHealth=knownHealth;
+assert.equal((await publicApi('charge-check',publicCheck,origin,true)).status,200);
+assert.equal((await publicApi('charge-quote',publicArgs,origin,true)).status,503); // no unrelated new intent
+assert.equal((await publicApi('topup-quote',{wallet:owner.snapshot(),walletId,lovelace:'1000000'},origin)).status,503);
+assert.equal((await publicApi('cancel-quote',{wallet:owner.snapshot(),walletId,shop:shop.id,nonce:'0'},origin)).status,200); // owner recovery not health-gated
+assert.notEqual((await publicApi('charge-check',{...publicCheck,phase:'before-submit'},origin,true)).status,200);
+assert.notEqual((await publicApi('assemble',{ticket:publicOrder.ticket,witness:keeper.witness(publicOrder.txHash)},origin,true)).status,200);assert.equal(publicVersion,0);
+publicHealth={...knownHealth,fence:3};assert.notEqual((await publicApi('charge-check',publicCheck,origin,true)).status,200);
+publicHealth={...knownHealth,intent:{...publicIntent,baseReadyJournalVersion:'33333333-3333-4333-8333-333333333333'}};assert.notEqual((await publicApi('charge-check',publicCheck,origin,true)).status,200);
+publicHealth={...knownHealth,intent:{...publicIntent,txHash:'ef'.repeat(32)}};assert.notEqual((await publicApi('charge-check',publicCheck,origin,true)).status,200);
+publicHealth=null;assert.notEqual((await publicApi('charge-check',publicCheck,origin,true)).status,200);
+assert.equal((await publicApi('cancel-quote',{wallet:owner.snapshot(),walletId,shop:shop.id,nonce:'0'},origin)).status,200);
+publicCfg.chargesEnabled=false;assert.equal((await publicApi('keeper-vaults',{},origin,true)).status,200);assert.equal((await publicApi('keeper-vaults',{},origin,false)).status,404);publicCfg.chargesEnabled=true;
+publicHealth={...knownHealth,intent:{...publicIntent,phase:'signed'}};
+const publicAssembled=await publicApi('assemble',{ticket:publicOrder.ticket,witness:keeper.witness(publicOrder.txHash)},origin,true);
+assert.equal(publicAssembled.status,200);assert.equal(publicVersion,1);
+assert.notEqual((await publicApi('charge-check',{...publicCheck,phase:'before-submit'},origin,true)).status,200);
+publicHealth={...knownHealth,intent:{...publicIntent,phase:'archived'}};
+const archivedCheck=await publicApi('charge-check',{...publicCheck,phase:'before-submit'},origin,true);assert.equal(archivedCheck.status,200);assert.equal(archivedCheck.reservation,'reserved');assert.equal(publicVersion,1);
+publicHealth=null;assert.notEqual((await publicApi('charge-check',{...publicCheck,phase:'before-submit'},origin,true)).status,200);
+assert.equal(publicVersion,1);
+console.log('Future public keeper health READY->exact processing prepared/signed/archived, new work denial, owner exit and read-only bootstrap passed.');
+
 const apiOrder=await api('charge-quote',{wallet:keeper.snapshot(),walletId,shop:shop.id,nonce:'0'},origin,true);assert.equal(apiOrder.status,200);
 const checkArgs={ticket:apiOrder.ticket,txHash:apiOrder.txHash,phase:'before-sign'};
 const beforeSign=await api('charge-check',checkArgs,origin,true);
@@ -240,3 +282,22 @@ for(const sha of [undefined,'bad','f'.repeat(39),'F'.repeat(40)]){const denied=a
 const productionLike=await router(deploymentSha,false)(routeRequest());assert.equal(productionLike.status,503);assert.equal(productionLike.headers.get('x-dyad-v3-deployment-sha'),null);
 assert.equal(writes,0);
 console.log('V3 authenticated keeper actual request-router deployment SHA attestation, invalid/missing SHA, wrong token/origin, non-V3 scope denied, no writes.');
+
+
+// Public V3 maintenance UI closes new V2 enrollment while existing V2 keeper
+// directory and distinct old credentials remain usable. The real V1/V2
+// cancellation/renewal fixture separately assembles under enrollment closed.
+const oldTerms={scheme:'dyad-autopay-member-fee-v2',policy:'66'.repeat(28),periodMs:2592000000,testMode:false};
+const maintenanceRouter=createEvergreen({store:{read:async()=>({state:emptyEvergreen(),version:0}),write:async()=>{throw Error('no write');}},
+ secret:Buffer.alloc(32,8),chain:{},verifyProof:()=>false,clock:()=>now,
+ autopayFactory:()=>({terms:oldTerms}),keeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='old-fixture-token',enrollmentAllowed:()=>true,
+ walletFactory:()=>live,walletConfig:{mode:'public',uiEnabled:true,writesEnabled:false,chargesEnabled:false,publicHealthRead:async()=>null},
+ walletKeeperAccess:req=>req.headers.get('x-dyad-keeper-token')==='new-fixture-token',walletDeploymentSha:deploymentSha});
+const v2Terms=await maintenanceRouter(new Request(fixtureOrigin+'/api/v2/autopay/terms'));assert.equal((await v2Terms.json()).enrollmentOpen,false);
+const v3Terms=await maintenanceRouter(new Request(fixtureOrigin+'/api/v3/pay-wallet/terms'));const v3Maintenance=await v3Terms.json();assert.equal(v3Maintenance.uiEnabled,true);assert.equal(v3Maintenance.writesEnabled,false);
+const oldDir=token=>new Request(fixtureOrigin+'/api/v2/autopay/keeper-vaults',{method:'POST',headers:{'content-type':'application/json',origin:fixtureOrigin,'x-dyad-keeper-token':token},body:'{}'});
+assert.equal((await maintenanceRouter(oldDir('old-fixture-token'))).status,200);
+assert.equal((await maintenanceRouter(oldDir('new-fixture-token'))).status,404);
+assert.equal((await maintenanceRouter(routeRequest('new-fixture-token'))).status,200);
+assert.equal((await maintenanceRouter(routeRequest('old-fixture-token'))).status,404);
+console.log('Existing V2 keeper directory remains available under V3 maintenance; separate capabilities, V2 enrollment closed, V3 public writes paused.');

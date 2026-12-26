@@ -1,6 +1,11 @@
 import {Serialization} from '@cardano-sdk/core';
 import {assertAutopayQuoteRisk} from './autopay-assemble-guard.mjs';
-const pin={scheme:'dyad-pay-wallet-v3',network:'preprod',policy:'442f43d96203395fbaa384afbfbea147434901db7ff9b75811d367b4',scriptAddress:'addr_test1wpzz7s7evgpnjha65wz2l0a759r5xjgpmdllnd6cz8fk0dq62t8l3',keeperPayment:'3c3a9145f59b5b57d597ce1f680006335bded2d09f69b3d76c4ac380',periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000',sharedFloorLovelace:'2000000',confirmationBlocks:6};
+import {payWalletPreviewOrigin,payWalletPublicOrigin,payWalletTermFields,reviewedPreviewPayWalletPin,reviewedPublicPayWalletPin,validReviewedPublicPayWalletPin} from './pay-wallet-v3-pins.mjs';
+function pinForActualOrigin(origin=globalThis.location?.origin??payWalletPreviewOrigin){
+ const chosen=origin===payWalletPreviewOrigin?reviewedPreviewPayWalletPin:origin===payWalletPublicOrigin&&validReviewedPublicPayWalletPin(reviewedPublicPayWalletPin)?reviewedPublicPayWalletPin:null;
+ if(!chosen)throw Error('Unreviewed smart wallet origin/policy');
+ return {...payWalletTermFields,policy:chosen.policy,scriptAddress:chosen.scriptAddress,keeperPayment:chosen.keeperPayment};
+}
 const fail=()=>{throw Error('Smart wallet authorization differs from reviewed intent');};
 const require=x=>{if(!x)fail();};
 const hex=(v,n)=>typeof v==='string'&&new RegExp('^[0-9a-f]{'+n+'}$').test(v);
@@ -15,11 +20,11 @@ function state(d){const f=fields(d,6),list=f.get(4).asList();require(list&&list.
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const ref=i=>i.transactionId()+'#'+i.index().toString();
 const plain=o=>!o.amount().multiasset()?.size&&!o.datum()&&!o.scriptRef();
-export function assertPinnedPayWalletV3Terms(terms){for(const [k,v] of Object.entries(pin))require(terms?.[k]===v);return true;}
+export function assertPinnedPayWalletV3Terms(terms,origin){const pin=pinForActualOrigin(origin);for(const [k,v] of Object.entries(pin))require(terms?.[k]===v);return true;}
 // priorLedger must come from independent current Preprod index proof, not quote.
 // datumCbor is exact inline datum bytes from ledger; refuse unknown/missing proof.
-export function assertPayWalletV3Quote({quote,terms,intent,wallet,payerAddress,priorLedger}){
- assertPinnedPayWalletV3Terms(terms);assertAutopayQuoteRisk(quote,payerAddress,wallet.utxos);
+export function assertPayWalletV3Quote({quote,terms,intent,wallet,payerAddress,priorLedger},origin){
+ const pin=pinForActualOrigin(origin);assertPinnedPayWalletV3Terms(terms,origin);assertAutopayQuoteRisk(quote,payerAddress,wallet.utxos);
  require(quote.scheme===pin.scheme&&quote.policy===pin.policy&&quote.network==='preprod'&&quote.action===intent.action&&hex(quote.walletId,64)&&/^00[0-9a-f]{112}$/.test(wallet.changeAddress)&&wallet.networkId===0);
  const tx=Serialization.Transaction.fromCbor(quote.unsignedCbor),body=tx.body(),unit=pin.policy+quote.walletId,action=intent.action,opening=action==='open',closing=action==='close',fee=body.fee();
  require(tx.isValid()&&!tx.auxiliaryData()&&!body.auxiliaryDataHash()&&tx.getId()===quote.txHash&&body.ttl()===quote.expiresAtSlot&&body.validityStartInterval()===quote.validFromSlot&&body.ttl()-body.validityStartInterval()===90&&

@@ -1,7 +1,7 @@
 import {createHmac,timingSafeEqual} from 'node:crypto';
-import {deserializeAddress} from '@meshsdk/core';
+import {deserializeAddress,TxBuilder,certificate,validity} from '@meshsdk/core';
 import {hybridAddress,stakeAddress} from '../src/subscription.ts';
-import {assembleWalletWitness,createKoiosPreprodReads} from '../worker-beta/unsigned-preprod.ts';
+import {assembleWalletWitness,createKoiosPreprodReads,decodeWallet,verifiedJoinInputs} from '../worker-beta/unsigned-preprod.ts';
 import {buildPay} from '../worker-beta/pay-preprod.ts';
 import {buildEvergreenExit,buildEvergreenJoin} from '../worker-beta/evergreen-preprod.ts';
 import {decimal,getTier,hash28,hash32,index,isSelf,network,version,walletIdentity,historicalPoolRate,activationQuote,tiers,evaluateEligibility,stakeMarkerAmount,validTierLovelace} from './evergreen-policy.mjs';
@@ -421,6 +421,22 @@ export function evergreenChain(fetcher=fetch, clock=Date.now, secret=null) {
           outputs[0].value!==expected.lovelace || tx.outputs.some(row=>
             row.payment_addr?.bech32!==recipient && paymentAt(row.payment_addr?.bech32)!==member.payment)) return {status:'unverified'};
       return {status:'confirmed',confirmedAt:tx.tx_timestamp*1000};
+    },
+    // Native wallet creator quote is intentionally separate from legacy v1
+    // bundled runtime (which has incompatible/unbounded TTL assumptions).
+    async nativeStake(wallet,action){
+      if(!['register','delegate'].includes(action))throw Error('stake-action');
+      const payer=await decodeWallet(wallet,true),owner=walletIdentity(wallet.changeAddress);
+      if(!owner||payer.paymentHash!==owner.payment||payer.stakeHash!==owner.stake)throw Error('wallet-address');
+      const reward=stakeAddress(owner.stake),head=await tip();
+      const [account,blocks,params,verified]=await Promise.all([query('account_info',{_stake_addresses:[reward]}),query('blocks?limit=1'),chain.protocol(head.epoch),verifiedJoinInputs(chain,payer,'')]);
+      if(account.length>1||account.length===1&&(account[0].stake_address!==reward||!['registered','deregistered','not registered'].includes(account[0].status))||Boolean(account[0]?.status==='registered')!==(action==='delegate')||blocks.length!==1||!pool.test(blocks[0].pool))throw Error('stake-account');
+      const poolId=blocks[0].pool,inputs=verified.filter(u=>u.output.address===payer.address),expiresAtSlot=head.slot+120;
+      if(!inputs.length)throw Error('no-funds');
+      const cert=action==='register'?certificate.stakeVoteRegistrationAndDelegation({stake:reward,pool:poolId,drep:'alwaysAbstain'}):certificate.stakeAndVoteDelegation({stake:reward,pool:poolId,drep:'alwaysAbstain'});
+      const built=await new TxBuilder({network:'preprod',params,evaluator:null}).build([validity({invalidHereafter:expiresAtSlot}),cert],{payer:{changeAddress:payer.address,utxos:inputs}});
+      if(!built.outputs.length||built.outputs.some(o=>o.address!==payer.address))throw Error('stake-output');
+      return {network,action:'stake',creatorAction:action,pool:poolId,unsignedCbor:built.tx,txHash:built.txHash,feeLovelace:String(built.fee),expiresAtSlot};
     },
     async exit(wallet,hash,outputIndex) {
       const tx = (await txInfo([hash])).get(hash);

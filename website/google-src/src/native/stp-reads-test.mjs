@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {Cardano} from '@cardano-sdk/core';
+import {createNativeStpReads} from './stp-reads.mjs';
+const merchant='00'+'33'.repeat(28)+'44'.repeat(28),owner='00'+'11'.repeat(28)+'22'.repeat(28),h='55'.repeat(32),shop='aa'.repeat(16),pool=Cardano.PoolId.fromKeyHash('66'.repeat(28)),bech=x=>Cardano.Address.fromBytes(x).toBech32();
+const head={epoch:10,height:1000,slot:500000};let wrongGenesis=false, enabled=true,fee=false, wrongPool=false;
+const marker=['dyad-evergreen-v1','preprod',merchant.slice(2,58),merchant.slice(58),'sPlus','instant-v1','10','1200','0','ab'.repeat(32)];
+const fetcher=async(path,init)=>{if(path==='/api/native-wallet/stp-terms')return Response.json({listings:[{id:shop,name:"Fixture",stakeRecipientAddress:merchant,activationFee:fee,offers:[{id:'sPlus',enabled,lovelace:'10000000'}]}]});const u=new URL(path),k=u.pathname.split('/').at(-1),body=init?.body?JSON.parse(init.body):{};
+ if(k==='genesis')return Response.json([{networkmagic:wrongGenesis?2:1}]);
+ if(k==='account_info')return Response.json([{stake_address:body._stake_addresses[0],status:'registered',delegated_pool:pool}]);
+ if(k==='epoch_params')return Response.json([{epoch_no:10,key_deposit:'2000000'}]);
+ if(k==='pool_info')return Response.json([{pool_id_bech32:pool,pool_status:wrongPool?'retired':'registered'}]);
+ if(k==='tx_info')return Response.json([{tx_hash:h,block_height:900,plutus_contracts:[],collateral_inputs:[],collateral_output:null,native_scripts:[],metadata:{674:{msg:marker}},inputs:[{payment_addr:{bech32:bech(owner)}}],outputs:[{tx_index:0,payment_addr:{bech32:bech('00'+owner.slice(2,58)+merchant.slice(58))},value:'10000000',asset_list:[]}]}]);
+ throw Error(k);
+};
+const reads=createNativeStpReads({fetcher,clock:()=>1000000});assert.deepEqual(await reads.merchantLookup(shop,'sPlus',marker,head,{coinsPerUtxoSize:4310}),{merchantAddress:merchant,principalLovelace:'10000000',activationLovelace:'0',merchantName:'Fixture'});
+assert.deepEqual(await reads.stakeAccount(owner.slice(58),head,pool),{registered:true,poolId:pool,keyDeposit:'2000000'});
+assert.deepEqual(await reads.positionLookup({txHash:h,outputIndex:0,principalLovelace:'10000000'},owner,head),{merchantAddress:merchant});
+wrongGenesis=true;await assert.rejects(reads.merchantLookup(shop,'sPlus',marker,head,{}));wrongGenesis=false;enabled=false;await assert.rejects(reads.merchantLookup(shop,'sPlus',marker,head,{}));enabled=true;wrongPool=true;await assert.rejects(reads.stakeAccount(owner.slice(58),head,pool));await assert.rejects(reads.positionLookup({txHash:h,outputIndex:1,principalLovelace:'10000000'},owner,head));console.log('native STP independent read shape fixtures: pass');

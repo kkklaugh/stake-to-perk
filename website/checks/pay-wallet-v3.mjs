@@ -1,7 +1,9 @@
 // Offline real Mesh Plutus evaluation with synthetic Ed25519 witnesses and
 // an in-memory ledger/index. Never calls a network provider or submit endpoint.
 import assert from 'node:assert/strict';
-import {createHmac,generateKeyPairSync,sign} from 'node:crypto';
+import {publicV3Initial,recurringV3Tick} from '../keeper/pay-wallet-v3-public-recurring.mjs';
+import {V3,keeperAddress,guardCharge,checkChargeAuthorization,runV3Cycle,newJournalV3,configV3,exactWitness} from '../keeper/pay-wallet-v3-keeper.mjs';
+import {createHmac,generateKeyPairSync,sign,randomUUID} from 'node:crypto';
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
 import {cst,DEFAULT_PROTOCOL_PARAMETERS,DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST,TxBuilder}
  from '../../off-chain/node_modules/@meshsdk/core/dist/index.js';
@@ -14,7 +16,7 @@ const keyHash=b=>Buffer.from(blake2b(b,{dkLen:28})).toString('hex');
 const ledger=new Map(),history=[];
 const ref=(h,i)=>h+'#'+i;
 function wallet(seed,amounts){
-  const {privateKey,publicKey}=generateKeyPairSync('ed25519'),raw=publicKey.export({type:'spki',format:'der'}).subarray(-32),identity={payment:keyHash(raw),stake:seed.repeat(28)},address=addr(identity);
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519'),raw=publicKey.export({type:'spki',format:'der'}).subarray(-32),identity={payment:keyHash(raw),stake:seed==='22'?keyHash(raw):seed.repeat(28)},address=addr(identity);
   for(const [i,value] of amounts.entries())ledger.set(ref(seed.repeat(32),i),{input:{txHash:seed.repeat(32),outputIndex:i},output:{address,amount:[{unit:'lovelace',quantity:value}]}});
   const snapshot=()=>({networkId:0,changeAddress:'00'+identity.payment+identity.stake,utxos:[...ledger.values()].filter(u=>u.output.address===address&&u.output.amount.length===1).map(({input,output})=>cst.TransactionUnspentOutput.fromCore([{txId:input.txHash,index:input.outputIndex},{address,value:{coins:BigInt(output.amount[0].quantity)}}]).toCbor())});
   return {identity,address,snapshot,witness:h=>'a10081825820'+raw.toString('hex')+'5840'+sign(null,Buffer.from(h,'hex'),privateKey).toString('hex')};
@@ -63,6 +65,18 @@ async function mine(packet,signer,chain=live){
 const betaKey='3c3a9145f59b5b57d597ce1f680006335bded2d09f69b3d76c4ac380';
 const betaPin=payWalletPolicyFor(betaKey),beta=createPayWalletChain({tip,mac,now:()=>now,fetcher,reads,protocolSnapshot,keeperPayment:betaKey,expectedPolicy:betaPin.policy,expectedAddress:betaPin.scriptAddress});
 assertPinnedPayWalletV3Terms(beta.terms);
+// Default reviewed public pin is null. A staging policy must never be
+// accepted by a browser actually at the canonical public or unknown origin.
+const savedLocation=Object.getOwnPropertyDescriptor(globalThis,'location');
+try {
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{origin:'https://stake-to-perk-preprod.vercel.app'}});
+ assert.throws(()=>assertPinnedPayWalletV3Terms(beta.terms));
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{origin:'https://wrong.vercel.app'}});
+ assert.throws(()=>assertPinnedPayWalletV3Terms(beta.terms));
+} finally {
+ if(savedLocation)Object.defineProperty(globalThis,'location',savedLocation);else delete globalThis.location;
+}
+
 const browserOpen=await beta.quote('open',{wallet:owner.snapshot(),head:await beta.clock(),amount:'15000000'});
 const browserArgs={quote:browserOpen.summary,terms:beta.terms,intent:{action:'open',lovelace:'15000000'},wallet:owner.snapshot(),payerAddress:owner.address,priorLedger:null};
 assert.equal(assertPayWalletV3Quote(browserArgs),true);
@@ -90,6 +104,46 @@ async function browserStep(action,args,intent){
 await browserStep('topup',{amount:'3000000'},{lovelace:'3000000'});
 await browserStep('withdraw',{amount:'2000000'},{lovelace:'2000000'});
 await browserStep('mandate',{shop,offer:shop.payOffers[0],revision},{shop:shop.id,tier:'sPlus',lovelace:'2000000',recipientAddress:shop.address});
+// Exact pinned V3 keeper quote fixture, synthetic collateral with no matching
+// private key: guard real local Plutus CBOR without touching the live test wallet.
+const collateralHash='aa'.repeat(32),collateralRef=collateralHash+'#0';
+ledger.set(collateralRef,{input:{txHash:collateralHash,outputIndex:0},output:{address:keeperAddress,amount:[{unit:'lovelace',quantity:'5000000'}]}});
+const v3Wallet={networkId:0,changeAddress:'00'+V3.keeperPayment+V3.keeperPayment,utxos:[cst.TransactionUnspentOutput.fromCore([{txId:collateralHash,index:0},{address:keeperAddress,value:{coins:5000000n}}]).toCbor()]};
+let betaLatest=(await beta.observe(browserId)).latest;
+now=betaLatest.state.mandates[0].nextDue+1000;
+const betaHead=await beta.clock(),betaMandate=betaLatest.state.mandates[0];
+const betaCharge=await beta.quote('charge',{wallet:v3Wallet,latest:betaLatest,head:betaHead,shop:shop.id,nonce:'0'});
+const guardArgs={quote:betaCharge.summary,latest:betaLatest,mandate:betaMandate,head:betaHead,collateral:{ref:collateralRef,wallet:v3Wallet}};
+assert.equal(guardCharge(guardArgs).txHash,betaCharge.summary.txHash);
+assert.throws(()=>guardCharge({...guardArgs,quote:{...betaCharge.summary,feeLovelace:'1000001'}}));
+assert.throws(()=>guardCharge({...guardArgs,quote:{...betaCharge.summary,lovelace:'3000000'}}));
+assert.throws(()=>guardCharge({...guardArgs,collateral:{ref:'bb'.repeat(32)+'#0'}}));
+assert.throws(()=>guardCharge({...guardArgs,mandate:{...betaMandate,enabled:false}}));
+assert.throws(()=>exactWitness(betaCharge.summary.unsignedCbor,betaCharge.summary.unsignedCbor,betaCharge.summary.txHash));
+const namespace='56'.repeat(16),fakeConfig={armed:false,namespace,walletId:browserId,openTxHash:browserOpen.summary.txHash,shop:shop.id,nonce:'0',collateralRef,deployment:'12'.repeat(20),until:now+3600000};
+let journal=newJournalV3(namespace),version=0,signs=0,submits=0,quotes=0;
+const journalStore={acquire:async()=>true,read:async()=>({journal:structuredClone(journal),version}),cas:async(l,v,j)=>{assert.equal(v,version);journal=structuredClone(j);return {journal:structuredClone(journal),version:++version};},archive:async()=>{throw Error('must not archive');},release:async()=>{}};
+const page={scheme:V3.scheme,policy:V3.policy,periodMs:V3.periodMs,namespace,next:null,wallets:[{walletId:browserId,openTxHash:browserOpen.summary.txHash,expiresAtSlot:browserOpen.summary.expiresAtSlot}]};
+const authorization={scheme:V3.scheme,network:V3.network,policy:V3.policy,walletId:browserId,txHash:betaCharge.summary.txHash,shop:shop.id,nonce:'0',tier:'sPlus',lovelace:'2000000',recipientAddress:betaCharge.summary.recipientAddress,revision:betaMandate.revision,sourceVaultRef:betaLatest.utxo.input,expiresAtSlot:betaCharge.summary.expiresAtSlot,validFromSlot:betaCharge.summary.validFromSlot,observedAtSlot:betaHead.slot,reservation:'unreserved'};
+assert.equal(checkChargeAuthorization(authorization,{quote:betaCharge.summary,mandate:betaMandate,latest:betaLatest,phase:'before-sign',head:betaHead,wallSlot:betaHead.slot}),true);
+assert.throws(()=>checkChargeAuthorization({...authorization,lovelace:'3000000'},{quote:betaCharge.summary,mandate:betaMandate,latest:betaLatest,phase:'before-sign',head:betaHead,wallSlot:betaHead.slot}));
+assert.throws(()=>checkChargeAuthorization(authorization,{quote:betaCharge.summary,mandate:betaMandate,latest:betaLatest,phase:'before-submit',head:betaHead,wallSlot:betaHead.slot}));
+const quoteRequest=async(action)=>{if(action==='keeper-vaults')return page;if(action==='charge-quote'){quotes++;return {...betaCharge.summary,ticket:'synthetic-only'};}if(action==='charge-check')return authorization;throw Error('unexpected assemble');};
+const cycle=(o={})=>runV3Cycle({config:fakeConfig,store:journalStore,ledger:{chain:beta,collateral:async()=>({ref:collateralRef,wallet:v3Wallet})},request:quoteRequest,verifyDeployment:async()=>true,signWitness:async()=>{signs++;throw Error('offline fixture signer deliberately not available');},submit:async()=>{submits++;throw Error('never submit');},now:()=>now,...o});
+assert.deepEqual(await cycle(),{state:'dry-run',listed:1});assert.equal(signs,0);assert.equal(quotes,0);
+await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true},verifyDeployment:async()=>false}),/v3-permission/);assert.equal(quotes,0);
+await assert.rejects(()=>cycle({request:async()=>({...page,namespace:'00'.repeat(16)})}),/v3-directory/);
+await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true}}),/fixture signer/);
+assert.equal(signs,1);assert.equal(quotes,1);assert.equal(submits,0);assert.equal(journal.pending.phase,'reserved');
+assert.equal((await cycle({config:{...fakeConfig,armed:true}})).state,'awaiting-confirmation');assert.equal(signs,1);assert.equal(quotes,1);assert.equal(submits,0);
+// Fresh fixture journal only; live one-shot reset is expressly prohibited.
+journal=newJournalV3(namespace);version=0;
+await assert.rejects(()=>cycle({config:{...fakeConfig,armed:true},request:async action=>action==='charge-check'?{...authorization,lovelace:'3000000'}:quoteRequest(action)}),/v3-authorization/);
+assert.equal(signs,1);assert.equal(submits,0);assert.equal(journal.pending.phase,'reserved');
+assert.equal((await cycle({config:{...fakeConfig,armed:true}})).state,'awaiting-confirmation');
+journal={...newJournalV3(namespace),pending:false};
+await assert.rejects(()=>cycle(),/v3-journal/);
+console.log('V3 pinned keeper exact local Plutus quote guard, fee/recipient/collateral/witness tamper, dry-run, wrong scope/deployment, interrupted signer and no retry PASS');
 await browserStep('cancel',{shop:shop.id,nonce:'0'},{shop:shop.id,nonce:'0'});
 await browserStep('close',{},{});
 const open=await live.quote('open',{wallet:owner.snapshot(),head:await live.clock(),amount:'15000000'});
@@ -109,11 +163,28 @@ await assert.rejects(async()=>live.quote('charge',{wallet:keeper.snapshot(),late
 now=add.summary.nextDue+1000;
 await assert.rejects(async()=>live.quote('charge',{wallet:owner.snapshot(),latest:await latest(),head:await live.clock(),shop:shop.id,nonce:'0'}),e=>e.code==='wallet-keeper');
 const charge=await live.quote('charge',{wallet:keeper.snapshot(),latest:await latest(),head:await live.clock(),shop:shop.id,nonce:'0'});
+// Future public recurring worker: exact local Plutus synthetic keeper only,
+ // full positive prepare/sign/assemble/archive/submit with mock network.
+const publicScope={...live.terms,origin:'https://stake-to-perk-preprod.vercel.app'},publicConfig={scope:publicScope,namespace:'12'.repeat(16),journalNamespace:'34'.repeat(16),deployment:'56'.repeat(20),enabled:true,until:now+86400000,collateralRef:'22'.repeat(32)+'#0'};
+let baseReadyVersion;let publicState=publicV3Initial(publicConfig),publicVersion=randomUUID(),publicFence=0,publicHealth=[],publicSent=0,publicSigns=0,publicArchived=0;
+const publicStore={acquire:async owner=>({owner,fence:++publicFence,until:now+180000}),read:async()=>({state:structuredClone(publicState),version:publicVersion}),cas:async(l,v,s)=>{assert.equal(v,publicVersion);publicState=structuredClone(s);return {state:structuredClone(s),version:publicVersion=randomUUID()};},publish:async(l,v,h)=>{assert.equal(v,publicVersion);assert.equal(h.fence,l.fence);publicHealth.push(h);return true;},release:async()=>{},archive:async(l,v,s)=>{assert.equal(v,publicVersion);assert.equal(s.pending.phase,'reserved');assert.equal(s.pending.cbor,publicState.pending.cbor);publicArchived++;return true;}};
+const publicPage={scheme:V3.scheme,policy:live.terms.policy,periodMs:V3.periodMs,namespace:publicConfig.namespace,next:null,wallets:[{walletId,openTxHash:open.summary.txHash,expiresAtSlot:open.summary.expiresAtSlot}]};
+const publicAuth={scheme:V3.scheme,network:'preprod',policy:live.terms.policy,walletId,txHash:charge.summary.txHash,shop:shop.id,nonce:'0',tier:'sPlus',lovelace:'2000000',recipientAddress:charge.summary.recipientAddress,revision,sourceVaultRef:charge.summary.sourceVaultRef,expiresAtSlot:charge.summary.expiresAtSlot,validFromSlot:charge.summary.validFromSlot,observedAtSlot:(await live.clock()).slot,reservation:'unreserved'};
+const publicRequest=async(action,input)=>{
+ if(action==='keeper-vaults')return publicPage;
+ if(action==='charge-quote'){assert.equal(publicHealth.at(-1).status,'ready');baseReadyVersion=publicHealth.at(-1).journalVersion;return {...charge.summary,ticket:'fixture'};}
+ if(action==='charge-check'){const h=publicHealth.at(-1);assert.equal(h.status,'processing-known');assert.equal(h.intent.txHash,charge.summary.txHash);assert.equal(h.intent.baseReadyJournalVersion,baseReadyVersion);assert.notEqual(h.journalVersion,baseReadyVersion);assert.equal(h.intent.phase,input.phase==='before-sign'?'prepared':'archived');return {...publicAuth,reservation:input.phase==='before-submit'?'reserved':'unreserved'};}
+ if(action==='assemble'){assert.equal(publicHealth.at(-1).intent.phase,'signed');const signed=await live.assemble(charge.preview,input.witness);return {scheme:V3.scheme,action:'charge',walletId,txHash:signed.txHash,signedCbor:signed.signedCbor};}
+ throw Error('unexpected');
+};
+const publicRun=(patch={})=>recurringV3Tick({config:publicConfig,store:publicStore,ledger:{chain:live,collateral:async()=>({wallet:keeper.snapshot(),ref:publicConfig.collateralRef})},request:publicRequest,signWitness:async h=>{publicSigns++;return keeper.witness(h);},submit:async(c,h)=>{assert.equal(publicHealth.at(-1).status,'unknown');assert.equal(publicState.pending.phase,'sent');assert.equal(publicState.pending.cbor,c);assert.equal(publicArchived,1);publicSent++;return h;},verifyDeployment:async()=>true,verifyStorage:async()=>true,now:()=>now,...patch});
+assert.equal(await publicRun(),'submitted');assert.equal(publicSigns,1);assert.equal(publicSent,1);
+assert.equal(await publicRun(),'awaiting-confirmation');assert.equal(publicSigns,1);assert.equal(publicSent,1);
 const chargeFee=BigInt(charge.summary.feeLovelace);
 const charged=await mine(charge,keeper);
 assert.equal(charged.body.inputs().values().length,1);assert.equal(charged.body.outputs().length,2);assert.equal(charged.body.outputs()[0].amount().coin(),2000000n);
 assert.equal((await account.revenue(record,shop.id)).total,'0'); // not confirmed
-height+=7;const paid=(await show()).mandates[0];assert.equal(paid.state,'active');assert.equal(paid.paidTier,'sPlus');assert.equal(paid.eligible,true);
+height+=7;assert.equal(await publicRun(),'confirmed');assert.equal(publicState.pending,null);assert.equal(publicSigns,1);assert.equal(publicSent,1);const paid=(await show()).mandates[0];assert.equal(paid.state,'active');assert.equal(paid.paidTier,'sPlus');assert.equal(paid.eligible,true);
 assert.equal((await account.revenue(record,shop.id)).total,'2000000');
 assert.equal((await show()).balanceLovelace,String(15000000n-chargeFee));
 assert.equal(keeper.snapshot().utxos.length,1);

@@ -1,5 +1,10 @@
 import {timingSafeEqual} from 'node:crypto';
-import {createPayWalletChain} from './pay-wallet-chain.mjs';
+import {nativeTermsStageAccess} from './native-terms-scope.mjs';
+import {createWalletPreparationRuntime} from './wallet-preparation-runtime.mjs';
+import {createPayWalletChain,payWalletPolicyFor} from './pay-wallet-chain.mjs';
+import {reviewedPreviewPayWalletPin} from './pay-wallet-v3-pins.mjs';
+import {createPublicPayWalletHealth,hasReviewedPublicPayWalletCutover,validPublicPayWalletCapabilities} from './pay-wallet-v3-public.mjs';
+import {payWalletPath} from './pay-wallet-api.mjs';
 import {createAutopayChain,memberFeeScheme} from './autopay-chain.mjs';
 import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
 import {createAutopayHealth,createAutopayHealthBridge} from './autopay-health.mjs';
@@ -27,6 +32,7 @@ export async function evergreen(req) {
   const feePreview=preview&&env.VERCEL_GIT_COMMIT_REF==='staging-member-fee';
   const {origin,protocol}=new URL(req.url);
   const scope=evergreenAutopayScope(env,origin);if(!scope.allowed)return unavailable();
+  const v3Public=scope.walletV3?.mode==='public';
   if (protocol!=='https:' || (live ? origin!==canonical : !preview || origin===canonical)) return unavailable();
 
   if(scope.readOnly&&!freezeReadOnlyRequest(req))return Response.json({code:'maintenance'},{status:503,headers:{'cache-control':'no-store'}});
@@ -57,21 +63,35 @@ export async function evergreen(req) {
     const autopayFactory=scope.enabled ?
       mac=>createAutopayChain({period:scope.periodMs,...(scope.memberFee?{version:memberFeeScheme}:{}),tip:chain.tip,mac}) : undefined;
     const legacyAutopayFactory=scope.enabled&&scope.memberFee ? mac=>createAutopayChain({period:scope.periodMs,tip:chain.tip,mac}) : undefined;
-    const walletFactory=scope.walletV3?mac=>{
-      if(env.DYAD_PAY_WALLET_V3_KEEPER_PAYMENT!=='3c3a9145f59b5b57d597ce1f680006335bded2d09f69b3d76c4ac380'||
-         env.DYAD_PAY_WALLET_V3_POLICY!=='442f43d96203395fbaa384afbfbea147434901db7ff9b75811d367b4'||
-         env.DYAD_PAY_WALLET_V3_SCRIPT_ADDRESS!=='addr_test1wpzz7s7evgpnjha65wz2l0a759r5xjgpmdllnd6cz8fk0dq62t8l3')throw Error('wallet-policy-pin');
-      return createPayWalletChain({tip:chain.tip,mac,keeperPayment:env.DYAD_PAY_WALLET_V3_KEEPER_PAYMENT,expectedPolicy:env.DYAD_PAY_WALLET_V3_POLICY,expectedAddress:env.DYAD_PAY_WALLET_V3_SCRIPT_ADDRESS});
-    }:undefined;
-    const walletToken=env.DYAD_PAY_WALLET_V3_PREVIEW_KEEPER_TOKEN;
-    const walletKeeperAccess=scope.walletV3&&oidc&&origin===env.DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN&&keeperToken.test(walletToken??'')&&
+    let walletPin;
+    if(scope.walletV3){
+      if(v3Public){
+        // The immutable reviewed public pin still supports accounting and owner
+        // exits while runtime flags/health are paused. A malformed/uncompiled
+        // public pin never enables new work or breaks existing V2 routes.
+        try{
+          const reviewed=scope.walletV3.pin,derived=payWalletPolicyFor(reviewed.keeperPayment);
+          if(derived.policy===reviewed.policy&&derived.scriptAddress===reviewed.scriptAddress)walletPin=reviewed;
+        }catch{}
+      }else{
+        const pin=reviewedPreviewPayWalletPin;
+        if(env.DYAD_PAY_WALLET_V3_KEEPER_PAYMENT!==pin.keeperPayment||env.DYAD_PAY_WALLET_V3_POLICY!==pin.policy||env.DYAD_PAY_WALLET_V3_SCRIPT_ADDRESS!==pin.scriptAddress)throw Error('wallet-policy-pin');
+        walletPin=pin;
+      }
+    }
+    const walletFactory=walletPin?mac=>createPayWalletChain({tip:chain.tip,mac,keeperPayment:walletPin.keeperPayment,expectedPolicy:walletPin.policy,expectedAddress:walletPin.scriptAddress}):undefined;
+    const walletToken=v3Public?env.DYAD_PAY_WALLET_V3_PUBLIC_KEEPER_TOKEN:env.DYAD_PAY_WALLET_V3_PREVIEW_KEEPER_TOKEN;
+    const walletKeeperOrigin=v3Public?env.DYAD_PAY_WALLET_V3_PUBLIC_ORIGIN:env.DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN;
+    const walletKeeperAccess=walletPin&&oidc&&(!v3Public||scope.walletV3.matched&&validPublicPayWalletCapabilities(env))&&origin===walletKeeperOrigin&&keeperToken.test(walletToken??'')&&
       ![key,env.DYAD_EVERGREEN_SECRET,env.DYAD_EVERGREEN_PREVIEW_SECRET,env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET,
         env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET,env.DYAD_CATALOG_SIGNING_SECRET,env.DYAD_AUTOPAY_KEEPER_TOKEN,
-        env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN].includes(walletToken)?
+        env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN,
+        env.DYAD_AUTOPAY_HEALTH_TOKEN,env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN,env.DYAD_PAY_WALLET_V3_PUBLIC_HEALTH_TOKEN,env.DYAD_PAY_WALLET_V3_PREVIEW_SECRET,
+        v3Public?env.DYAD_PAY_WALLET_V3_PREVIEW_KEEPER_TOKEN:env.DYAD_PAY_WALLET_V3_PUBLIC_KEEPER_TOKEN].includes(walletToken)?
       (request,requestOrigin)=>{const supplied=request.headers.get('x-dyad-keeper-token');return requestOrigin===origin&&keeperToken.test(supplied??'')&&
         timingSafeEqual(Buffer.from(supplied,'hex'),Buffer.from(walletToken,'hex'));}:undefined;
     const token=live?env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN:feePreview?env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN:normalPreview?env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN:env.DYAD_AUTOPAY_KEEPER_TOKEN;
-    const keeperAccess=!scope.walletV3 && scope.enabled && oidc && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
+    const keeperAccess=(!scope.walletV3||v3Public) && scope.enabled && oidc && origin===env.DYAD_AUTOPAY_KEEPER_ORIGIN &&
       keeperToken.test(token??'') && token!==key && token!==env.DYAD_EVERGREEN_SECRET && token!==env.DYAD_EVERGREEN_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET && token!==env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET && token!==env.DYAD_CATALOG_SIGNING_SECRET &&
       (!live||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN) &&
       (!normalPreview||token!==env.DYAD_AUTOPAY_KEEPER_TOKEN) && (!feePreview||token!==env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_KEEPER_TOKEN&&token!==env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN) ?
@@ -99,7 +119,37 @@ export async function evergreen(req) {
       if(!health||!keeperAccess)return false;
       try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
     }:()=>scope.enrollment;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig:scope.walletV3,walletKeeperAccess,walletDeploymentSha:scope.walletV3?env.VERCEL_GIT_COMMIT_SHA:undefined})(req);
+    let walletConfig=walletPin?scope.walletV3:undefined;
+    if(v3Public&&walletConfig){
+      const v3HealthToken=env.DYAD_PAY_WALLET_V3_PUBLIC_HEALTH_TOKEN,journalNamespace=env.DYAD_PAY_WALLET_V3_PUBLIC_JOURNAL_NAMESPACE;
+      const distinct=![key,walletToken,token,env.DYAD_EVERGREEN_PREVIEW_SECRET,env.DYAD_EVERGREEN_NORMAL_PREVIEW_SECRET,
+        env.DYAD_EVERGREEN_MEMBER_FEE_PREVIEW_SECRET,env.DYAD_CATALOG_SIGNING_SECRET,env.DYAD_AUTOPAY_KEEPER_TOKEN,
+        env.DYAD_AUTOPAY_NORMAL_PREVIEW_KEEPER_TOKEN,env.DYAD_AUTOPAY_MEMBER_FEE_PREVIEW_KEEPER_TOKEN,
+        env.DYAD_AUTOPAY_PUBLIC_KEEPER_TOKEN,env.DYAD_AUTOPAY_HEALTH_TOKEN,env.DYAD_AUTOPAY_HEALTH_REDIS_READ_TOKEN,
+        env.DYAD_PAY_WALLET_V3_PREVIEW_KEEPER_TOKEN,env.DYAD_PAY_WALLET_V3_PREVIEW_SECRET].includes(v3HealthToken);
+      const publicHealth=distinct&&walletKeeperAccess&&journalNamespace!==env.DYAD_AUTOPAY_HEALTH_JOURNAL_NAMESPACE&&
+        (walletConfig.writesRequested||walletConfig.chargesRequested)?
+        createPublicPayWalletHealth({pin:walletPin,endpoint:env.DYAD_PAY_WALLET_V3_PUBLIC_HEALTH_ENDPOINT,token:v3HealthToken,
+          namespace:scope.namespace,journalNamespace,deploymentSha:env.VERCEL_GIT_COMMIT_SHA}):null;
+      const publicHealthRead=async()=>{
+        if(!publicHealth)return null;
+        try{
+          const {state}=await store.read();
+          return hasReviewedPublicPayWalletCutover(state,scope)?await publicHealth.read():null;
+        }catch{return null;}
+      };
+      // Never put a worker health fetch on existing V2/Stake reads or exits.
+      const route=payWalletPath.exec(new URL(req.url).pathname),action=route?.[1];
+      const healthState=['terms','open-quote','topup-quote','mandate-quote','charge-quote','charge-check','assemble'].includes(action)?await publicHealthRead():null;
+      walletConfig={...walletConfig,publicHealthRead,
+        writesEnabled:walletConfig.writesRequested&&healthState?.status==='ready',
+        chargesEnabled:walletConfig.chargesRequested&&['ready','processing-known'].includes(healthState?.status)};
+    }
+    // Only the isolated signer gets the separately scoped listing read
+    // capability. Neither Vercel OIDC admission nor public directory access
+    // is an application-level native signer credential.
+    const nativeTermsAccess=nativeTermsStageAccess({env,origin,walletConfig,scope,knownTokens:[key,walletToken,token,healthToken]});
+    return createEvergreen({store,partnerConfig,nativeTermsAccess,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
   } catch { return unavailable(); }
 }
 

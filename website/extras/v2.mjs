@@ -1,11 +1,13 @@
 import {bindPullRefresh} from '/v2.pull-refresh.mjs';
 import {bindPayWalletV3} from '/v2.pay-wallet.mjs';
-import {bindV3OwnerActions,stagedPayWalletOrigin} from '/v2.pay-wallet-actions.mjs';
+import {bindWalletPreparation} from '/v2.prepare-wallet-actions.mjs';
+import {bindV3OwnerActions,approvedPayWalletOrigin} from '/v2.pay-wallet-actions.mjs';
 import {makeIndependentV3Guard} from '/v2.pay-wallet-ledger.mjs';
 import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
+import {nativeWalletAvailable,nativeWalletId,getNativeWalletProvider,clearNativeConnection} from '/native-wallet-bridge.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
 import {assertAssembledPreview,assertAutopayQuoteRisk,assertPinnedAutopayTerms,assertAutopayWalletIntent} from '/autopay-assemble-guard.mjs';
 import {memberFeeScheme,memberFeeTerms,memberFeeRecord,memberFeeBudget,validMemberFeeOpenQuote,validMemberFeeCancelQuote,memberFeePosition} from '/v2.member-fee.mjs';
@@ -23,6 +25,7 @@ const copy = {
   'pay-autopay-required':['Pay 已統一自動續訂，請重新開啟方案。','Pay now uses auto-renew. Reopen the plan to continue.'],
   'pay-mode-conflict':['這家商家已有有效或待確認的其他付款方式，請先處理現有訂閱。','This merchant has an active or pending payment in another mode. Manage that subscription first.'],
   'autopay-fee-budget':['交易費或抵押風險超出安全上限，目前不能簽署。','The fee or collateral exposure exceeds the safe limit. Signing is unavailable.'],
+  payFundingLayoutTitle:['需要獨立的 5 tADA 抵押','Separate collateral needed (5 tADA)'],payFundingMinimum:['最低額（另加費用與找零）','Minimum before fees/change'],payFundingMinimumHelp:['存入額 + 5 tADA 抵押，非費用。','Deposit + 5 tADA collateral, not a fee.'],payFundingRetry:['重新試算','Retry review'],payFundingNoCharge:['試算未送出交易或扣費。','No transaction or fee was incurred.'],payFundingAddress:['你的 Preprod 收款地址','Your Preprod receiving address'],payFundingCopy:['複製地址','Copy address'],payFundingCopied:['已複製','Copied'],payFundingCopyManual:['請長按地址複製','Press and hold the address to copy'],payFundingSteps:['餘額足夠時，另轉 5 tADA 至自己的收款地址，保留另一筆足額純 tADA 付款。','Send 5 tADA to your own Preprod address separately; keep enough plain tADA for payment.'],payFundingGoogle:['若 Google 錢包無法轉帳，從另一個 Preprod 錢包轉入 tADA。','No send option in Google wallet? Send from another Preprod wallet.'],payFundingWait:['鏈上確認後重新試算。僅限 Preprod 測試 tADA。','Wait for confirmation, then retry. Preprod test tADA only.'],payFundingLowHelp:['補充純 tADA，並預留開啟費用與找零；總餘額可能包含其他資產。','Add plain tADA plus opening fee/change. Total balance may include other assets.'],payFundingPendingHelp:['剛拆分或轉入的資金可能尚未確認，請等候同步。','Recent funds may be unconfirmed or not yet synced.'], 'autopay-funding-shortfall':['可用純 tADA 不足以支付存入額及獨立抵押。','Confirmed plain tADA is below the deposit plus separate collateral.'],
   'autopay-collateral':['需要兩筆獨立的已確認 tADA 輸出，其中一筆至少 5 tADA 作抵押。','Two confirmed pure tADA outputs are required, one at least 5 tADA for collateral.'],
   'autopay-open-pending':['已有未完成的自動續訂授權。','An authorization is already pending.'],
   'autopay-state-changed':['鏈上狀態已更新，請重新預覽交易。','On-chain state has changed; review a fresh transaction.'],
@@ -330,7 +333,8 @@ let listings=[],membershipGroups=[], observed, merchantChain, profile, quote, re
 let feedback='',receiptChecking=false,positionRequest=0,directoryRequest=false,creatorRequest=false,subscriptionReads=0;
 let marketMode='stake',merchantMode='stake';
 let portfolioPass=null,portfolioExpiry=0,portfolioAuthorizing=false;
-let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null;
+let autopayConfig=null,autopayChecked=false,autopayTermsRequest=null,autopayPositions=[],payMethodSelection=null,payFundingIssue=null,payFundingCopyFeedback='';
+const payFundingCodes=new Set(['autopay-collateral','autopay-funding-shortfall','no-funds','unverified-wallet']);
 const autoEligible=p=>p.eligible===true&&Number(p.paidUntil)>Date.now()&&amountOK(p.lovelace);
 const autoLive=p=>autoEligible(p)||!['cancelled','opening-expired'].includes(p.state);
 const autopayLabel=p=>p.state==='cancelled'?'payAutoCancelled':p.state==='opening-expired'||p.state==='expired'?'payAutoExpired':p.state==='completed'?'payAutoExhausted':p.state==='pending-confirmation'||p.state==='awaiting-index'||!p.paidCycles?'payAutoPending':p.state==='due'?'payAutoDue':autoEligible(p)?'payActive':'payAutoInactive';
@@ -536,7 +540,7 @@ async function request(path,body) {
   const response=await fetch(path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout([API+'/prove',API+'/merchant-revenue'].includes(path)?50000:24000),
     ...(body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});
   const result=await response.json();
-  if (!response.ok) throw Object.assign(Error('request'),{code:result.code});
+  if (!response.ok) throw Object.assign(Error('request'),{code:result.code,...(result.code==='wallet-collateral'?{failureTicket:result.failureTicket,requiredOrdinary:result.requiredOrdinary}:{})});
   if (path.startsWith(API) && (result.network!=='preprod'||result.version!==version)) throw Error('version');
   return result;
 }
@@ -1155,6 +1159,7 @@ function clearWallet(state) {
   v3Wallet.clear();
   closePayMethod();
   clearHostedConnection();
+  clearNativeConnection();
   walletState=state;
   memberState=creatorState='noWallet';
   merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];receiptArchive=[];payMemberships=[];autopayPositions=[];portfolioPass=null;portfolioExpiry=0;portfolioAuthorizing=false;payMemberState='noWallet';payPositionRequest++;applyPayProfile(null);
@@ -1173,11 +1178,12 @@ async function recheck(active,generationAtStart=generation) {
 async function connect(providerId) {
   clearWallet('connecting');
   const token=generation;
+  const native=providerId===nativeWalletId;
   const hosted=providerId===walletProviderID;
-  const result=await session.connect(hosted?{[walletProviderID]:getHostedWalletProvider()}:window.cardano,providerId);
+  const result=await session.connect(native?{[nativeWalletId]:getNativeWalletProvider()}:hosted?{[walletProviderID]:getHostedWalletProvider()}:window.cardano,providerId);
   if (token!==generation) return;
   if (!session.current) {
-    clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing'}[result.state]??(hosted?'googleFailed':'error'));
+    clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing'}[result.state]??(hosted||native?'googleFailed':'error'));
     return;
   }
   if (!walletIdentity(session.current.address)) { clearWallet('wrong'); return; }
@@ -1214,14 +1220,19 @@ async function connect(providerId) {
   if (receipt) void checkReceipt();
   if(choice&&!merchantPage&&receiptState!=='awaiting')choose(choice.merchant,choice.tier,choice.mode);
 }
-const walletUi=walletControls({session,connect,t,hosted:{id:walletProviderID,prepare:prepareHostedWallet},
+const useNative=nativeWalletAvailable();
+const walletUi=walletControls({session,connect,t,hosted:useNative?{id:nativeWalletId,prepare:async()=>true}:{id:walletProviderID,prepare:prepareHostedWallet},legacyHosted:useNative?{id:walletProviderID,prepare:prepareHostedWallet}:null,
   disconnect:()=>clearWallet('noWallet'),recheck});
 const v3Context=()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:options=>session.snapshot(options??{identityOnly:true}),sign:(cbor,options)=>session.sign(cbor,options),submit:cbor=>{const active=session.current;if(!active)throw Error('wallet-changed');return active.api.submitTx(cbor);}}:null;
 // This lazy-loaded guard exists only when the audited V3 build is present.
 const v3Guard=makeIndependentV3Guard({assertAssembled:assertAssembledPreview,payerAddress:displayWalletAddress});
 const v3Actions=bindV3OwnerActions({request,context:v3Context,guard:v3Guard});
-const v3Wallet=bindPayWalletV3({request,context:v3Context,actions:v3Actions,slideBinder:bindSlideSign,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
-if(stagedPayWalletOrigin())void v3Guard.init().then(()=>v3Wallet.render());
+let prepGuardModule=null;
+const prepareGuard={ready:()=>!!prepGuardModule,assertQuote:(...a)=>prepGuardModule.assertQuote(...a),assertAssembled:(...a)=>prepGuardModule.assertAssembled(...a),confirm:(...a)=>prepGuardModule.confirm(...a)};
+const prepareActions=bindWalletPreparation({request,context:v3Context,guard:prepareGuard});
+const initPreparation=async()=>{if(!prepGuardModule){const m=await import('/wallet-preparation-browser.mjs');prepGuardModule=m.createPreparationBrowserGuard({payerAddress:displayWalletAddress});}return prepareActions;};
+const v3Wallet=bindPayWalletV3({request,context:v3Context,actions:v3Actions,preparation:prepareActions,initPreparation,slideBinder:bindSlideSign,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
+if(approvedPayWalletOrigin(globalThis.location?.href))void v3Guard.init().then(()=>v3Wallet.render());
 
 async function readCreator(foreground=false,showWait=foreground) {
   const active=session.current,token=generation;
@@ -1383,13 +1394,13 @@ function payPeriodLabel(ms){
   if(ms%60000===0)return language?'Testnet · '+(ms/60000)+' min':'測試網 · '+(ms/60000)+' 分鐘';
   return language?'Testnet · '+(ms/1000)+' sec':'測試網 · '+(ms/1000)+' 秒';
 }
-function openPayMethod(selection){
+function openPayMethod(selection,issue=null,previousCycles=null){
   if(!session.current||!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||busy)return;
-  payMethodSelection=selection;
+  payMethodSelection=selection;payFundingIssue=issue;payFundingCopyFeedback='';
   const count=$('pay-budget-count');
   const max=Math.min(12,Math.max(1,Number(autopayConfig.maxCycles)||6));
   count.replaceChildren(...Array.from({length:max},(_,i)=>{const option=make('option',String(i+1));option.value=String(i+1);return option;}));
-  count.value=String(Math.min(3,max));
+  count.value=String(Number.isSafeInteger(previousCycles)&&previousCycles>=1&&previousCycles<=max?previousCycles:Math.min(3,max));
   renderPayMethod();
   $('pay-authorize-dialog').showModal();
 }
@@ -1406,10 +1417,21 @@ function renderPayMethod(){
   $('pay-budget-fees').textContent=budget?tAda(budget.feeBudgetLovelace):'—';
   $('pay-budget-reserve').textContent=budget?tAda(budget.reserveLovelace):'—';
   $('pay-budget-deposit').textContent=budget?tAda(budget.depositLovelace):'—';
+  $('pay-funding-minimum').textContent=budget?tAda((BigInt(budget.depositLovelace)+5000000n).toString()):'—';
+  $('pay-funding-guide').hidden=!payFundingIssue;
+  if(payFundingIssue){
+    $('pay-funding-title').textContent=t(payFundingIssue==='autopay-collateral'?'payFundingLayoutTitle':payFundingIssue);
+    $('pay-funding-explain').textContent=t(payFundingIssue==='unverified-wallet'?'payFundingPendingHelp':payFundingIssue==='autopay-funding-shortfall'||payFundingIssue==='no-funds'?'payFundingLowHelp':'payFundingSteps');
+    $('pay-funding-google').hidden=payFundingIssue==='unverified-wallet'||session.current?.id!==walletProviderID;
+    const address=displayWalletAddress(session.current?.address??'');const usable=typeof address==='string'&&/^addr_test1[0-9a-z]+$/.test(address);
+    $('pay-funding-address-row').hidden=!usable;$('pay-funding-address').value=usable?address:'';
+    $('pay-funding-copy-status').textContent=payFundingCopyFeedback?t(payFundingCopyFeedback):'';
+  }
+  $('pay-method-continue').textContent=t(payFundingIssue?'payFundingRetry':'payMethodContinue');
   $('pay-method-continue').disabled=!budget||autopayConfig?.enrollmentOpen!==true;
 }
 function closePayMethod(){
-  const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;
+  const dialog=$('pay-authorize-dialog');if(dialog.open)dialog.close();payMethodSelection=null;payFundingIssue=null;payFundingCopyFeedback='';$('pay-funding-address').value='';
 }
 async function run(task) {
   const active=session.current;
@@ -1477,12 +1499,13 @@ async function prove(operation,params={},mode='stake') {
   });
 }
 async function prepare(input) {
-  if (receiptState==='awaiting') return;
+  if (receiptState==='awaiting'||busy) return;
   if(input.action==='pay'||input.action==='autopay-open'&&(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true)){
     feedback='autopay-enrollment-paused';render();return;
   }
-  return run(async active=>{
-    const wallet=await session.snapshot(input.action==='exit'?{identityOnly:true}:{});
+  const startingWallet=session.current;
+  await run(async active=>{
+    const wallet=await session.snapshot(input.action==='exit'?{identityOnly:true}:input.action==='autopay-open'?{allowEmpty:true}:{});
     if(input.action==='pay'){
       const state=await request(API+'/pay-status',{shop:input.shop,wallet:{networkId:wallet.networkId,changeAddress:wallet.changeAddress}});
       if(!await recheck(active))return;
@@ -1494,7 +1517,7 @@ async function prepare(input) {
     }
     const auto=isAutoAction(input.action);
     const result=auto?await request(AUTO+(input.action==='autopay-open'?'/open-quote':'/cancel-quote'),input.action==='autopay-open'?{shop:input.shop,tier:input.tier,lovelace:input.lovelace,cycles:input.cycles,wallet}:{vaultId:input.vaultId,wallet}):input.action==='stake'
-      ? await request('/api/demo-creator',{action:merchantChain?.registered?'delegate':'register',wallet})
+      ? (active.id===nativeWalletId?await request(API+'/native-stake-quote',{creatorAction:merchantChain?.registered?'delegate':'register',wallet}):await request('/api/demo-creator',{action:merchantChain?.registered?'delegate':'register',wallet}))
       : await request(API+(input.action==='pay'?'/pay-quote':'/quote'),{...input,wallet});
     if (!await recheck(active)) return;
     if (!hash32.test(result.txHash)||typeof result.unsignedCbor!=='string') throw Error();
@@ -1506,17 +1529,26 @@ async function prepare(input) {
       try{assertAutopayWalletIntent(result,autopayConfig,input,wallet,displayWalletAddress(wallet.changeAddress));}catch{throw Object.assign(Error('autopay transaction intent'),{code:'witness-mismatch'});}
       if(input.action==='autopay-cancel'&&(result.vaultId!==input.vaultId||result.refundLovelace!==input.refundLovelace||memberFeeTerms(autopayConfig)&&!validMemberFeeCancelQuote(result)))throw Object.assign(Error('quote amount'),{code:'autopay-state-changed'});
     }
-    quote={...result,action:input.action,shop:input.shop,tier:input.tier};
+    quote={...result,action:input.action,shop:input.shop,tier:input.tier,...(input.action==='exit'?{positionInput:{txHash:input.txHash,outputIndex:input.outputIndex,principalLovelace:result.principalLovelace}}:{})};
     render();
     // The modal remains focus-trapped; the grip becomes enabled when preparation completes.
   });
+  if(input.action==='autopay-open'&&session.current===startingWallet&&startingWallet&&!quote&&!busy&&receiptState!=='awaiting'&&payFundingCodes.has(feedback)&&view==='catalog'&&marketMode==='pay'&&shop===input.shop&&selectedTier===input.tier){
+    openPayMethod({shop:input.shop,tier:input.tier,lovelace:input.lovelace},feedback,input.cycles);
+  }
 }
 async function sign() {
   const prepared=quote;
   if (!prepared || receiptState==='awaiting') return;
   if(prepared.action==='autopay-open'&&(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||!memberFeeRecord(prepared))){feedback='autopay-enrollment-paused';render();return;}
   return run(async active=>{
-    const witness=await session.sign(prepared.unsignedCbor,{identityOnly:true});
+    let stpIntent;
+    if(active.id===nativeWalletId&&['join','exit','stake'].includes(prepared.action)){
+      if(prepared.action==='join')stpIntent={kind:'stake-to-perk',action:'join',shop:prepared.shop,tier:prepared.tier,principalLovelace:prepared.principalLovelace,activationLovelace:prepared.activationLovelace,txHash:prepared.txHash};
+      else if(prepared.action==='exit')stpIntent={kind:'stake-to-perk',action:'exit',position:prepared.positionInput,txHash:prepared.txHash};
+      else stpIntent={kind:'stake-to-perk',action:prepared.creatorAction,pool:prepared.pool,txHash:prepared.txHash};
+    }
+    const witness=await session.sign(prepared.unsignedCbor,{identityOnly:true,...(stpIntent?{intentEnvelope:stpIntent}:{})});
     if (!await recheck(active)) return;
     const automatic=isAutoAction(prepared.action);
     const result=automatic?await request(AUTO+'/assemble',{ticket:prepared.ticket,witness}):prepared.action==='stake'
@@ -1617,6 +1649,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoUpdate
   $('pay-method-back').onclick=closePayMethod;
   $('pay-authorize-dialog').addEventListener('cancel',event=>{event.preventDefault();closePayMethod();});
   $('pay-budget-count').onchange=renderPayMethod;
+  $('pay-funding-copy').onclick=async()=>{const active=session.current,address=$('pay-funding-address').value;if(!active||!payFundingIssue||!/^addr_test1[0-9a-z]+$/.test(address)||!await recheck(active)||displayWalletAddress(active.address)!==address)return;try{await navigator.clipboard.writeText(address);if(session.current===active)payFundingCopyFeedback='payFundingCopied';}catch{if(session.current===active){$('pay-funding-address').focus();$('pay-funding-address').select();payFundingCopyFeedback='payFundingCopyManual';}}if(session.current===active)renderPayMethod();};
   $('pay-method-continue').onclick=()=>{
     if(!payMethodSelection||!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true||!memberFeeBudget(autopayConfig,payMethodSelection.lovelace,Number($('pay-budget-count').value)))return;
     const input={...payMethodSelection,action:'autopay-open',cycles:Number($('pay-budget-count').value)};

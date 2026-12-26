@@ -5,6 +5,7 @@ import {
 } from '@meshsdk/core';
 import {assembleWalletWitness,chainCoin,createKoiosPreprodReads,decodeWallet,parseProtocol,verifiedJoinInputs}
   from '../worker-beta/unsigned-preprod.ts';
+import {classifyAutopayFunding} from './autopay-funding.mjs';
 import {autopayCode,memberFeeAutopayCode} from './autopay-blueprint.mjs';
 import {hash28,hash32,index,merchantId,tiers,validTierLovelace,walletIdentity} from './evergreen-policy.mjs';
 
@@ -273,12 +274,16 @@ export function createAutopayChain({period,version=scheme,tip,mac,now:clockNow=D
       ...(v2?{feeRemainingLovelace:closed?'0':state.feeRemaining,networkFeePaidLovelace:String(entries.filter(e=>e.confirmed&&e.payment).reduce((total,e)=>total+BigInt(e.networkFee),0n))}:{}),refundableLovelace:closed?'0':String(cancelValue(state))};
   }
 
-  async function payerInputs(wallet,collateralOnly=false) {
+  async function payerInputs(wallet,collateralOnly=false,depositLovelace=null) {
     const payer=await decodeWallet(wallet,true);
     const inputs=(await verifiedJoinInputs(reads,payer,address)).filter(u=>cst.deserializeAddress(u.output.address)
       .toBytes().slice(2,58)===payer.paymentHash);
     inputs.sort((a,b)=>chainCoin(a)>chainCoin(b)?-1:chainCoin(a)<chainCoin(b)?1:0);
     const coin=inputs.findLast(u=>chainCoin(u)>=reserve);
+    if(depositLovelace!==null){
+      const fundingIssue=classifyAutopayFunding(inputs.map(chainCoin),{collateralLovelace:reserve,depositLovelace});
+      if(fundingIssue)throw conflict(fundingIssue);
+    }
     if (!coin || (!collateralOnly&&inputs.length<2)) throw conflict('autopay-collateral');
     const available=collateralOnly?[]:inputs.filter(u=>u!==coin);
     return {payer,available,coin};
@@ -294,7 +299,7 @@ export function createAutopayChain({period,version=scheme,tip,mac,now:clockNow=D
     // Independently re-check that exact confirmed out-ref is still unspent,
     // in parallel with wallet and protocol reads (a successor must spend it).
     const [{payer,available,coin},{params,costModels}]=await Promise.all([
-      payerInputs(wallet,v2&&action==='charge'),getProtocol(head.epoch),action==='charge'?verifyUnspent(latest):null]);
+      payerInputs(wallet,v2&&action==='charge',action==='open'?reserve+BigInt(cycles)*(BigInt(offer.lovelace)+(v2?maxNetworkFee:0n)):null),getProtocol(head.epoch),action==='charge'?verifyUnspent(latest):null]);
     const builder=new TxBuilder({network:'preprod',params,costModels});
     let quoteHead=head;
     if(action==='charge') {

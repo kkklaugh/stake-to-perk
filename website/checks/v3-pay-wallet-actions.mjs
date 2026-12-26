@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {V3_POLICY,V3_SCRIPT,V3_KEEPER} from '../extras/v2.pay-wallet-ledger.mjs';
-import {bindV3OwnerActions,payWalletIntent,stagedPayWalletOrigin,v3QuoteEnvelope,validV3RecoveryReceipt,publicV3RecoveryReceipt} from '../extras/v2.pay-wallet-actions.mjs';
+import {bindV3OwnerActions,payWalletIntent,stagedPayWalletOrigin,approvedPayWalletOrigin,v3QuoteEnvelope,validV3RecoveryReceipt,publicV3RecoveryReceipt} from '../extras/v2.pay-wallet-actions.mjs';
 const url='https://stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app/v2';
-assert(stagedPayWalletOrigin(url));for(const x of ['https://stake-to-perk-preprod.vercel.app',url.replace('https','http'),url.replace('.vercel.app','.vercel.app.fake.com'),url.replace('.vercel.app','.vercel.app:444')])assert(!stagedPayWalletOrigin(x));
-const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:true,policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER,periodMs:2592000000};
+assert(stagedPayWalletOrigin(url));assert(approvedPayWalletOrigin(url));assert(!approvedPayWalletOrigin('https://stake-to-perk-preprod.vercel.app/v2'));assert(!approvedPayWalletOrigin(undefined));for(const x of ['https://stake-to-perk-preprod.vercel.app',url.replace('https','http'),url.replace('.vercel.app','.vercel.app.fake.com'),url.replace('.vercel.app','.vercel.app:444')])assert(!stagedPayWalletOrigin(x));
+const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',uiEnabled:true,writesEnabled:true,policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER,sharedFloorLovelace:'2000000',confirmationBlocks:6,periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000'};
 const owner='00'+'1'.repeat(112),id='b'.repeat(64),hash='c'.repeat(64),active={address:owner},state={state:'open',confirmed:true,walletId:id,spendableLovelace:'10000000',mandates:[]};
 const intent=payWalletIntent('withdraw',{value:'2.5'},state);
 assert.equal(intent.lovelace,'2500000');assert.throws(()=>payWalletIntent('withdraw',{value:'12'},state),/insufficient/);assert.throws(()=>payWalletIntent('open',{value:'10'},state));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {makeIndependentV3Guard,V3_POLICY,V3_SCRIPT,V3_KEEPER,pinnedV3Terms} from '../extras/v2.pay-wallet-ledger.mjs';
-const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',periodMs:2592000000,policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER};
+const terms={network:'preprod',scheme:'dyad-pay-wallet-v3',periodMs:2592000000,maxMandates:6,maxNetworkFeeLovelace:'1000000',policy:V3_POLICY,scriptAddress:V3_SCRIPT,keeperPayment:V3_KEEPER,sharedFloorLovelace:'2000000',confirmationBlocks:6};
 const id='a'.repeat(64),source='b'.repeat(64),next='c'.repeat(64),q={action:'topup',walletId:id,sourceVaultRef:{txHash:source,outputIndex:0},priorDatumCbor:'d87980',validFromSlot:100,expiresAtSlot:500};
 const state={state:'open',confirmed:true,walletId:id,txHash:source,balanceLovelace:'20000000'};
 const tx={tx_hash:source,block_height:50,absolute_slot:90,plutus_contracts:[{script_hash:V3_POLICY,valid_contract:true}],outputs:[{tx_index:0,payment_addr:{bech32:V3_SCRIPT},asset_list:[{policy_id:V3_POLICY,asset_name:id,quantity:'1'}],value:'20000000',inline_datum:{bytes:'d87980'},reference_script:null}]};

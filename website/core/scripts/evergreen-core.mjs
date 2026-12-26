@@ -1,3 +1,4 @@
+import {walletPreparationPath,validPreparationRows,createWalletPreparationApi,preparationBlocks} from './wallet-preparation-api.mjs';
 import {payWalletPath,createPayWalletApi,createPayWalletAccounting,validPayWalletRows} from './pay-wallet-api.mjs';
 import {autopayPath,createAutopayApi,createAutopayAccounting,validAutopayRows,validAutopayRevenue} from './autopay-api.mjs';
 import {createPay,manualPayBlocks,payMembershipKey,payAction,payMerchantRevenue,validPayments,validPayRevenue} from './evergreen-pay.mjs';
@@ -58,12 +59,12 @@ export function checkEvergreenState(state) {
       new Set(state.shops.map(s=>walletIdentity(s.address).payment)).size !== state.shops.length ||
       new Set(state.shops.map(s=>walletIdentity(s.address).stake)).size !== state.shops.length ||
       (state.joins!=null && (!Array.isArray(state.joins)||state.joins.length>240||!state.joins.every(row=>hash32.test(row?.key)&&hash32.test(row?.txHash)&&index(row.until))||new Set(state.joins.map(row=>row.key)).size!==state.joins.length))||
-      !validPayWalletRows(state.payWallets) || !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
+      !validPreparationRows(state.walletPreparations) || !validPayWalletRows(state.payWallets) || !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
       !state.consumed.every(r=>Array.isArray(r) && r.length===2 && /^[A-Za-z0-9_-]{22}$/.test(r[0]) && index(r[1]))) throw Error('state');
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -210,15 +211,38 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     async blocksManual(state,shop,member){return await legacyAccounting.blocksManual(state,shop,member)||await walletAccounting.blocksLegacy(state,shop,member);},
     async revenue(state,shop){const a=await legacyAccounting.revenue(state,shop),b=await walletAccounting.revenue(state,shop);return {total:String(BigInt(a.total)+BigInt(b.total)),count:a.count+b.count,activePayments:[...new Set([...a.activePayments,...b.activePayments])],coverage:a.coverage==='all-recorded'&&b.coverage==='all-recorded'?'all-recorded':'retained-plus-new'};}
   };
-  const walletApi=walletChain&&createPayWalletApi({walletChain,accounting:walletAccounting,legacyBlocks:async(state,shop,member)=>manualBlocks(state,shop,member)||await legacyAccounting.blocksManual(state,shop,member),read,write,retryDelay,clock,seal,open,reply,reject,allowsPayPortfolio,config:walletConfig??{},keeperNamespace});
+  const walletApi=walletChain&&createPayWalletApi({walletChain,accounting:walletAccounting,legacyBlocks:async(state,shop,member)=>manualBlocks(state,shop,member)||await legacyAccounting.blocksManual(state,shop,member),read,write,retryDelay,clock,seal,open,reply,reject,allowsPayPortfolio,config:walletConfig??{},keeperNamespace,preparationFence:(state,owner)=>preparationBlocks(state,mac,owner)});
 
+  const preparationApi=preparationRuntime&&walletChain&&createWalletPreparationApi({
+    ...preparationRuntime,config:walletConfig??{},read,write,mac,seal,open,clock,allowsPayPortfolio,reply,reject,
+    recheckFailure:async(claim,input,origin)=>{
+      const {op,...intent}=claim.intent??{};if(!['open','topup','withdraw','mandate','cancel','prune','close'].includes(op))return false;
+      const fields=Object.fromEntries(Object.entries(intent).filter(([,v])=>v!==null));
+      const response=await walletApi(op+'-quote',{...fields,wallet:input.wallet,accessPass:input.accessPass},origin,false);
+      if(response.status!==409)return false;const data=await response.json();return data.code==='wallet-collateral'&&data.requiredOrdinary===claim.requiredOrdinary&&typeof data.failureTicket==='string';
+    },
+    blocksV3:async(state,owner)=>{
+      const rows=walletAccounting.related(state,owner);
+      for(const row of rows){const r=await walletAccounting.inspect(row);
+        if(r.pending||(!r.latest&&!r.reclaimable)||(r.latest&&!r.latest.confirmed))return true;}
+      return false;
+    }
+  });
   const pay=createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting,recurringOnly:Boolean(autopayChain||walletChain)&&!allowLegacyManualForMigrationFixture});
   const partnerApi=createPartnerApi({config:partnerConfig,secret,read,consume,verifyProof,chain,clock});
   const autopay=autopayChain&&createAutopayApi({autopay:autopayChain,accounting:legacyAccounting,externalBlocks:walletAccounting.blocksLegacy,manualBlocks,read,write,retryDelay,clock,seal,open,mac,
-    reply,reject,allowsPayPortfolio,enrollmentAllowed:async terms=>!walletConfig?.writesEnabled&&await enrollmentAllowed(terms),keeperNamespace});
+    reply,reject,allowsPayPortfolio,enrollmentAllowed:async terms=>!walletConfig?.uiEnabled&&await enrollmentAllowed(terms),keeperNamespace});
 
   return async function evergreen(req) {
     const url = new URL(req.url);
+    const preparationRoute=walletPreparationPath.exec(url.pathname);
+    if(preparationRoute){
+      if(!preparationApi)return reject('wallet-preparation-disabled',503);
+      if(req.method!=='POST')return reject('method',405);
+      if(req.headers.get('origin')!==url.origin)return reject('origin',403);
+      let input;try{input=await jsonBody(req);}catch{return reject('bad-request');}
+      return preparationApi(preparationRoute[1],input,url.origin);
+    }
     const walletRoute=payWalletPath.exec(url.pathname);
     if(walletRoute){
       const action=walletRoute[1];
@@ -251,6 +275,13 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     }
     if(partnerPath.test(url.pathname))return partnerApi(req);
     const action = url.pathname.slice(path.length).replace(/^\//,'') || 'directory';
+    if (req.method==='GET'&&action==='native-terms') {
+      if(typeof nativeTermsAccess!=='function'||!nativeTermsAccess(req,url.origin)||!walletConfig?.uiEnabled)return reject('native-terms-disabled',403);
+      try{
+        const {state}=await read();
+        return reply({listings:state.shops.filter(listed).map(s=>({id:s.id,name:s.name,stakeRecipientAddress:s.address,activationFee:s.activationFee===true,offers:publicShop(s).offers,payOffers:publicShop(s).payOffers}))});
+      }catch{return reject('directory-unavailable',503);}
+    }
     if (req.method === 'GET' && action === 'directory') {
       try {
         const {state} = await read();
@@ -438,6 +469,10 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
           return reply(signed);
         }
         return reply(await chain.assemble(prepared.preview,input.witness));
+      }
+      if(action==='native-stake-quote'){
+        if(walletConfig?.uiEnabled!==true||!['register','delegate'].includes(input.creatorAction)||input.wallet?.networkId!==0||!walletIdentity(input.wallet.changeAddress))return reject('wallet-disabled',503);
+        return reply(await chain.nativeStake(input.wallet,input.creatorAction));
       }
       if (!['position','quote'].includes(action)) return reject('not-found',404);
       const {wallet} = input;

@@ -1,7 +1,7 @@
 // Owner-side Pay Smart Wallet V3 transaction orchestration.
 // No operation is permitted without exact isolated-host gating and a separate
 // reviewed CBOR/state guard. It never creates a signer or bypasses wallet consent.
-import {pinnedV3Terms} from './v2.pay-wallet-ledger.mjs';
+import {pinnedV3Terms,reviewedPayWalletPin} from './v2.pay-wallet-ledger.mjs';
 const HOST='stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app';
 const API='/api/v3/pay-wallet',SCHEME='dyad-pay-wallet-v3';
 const actions=new Set(['open','topup','withdraw','mandate','cancel','close']);
@@ -11,6 +11,7 @@ const bytes=v=>typeof v==='string'&&v.length>0&&v.length<=4000000&&v.length%2===
 const integer=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v);
 const address=v=>typeof v==='string'&&/^00[0-9a-f]{112}$/.test(v);
 const qty=v=>{if(typeof v!=='string'||!/^\d{1,7}(?:\.\d{1,6})?$/.test(v.trim()))throw Error('invalid-amount');const[a,b='']=v.trim().split('.');const n=BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'));if(n<=0n||n>1000000000000n)throw Error('invalid-amount');return n.toString();};
+export const approvedPayWalletOrigin=url=>typeof url==='string'&&!!reviewedPayWalletPin(url);
 export function stagedPayWalletOrigin(url=globalThis.location?.href){
  try{const u=new URL(url);return u.protocol==='https:'&&u.hostname===HOST&&!u.port&&!u.username&&!u.password;}catch{return false;}
 }
@@ -54,7 +55,7 @@ function pendingReceipt(v,owner,policy){return v?.owner===owner&&v.policy===poli
 export function bindV3OwnerActions({request,context,guard,storage=globalThis.localStorage,origin=()=>globalThis.location?.href}){
  let flight=null,prepared=null;
  const kid=()=>context()?.active??null;
- const enabled=(terms,action='open')=>stagedPayWalletOrigin(origin())&&pinnedV3Terms(terms)&&actions.has(action)&&terms.uiEnabled===true&&(['cancel','withdraw','close'].includes(action)||terms.writesEnabled===true)&&hex56(terms.policy)&&guard?.ready?.()===true&&typeof guard?.assertQuote==='function'&&typeof guard?.assertAssembled==='function'&&typeof guard?.confirmedReceipt==='function'&&typeof guard?.expiredReceipt==='function';
+ const enabled=(terms,action='open')=>approvedPayWalletOrigin(origin())&&pinnedV3Terms(terms,origin())&&actions.has(action)&&terms.uiEnabled===true&&(['cancel','withdraw','close'].includes(action)||terms.writesEnabled===true)&&hex56(terms.policy)&&guard?.ready?.()===true&&typeof guard?.assertQuote==='function'&&typeof guard?.assertAssembled==='function'&&typeof guard?.confirmedReceipt==='function'&&typeof guard?.expiredReceipt==='function';
  const assertCurrent=async captured=>{const now=context();if(!now?.accessPass||now.active!==captured.active||typeof now.snapshot!=='function'||typeof now.sign!=='function'||typeof now.submit!=='function')throw Error('wallet-changed');const snap=await now.snapshot({identityOnly:true});if(kid()!==captured.active||snap.networkId!==0||snap.changeAddress!==captured.owner)throw Error('wallet-changed');return now;};
  async function capture(){const ctx=context();if(!ctx?.accessPass||!ctx.active||typeof ctx.snapshot!=='function')throw Error('wallet-changed');const wallet=await ctx.snapshot({identityOnly:true});if(kid()!==ctx.active||wallet.networkId!==0||!address(wallet.changeAddress))throw Error('wallet-changed');return {active:ctx.active,owner:wallet.changeAddress};}
  function pending(owner,terms){if(!address(owner)||!hex56(terms?.policy))return null;const raw=storage.getItem(pendingKey(owner,terms.policy));if(raw===null)return null;const verified=pendingReceipt(JSON.parse(raw),owner,terms.policy);if(!verified)throw Error('pending-storage');return verified;}
@@ -76,7 +77,7 @@ export function bindV3OwnerActions({request,context,guard,storage=globalThis.loc
    const wallet=await ctx.snapshot({allowEmpty:false});await assertCurrent(p.captured);
    // Repeat independent validation with latest owner UTxOs and current state.
    await guard.assertQuote(p.result,terms,p.intent,wallet,currentState);await assertCurrent(p.captured);
-   const witness=await ctx.sign(p.result.unsignedCbor,{identityOnly:true});if(!bytes(witness))throw Error('invalid-witness');
+   const witness=await ctx.sign(p.result.unsignedCbor,{identityOnly:true,intentEnvelope:{kind:'pay-wallet-v3',quote:p.result,terms,intent:p.intent,state:currentState}});if(!bytes(witness))throw Error('invalid-witness');
    await assertCurrent(p.captured);
    const a=await request(API+'/assemble',{ticket:p.result.ticket,witness});
    if(a?.scheme!==SCHEME||a.action!==p.result.action||a.walletId!==p.result.walletId||a.txHash!==p.result.txHash||!bytes(a.signedCbor))throw Error('assembly-mismatch');
@@ -92,7 +93,7 @@ export function bindV3OwnerActions({request,context,guard,storage=globalThis.loc
  async function confirm(owner,terms,status){
   // A read-only proof from the reviewed receipt guard is mandatory even if
   // the wallet returned a tx ID. Never clear an ambiguous submission locally.
-  const p=pending(owner,terms);if(!p||!stagedPayWalletOrigin(origin()))return null;
+  const p=pending(owner,terms);if(!p||!approvedPayWalletOrigin(origin()))return null;
   const captured=await capture();if(captured.owner!==owner)return null;
   if(typeof guard?.confirmedReceipt!=='function'||typeof guard?.expiredReceipt!=='function')return p;
   const ctx=await assertCurrent(captured),wallet=await ctx.snapshot({identityOnly:true});const result=await request(API+'/status',{wallet,accessPass:ctx.accessPass,walletId:p.walletId,txHash:p.txHash,expiresAtSlot:p.expiresAtSlot});

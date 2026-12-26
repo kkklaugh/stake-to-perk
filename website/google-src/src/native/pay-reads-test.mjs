@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {nativePayTerms} from './pay-reads.mjs';
+const intent={action:'mandate',shop:'a'.repeat(32),tier:'sPro',recipientAddress:'00'+'b'.repeat(112),lovelace:'90000000'};
+const merchant={id:intent.shop,name:'Verified merchant',stakeRecipientAddress:intent.recipientAddress,payOffers:[{id:intent.tier,enabled:true,lovelace:intent.lovelace,recipientAddress:intent.recipientAddress,paymentDays:30}]};
+const fetcher=(...args)=>{assert.equal(args[0],'/api/native-wallet/stp-terms');assert.equal(args[1].credentials,'same-origin');return Response.json({listings:[merchant]});};
+assert.equal((await nativePayTerms(intent,fetcher)).name,merchant.name);
+await assert.rejects(()=>nativePayTerms({...intent,recipientAddress:'00'+'c'.repeat(112)},fetcher));
+await assert.rejects(()=>nativePayTerms({...intent,lovelace:'100000000'},fetcher));
+merchant.payOffers[0].enabled=false;await assert.rejects(()=>nativePayTerms(intent,fetcher));
+merchant.payOffers[0].enabled=true;merchant.name='bad\u202ename';await assert.rejects(()=>nativePayTerms(intent,fetcher));
+console.log('native Pay verified independent catalog exact recipient/amount, disabled/untrusted names PASS');
