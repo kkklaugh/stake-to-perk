@@ -39,7 +39,7 @@ assert.equal(jwks,0);
 const good=await run();assert.equal(good.status,200);const body=await good.json();assert.equal(body.signerDeploymentId,pin.signerDeploymentId);assert.equal(body.transactionsEnabled,false);assert.equal(body.parentRef,'staging-pay-wallet-v3');assert.equal(wrapperCalls,1);assert.equal(jwks,1);
 // Simulate Vercel having successfully consumed the reserved admission token.
 // Full custom signed deployment proof + HMAC is sufficient at the app gate.
-edgeConsumesDefault=true;const stripped=await run();assert.equal(stripped.status,200);assert.equal((await stripped.json()).transactionsEnabled,false);assert.equal(wrapperCalls,2);assert.equal(jwks,2);
+edgeConsumesDefault=true;const originalNbf=Math.floor(Date.now()/1000)-1800;changes={nbf:originalNbf,exp:originalNbf+7200};const stripped=await run();assert.equal(stripped.status,200);assert.equal((await stripped.json()).transactionsEnabled,false);assert.equal(wrapperCalls,2);assert.equal(jwks,2);changes={};
 stripCustom=true;assert.equal((await run()).status,403);assert.equal(jwks,2);stripCustom=false;
 changes={deployment_id:'dpl_syntheticWrongPeer123'};const wrong=await run();assert.equal(wrong.status,403);assert.equal(jwks,2);changes={};
 tamperHmac=true;assert.equal((await run()).status,403);assert.equal(jwks,3);tamperHmac=false;

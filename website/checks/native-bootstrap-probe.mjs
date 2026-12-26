@@ -62,13 +62,35 @@ await deniedPhase('trusted-header-format',{...validHeaders,'x-vercel-trusted-oid
 await deniedPhase('jwt-format',{'x-vercel-trusted-oidc-idp-token':'fixture.trusted.sig'});
 const parts=jwt({}).split('.');
 await deniedPhase('jwt-header',{...validHeaders,'x-dyad-bootstrap-probe-oidc':[Buffer.from(JSON.stringify({typ:'JWT',alg:'none',kid:'fixture'})).toString('base64url'),parts[1],parts[2]].join('.')});
-for(const [expected,changes] of [['jwt-clock',{exp:Math.floor(now/1000)-1}],['jwt-issuer-audience',{aud:PARENT}],['jwt-subject',{sub:'wrong'}],['jwt-owner',{owner_id:'wrong'}],['jwt-project',{project_id:'wrong'}],['jwt-deployment',{deployment_id:'wrong'}],['jwt-environment',{environment:'preview'}]])await deniedPhase(expected,{...validHeaders,'x-dyad-bootstrap-probe-oidc':jwt(changes)});
+for(const [expected,changes] of [['jwt-time-expired',{exp:Math.floor(now/1000)-1}],['jwt-issuer-audience',{aud:PARENT}],['jwt-subject',{sub:'wrong'}],['jwt-owner',{owner_id:'wrong'}],['jwt-project',{project_id:'wrong'}],['jwt-deployment',{deployment_id:'wrong'}],['jwt-environment',{environment:'preview'}]])await deniedPhase(expected,{...validHeaders,'x-dyad-bootstrap-probe-oidc':jwt(changes)});
+const sec=Math.floor(now/1000);
+for(const [expected,changes] of [
+ ['jwt-iat-invalid',{iat:undefined}],['jwt-iat-invalid',{iat:sec+0.5}],
+ ['jwt-nbf-invalid',{nbf:undefined}],['jwt-nbf-invalid',{nbf:'invalid'}],
+ ['jwt-exp-invalid',{exp:undefined}],['jwt-exp-invalid',{exp:-1}],
+ ['jwt-time-future',{iat:sec+6}],['jwt-time-future',{nbf:sec+6}],
+ ['jwt-iat-stale',{iat:sec-61,nbf:sec-61}],
+ ['jwt-time-expired',{exp:sec}],
+ ['jwt-time-order',{iat:sec+4,exp:sec+1}],['jwt-time-order',{iat:sec-1,nbf:sec+5}],
+ ['jwt-time-lifetime',{exp:sec+7201}],['jwt-time-lifetime',{nbf:sec-60,exp:sec+7141}]
+])await deniedPhase(expected,{...validHeaders,'x-dyad-bootstrap-probe-oidc':jwt(changes)});
+// Actual synthetic signed token exchange: original default nbf may be old
+// while outer iat is current; both spans must remain within 7200s.
+for(const claims of [{iat:sec,nbf:sec,exp:sec+7200},{iat:sec,nbf:sec-1800,exp:sec+5400},{iat:sec-60,nbf:sec-60,exp:sec+7140}]){
+ const exchange=createBootstrapSigner({env:signerEnv,pin:signerPin,now:()=>now,getTrustedSourceToken:async()=>'fixture.trusted.sig',getAudienceToken:async()=>jwt(claims),fetcher:async(url,opt)=>{
+  const headers=new Headers(opt.headers);headers.delete('x-vercel-trusted-oidc-idp-token');
+  return diagParent(new Request(url,{method:opt.method,headers,body:opt.body}));
+ }});
+ const response=await exchange(request({challenge:rand(),issuedAt:now}));assert.equal(response.status,200);assert.equal((await response.json()).transactionsEnabled,false);
+}
+const staleProofSigner=createBootstrapSigner({env:signerEnv,pin:signerPin,now:()=>now-16000,getTrustedSourceToken:async()=>'fixture.trusted.sig',getAudienceToken:async()=>jwt({}),fetcher:async(url,opt)=>diagParent(new Request(url,{method:opt.method,headers:opt.headers,body:opt.body}))});
+assert.equal((await staleProofSigner(request({challenge:rand(),issuedAt:now-16000}))).status,403);assert.equal(observed.at(-1),'probe-hmac-freshness');
 for(const [m,expected] of [['transport','jwks-transport'],['http','jwks-http'],['content-type','jwks-content-type'],['shape','jwks-response'],['key','jwks-key']]){jwksMode=m;await deniedPhase(expected);}
 jwksMode='ok';const badSignature=Buffer.alloc(256).toString('base64url');
 await deniedPhase('jwt-signature',{...validHeaders,'x-dyad-bootstrap-probe-oidc':[parts[0],parts[1],badSignature].join('.')});
 await deniedPhase('probe-body',validHeaders,'not json');
 await deniedPhase('probe-hmac-freshness');
-const captured=[];const originalWarn=console.warn;try{console.warn=x=>captured.push(x);recordBootstrapParentFailure('trusted-header-format');recordBootstrapParentFailure('trusted-header-format');recordBootstrapParentFailure('arbitrary private string');recordBootstrapParentFailure('jwt-clock');}finally{console.warn=originalWarn;}
-assert.deepEqual(captured,['native-proof-parent:trusted-header-format','native-proof-parent:jwt-clock']);
+const captured=[];const originalWarn=console.warn;try{console.warn=x=>captured.push(x);recordBootstrapParentFailure('trusted-header-format');recordBootstrapParentFailure('trusted-header-format');recordBootstrapParentFailure('arbitrary private string');recordBootstrapParentFailure('jwt-time-expired');}finally{console.warn=originalWarn;}
+assert.deepEqual(captured,['native-proof-parent:trusted-header-format','native-proof-parent:jwt-time-expired']);
 const preCount=observed.length;await diagParent(diagRequest(validHeaders,'{}',PARENT+'/wrong'));assert.equal(observed.length,preCount);
 console.log('Bootstrap proof-only integrated nofund: real synthetic RSA exact signer deployment/audience, independent HMAC trigger/probe/response, actual self metadata/zero flags, wrong role/host/route/secret/replay/claim/response denied, exchange failure no fallback, no wallet/DB/tx code PASS');

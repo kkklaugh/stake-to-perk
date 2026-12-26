@@ -42,8 +42,23 @@ async function checkJwt(raw,pin,fetcher,now,phase=()=>{}){
  try{
   phase('jwt-format');need(token(raw));const parts=raw.split('.'),[a,b,c]=parts.map(canonicalB64),h=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(a)),x=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
   phase('jwt-header');need(exact(h,['typ','alg','kid'])&&h.typ==='JWT'&&h.alg==='RS256'&&typeof h.kid==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(h.kid));
-  const iss='https://oidc.vercel.com/'+pin.ownerSlug,time=()=>{const n=Math.floor(now()/1000);return int(x.iat)&&int(x.nbf)&&int(x.exp)&&x.iat<=n+5&&x.nbf<=n+5&&x.exp>n&&x.exp>x.iat&&x.exp-x.iat<=7500&&x.nbf>=x.iat-5;};
-  phase('jwt-clock');need(time());
+  const iss='https://oidc.vercel.com/'+pin.ownerSlug,time=()=>{
+   // Vercel custom-audience exchange refreshes iat while preserving original
+   // claims/expiration. Original nbf may therefore precede exchange iat.
+   // Bound both original and exchanged lifetime to documented 2 hours;
+   // require a fresh exchange, no expiry grace, and keep 5s future skew.
+   const n=Math.floor(now()/1000);
+   phase('jwt-iat-invalid');need(int(x.iat));
+   phase('jwt-nbf-invalid');need(int(x.nbf));
+   phase('jwt-exp-invalid');need(int(x.exp));
+   phase('jwt-time-future');need(x.iat<=n+5&&x.nbf<=n+5);
+   phase('jwt-iat-stale');need(n-x.iat<=60);
+   phase('jwt-time-expired');need(x.exp>n);
+   phase('jwt-time-order');need(x.exp>x.iat&&x.exp>x.nbf&&x.nbf<=x.iat+5);
+   phase('jwt-time-lifetime');need(x.exp-x.iat<=7200&&x.exp-x.nbf<=7200);
+   return true;
+  };
+  need(time());
   phase('jwt-issuer-audience');need(x.iss===iss&&x.aud===AUDIENCE);
   phase('jwt-subject');need(x.sub==='owner:'+pin.ownerSlug+':project:'+pin.signerProjectSlug+':environment:production');
   phase('jwt-owner');need(x.owner===pin.ownerSlug&&x.owner_id===pin.ownerId);
@@ -52,13 +67,13 @@ async function checkJwt(raw,pin,fetcher,now,phase=()=>{}){
   phase('jwt-environment');need(x.environment==='production'&&!Object.hasOwn(x,'user_id')&&!Object.hasOwn(x,'custom_environment_id'));
   phase('jwks-transport');const r=await fetcher(iss+'/.well-known/jwks',{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(5000)});phase('jwks-http');need(r.ok);phase('jwks-content-type');need(jsonContent(r));phase('jwks-response');const keys=await body(r,65536);need(Array.isArray(keys.keys)&&keys.keys.length<=16);
   phase('jwks-key');const match=keys.keys.filter(k=>k?.kid===h.kid);need(match.length===1);const j=match[0];need(j.kty==='RSA'&&(!j.use||j.use==='sig')&&(!j.alg||j.alg==='RS256')&&!Object.hasOwn(j,'d'));const k=createPublicKey({key:j,format:'jwk'});need(k.asymmetricKeyType==='rsa'&&k.asymmetricKeyDetails.modulusLength>=2048&&k.asymmetricKeyDetails.modulusLength<=4096);
-  phase('jwt-signature');return time()&&verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),k,c);
+  need(time());phase('jwt-signature');return verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),k,c);
  }catch{return false;}
 }
 // Temporary private diagnostics: finite categories, never values, raw
 // token, request headers, HMAC material, payload, error stack or identity.
 // The application's externally visible denial remains identical.
-const parentFailureCodes=Object.freeze(['request-scope','trusted-header-format','jwt-format','jwt-header','jwt-clock','jwt-issuer-audience','jwt-subject','jwt-owner','jwt-project','jwt-deployment','jwt-environment','jwks-transport','jwks-http','jwks-content-type','jwks-response','jwks-key','jwt-signature','probe-body','probe-hmac-freshness','post-mode']);
+const parentFailureCodes=Object.freeze(['request-scope','trusted-header-format','jwt-format','jwt-header','jwt-iat-invalid','jwt-nbf-invalid','jwt-exp-invalid','jwt-time-future','jwt-iat-stale','jwt-time-expired','jwt-time-order','jwt-time-lifetime','jwt-issuer-audience','jwt-subject','jwt-owner','jwt-project','jwt-deployment','jwt-environment','jwks-transport','jwks-http','jwks-content-type','jwks-response','jwks-key','jwt-signature','probe-body','probe-hmac-freshness','post-mode']);
 export function createBootstrapParent({env,pin,fetcher=fetch,now=Date.now,diagnostic=()=>{}}={}){
  const mode=parentMode(env,pin);if(!mode)return null;
  return async req=>{
