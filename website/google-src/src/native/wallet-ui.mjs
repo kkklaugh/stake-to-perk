@@ -16,7 +16,8 @@ let identity=null,handle=null,envelope=null,version=0,busy=false,pendingUnlock=n
 let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null,passkeyDirectory=null,devicePromptOpen=false,passkeyTimer=null,deferredStatus=null;
 function hideRecovery(){clearTimeout(recoveryTimer);recoveryTimer=null;$('recovery-display').value='';show('advanced-export',false);}
 const clearSecrets=()=>{for(const id of ['phrase','confirm','restore-phrase','pass','pass2','unlock-pass','legacy-pass','legacy-phrase'])$(id).value='';hideRecovery();};
-function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);registration=null;authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
+function disposeRegistration(){registration?.prepared?.dispose();registration=null;$('confirm-passkey').textContent='Confirm passkey';}
+function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);disposeRegistration();authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
 function lock(){controller.lock();}
 function expired(){lockUi();if(identity?.passkeysEnabled===true){showPasskeyLanding();status('Wallet locked. Unlock with your registered passkey.');}
 else if(identity?.bound){render('unlock');status('Wallet locked. Return to Dyad and reconnect to continue using it.');}else{render('login');status('Wallet locked. Continue to restore or create the wallet.');}}
@@ -152,7 +153,7 @@ function passkeyError(e){
  if(['NotAllowedError','AbortError','TimeoutError'].includes(e?.name))return 'Device verification did not complete. Cancel any remaining provider prompt, return here, and try another supported provider or a direct phone browser. No wallet was replaced.';
  return 'Could not verify this passkey or wallet. Reconnect and check the existing wallet before retrying.';
 }
-function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;const message=passkeyError(e);if(!document.hidden){await start();status(message);}else{lock();deferredStatus=message;}}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
+function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){disposeRegistration();const message=passkeyError(e);if(!document.hidden){await start();status(message);}else{lock();deferredStatus=message;}}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
 $('retry-login').onclick=()=>run(start);
 $('google').onclick=()=>run(async()=>{if(window.opener)throw Error('standalone-sign-in-required');const r=await api('oauth/start',{});const u=new URL(r.url);if(u.origin!=='https://accounts.google.com')throw Error('oauth-origin');location.assign(u.href);});
 $('save').onclick=()=>run(async()=>{
@@ -213,9 +214,9 @@ async function startPasskey(mode){
  const signal=beginPasskeyOperation(),current=passkeyGuard(v,old);
  const flow=await passkeyClient.startRegistration({identity:old,current,signal});
  await current();
- registration={mode,flow,old,oldId,version:v};
+ registration={mode,flow,old,oldId,version:v,prepared:null};$('confirm-passkey').textContent='Confirm passkey';
  show('legacy-confirm',mode==='legacy');show('legacy-pass-label',!!envelope&&envelope.address===old.address);
- $('passkey-confirm-note').textContent=mode==='additional'?'Confirm the new backup passkey, then verify your existing passkey.':mode==='legacy'?'Enter the original backup first, then confirm this new passkey.':'Confirm the passkey to create and protect your wallet.';
+ $('passkey-confirm-note').textContent=mode==='additional'?'Confirm the new backup passkey first. You will then verify the existing passkey in a separate action.':mode==='legacy'?'Enter the original backup first, then confirm this new passkey.':'Confirm the passkey to create and protect your wallet.';
  render('passkey-confirm');status('Complete one more device verification to finish.');
 }
 $('create-passkey').onclick=()=>run(()=>startPasskey('new'));
@@ -240,6 +241,14 @@ $('confirm-passkey').onclick=()=>run(async()=>{
  }
  const signal=beginPasskeyOperation(),current=passkeyGuard(reg.version,old);
  try{
+  if(mode==='additional'&&!reg.prepared){
+   const prepared=await passkeyClient.prepareRegistration({flow,identity:old,current,signal});
+   try{await current();if(registration!==reg)throw Error('registration-expired');reg.prepared=prepared;}
+   catch(e){prepared.dispose();throw e;}
+   $('passkey-confirm-note').textContent='Now use the original passkey to verify the existing wallet. No wallet key has been restored yet.';
+   $('confirm-passkey').textContent='Verify existing passkey';status('New backup passkey verified. Continue with the original passkey.');
+   return;
+  }
   async function entropyProvider(){
    if(mode==='new')return generateRecoveryEntropy();
    if(mode==='additional')return passkeyClient.unlockEntropy({id:oldId,identity:old,current,signal});
@@ -248,8 +257,8 @@ $('confirm-passkey').onclick=()=>run(async()=>{
     return await openLegacyRecoveryEntropy({envelope:legacyBackup,subject:old.subject,password,expectedAddress:old.address});
    }catch{throw Error('legacy-wallet-proof-failed');}
   }
-  const result=await passkeyClient.finishRegistration({flow,identity:old,current,entropyProvider,signal});
-  await current();registration=null;clearSecrets();
+  const result=await passkeyClient.finishRegistration({flow,identity:old,current,entropyProvider,signal,prepared:reg.prepared});
+  await current();disposeRegistration();clearSecrets();
   // Force fresh server read and actual passkey restore for later access;
   // no address is changed and the old encrypted backup is never overwritten.
   await start();

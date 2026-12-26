@@ -103,25 +103,45 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
   require(flow?.credentialId===credential.id&&flow.prfSalt===started.prfSalt&&flow.options?.challenge===flow.challenge);
   return flow;
  }
- async function finishRegistration({flow,identity,current,entropyProvider,signal}){
+ // For an additional credential, each native WebAuthn prompt must have
+ // its own explicit user action. Keep only the new credential's provisional
+ // PRF/assertion in memory until the existing wallet is separately proved.
+ const pendingRegistration=new WeakMap();
+ async function prepareRegistration({flow,identity,current,signal}){
+  sameBinding(identity,await current());
   const {wire,prf}=await getAssertion(flow,signal);
+  try{sameBinding(identity,await current());signal?.throwIfAborted();
+   let timer;let disposed=false;const prepared=Object.freeze({dispose:()=>{disposed=true;clearTimeout(timer);pendingRegistration.delete(prepared);prf.fill(0);}});
+   pendingRegistration.set(prepared,{wire,prf,isDisposed:()=>disposed,flowId:flow.flowId,credentialId:flow.credentialId,subject:identity.subject,sessionId:identity.sessionId,address:identity.address,bound:identity.bound});
+   timer=setTimeout(prepared.dispose,90000);timer.unref?.();
+   return prepared;
+  }catch(e){prf.fill(0);throw e;}
+ }
+ async function finishRegistration({flow,identity,current,entropyProvider,signal,prepared=null}){
+  let supplied;
+  if(prepared){
+   supplied=pendingRegistration.get(prepared);
+   if(!supplied||supplied.flowId!==flow.flowId||supplied.credentialId!==flow.credentialId||supplied.subject!==identity.subject||supplied.sessionId!==identity.sessionId||supplied.address!==identity.address||supplied.bound!==identity.bound){prepared.dispose?.();throw Error('registration-expired');}
+   pendingRegistration.delete(prepared);
+  }else supplied=await getAssertion(flow,signal);
+  const {wire,prf}=supplied;
   let entropy,handle,restored;
   try{
    sameBinding(identity,await current());
    entropy=await entropyProvider();require(entropy instanceof Uint8Array&&entropy.length===32);
-   sameBinding(identity,await current());handle=await walletFromEntropy(entropy);
+   sameBinding(identity,await current());require(!supplied.isDisposed?.(),'registration-expired');handle=await walletFromEntropy(entropy);
    const address=handle.address;require(!identity.bound||identity.address===address,'wrong-account-wallet');
-   const envelope=await sealPasskeyEntropy({entropy,prf,subject:identity.subject,address,credentialId:flow.credentialId,prfSalt:flow.prfSalt});
+   require(!supplied.isDisposed?.(),'registration-expired');const envelope=await sealPasskeyEntropy({entropy,prf,subject:identity.subject,address,credentialId:flow.credentialId,prfSalt:flow.prfSalt});require(!supplied.isDisposed?.(),'registration-expired');
    restored=await openPasskeyEntropy({envelope,prf,subject:identity.subject,expectedAddress:address,credentialId:flow.credentialId,prfSalt:flow.prfSalt});
    require(restored.length===entropy.length&&restored.every((x,i)=>x===entropy[i]),'passkey-recovery-mismatch');
    const envelopeDigest=await passkeyEnvelopeDigest(envelope);
-   sameBinding(identity,await current());
+   sameBinding(identity,await current());require(!supplied.isDisposed?.(),'registration-expired');
    signal?.throwIfAborted();const proof=signProof(handle,address,hex(passkeyEnrollmentMessage({origin,subject:identity.subject,sessionId:identity.sessionId,address,credentialId:flow.credentialId,flowId:flow.flowId,challenge:flow.challenge,envelopeDigest})));
    const result=await request('passkeys/register/finish',{flowId:flow.flowId,credential:wire,address,envelope,proof});
    require(result?.address===address,'passkey-registration-denied');
    const after=await current();sameIdentity(identity,after);require(after.bound&&after.address===address,'wrong-account-wallet');
    return {address,identity:after};
-  }finally{handle?.close();entropy?.fill(0);restored?.fill(0);prf.fill(0);}
+  }finally{handle?.close();entropy?.fill(0);restored?.fill(0);prf.fill(0);prepared?.dispose();}
  }
  async function unlock({id,identity,current,signal}){
   require(identity.bound,'passkey-wallet-unbound');
@@ -175,5 +195,5 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
    return confirmed;
   }finally{handle?.close();entropy?.fill(0);prf.fill(0);}
  }
- return {capable,startRegistration,finishRegistration,unlock,unlockEntropy,revoke};
+ return {capable,startRegistration,prepareRegistration,finishRegistration,unlock,unlockEntropy,revoke};
 }

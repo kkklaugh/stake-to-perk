@@ -173,3 +173,26 @@ secure wallet is a distinct user-approved action, not passkey rotation.
 No test funds or chain transactions are authorized by the managed identity
 candidate. A later exact stage decision and actual independent-device
 acceptance are still required, even if the programmatic gates pass.
+
+### Different providers and explicit prompts
+
+An iCloud Keychain passkey does not automatically become a Windows Hello or
+Google Password Manager credential. A cross-device authentication prompt can
+fail if the originating browser/provider combination cannot access the exact
+credential's PRF secret. Do not repeat failed provider prompts indefinitely.
+Use the same provider and a supported direct browser, or explicitly add a
+separate credential using the original independently held offline wallet
+recovery backup in Advanced recovery. This is an emergency/alternate-provider
+enrollment only: newly verified UV + actual assertion PRF + original wallet
+proof, no replacement address, no automatic revocation of old credentials.
+A passphrase alone is not enough to restore an encrypted wallet on another
+device; the user must have the original encrypted backup file or recovery
+phrase. Neither Dyad nor support should request those secrets.
+
+Backup enrollment using an already available passkey has three explicit
+device actions: create the new credential, verify the new credential's PRF,
+then verify the original credential to rewrap exactly the same entropy.
+Only the provisional **new** credential assertion/PRF is retained for a
+maximum 90 seconds across the last two button clicks; no existing wallet
+entropy or key is held between those clicks. Lock/pagehide/cancel/expiry
+dispose of the provisional data; the final server flow remains one-use.

@@ -40,15 +40,19 @@ try{
   const next=await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',ctap2Version:'ctap2_1',transport:'usb',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true,hasHmacSecret:true}});
   await page.click('#add-passkey');
   await page.waitForSelector('#passkey-confirm:not([hidden])',{timeout:60000});
+  await page.click('#confirm-passkey');
+  await page.waitForFunction(()=>document.getElementById('confirm-passkey').textContent==='Verify existing passkey'&&!document.getElementById('confirm-passkey').disabled,{timeout:60000});
+  await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId:next.authenticatorId,enabled:false});
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId,enabled:true});
   await page.click('#confirm-passkey');
   await page.waitForSelector('#passkey-use:not([hidden])',{timeout:60000});
+  await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId:next.authenticatorId,enabled:true});
   const ids=await page.$$eval('#passkey-select option',els=>els.map(x=>x.value));if(ids.length!==2){console.log('Synthetic add status',await page.$eval('#status',e=>e.textContent));const a=await cdp.send('WebAuthn.getCredentials',{authenticatorId}),b=await cdp.send('WebAuthn.getCredentials',{authenticatorId:next.authenticatorId});console.log('Synthetic virtual credential counts',a.credentials.length,b.credentials.length);}assert.equal(ids.length,2);
   // Second credential was enrolled, but must independently complete a new
   // actual assertion and exact wallet recovery before the gate becomes ready.
   const statuses=await page.$$eval('#passkey-select option',els=>els.map(x=>x.textContent));
   const secondIndex=statuses.findIndex(x=>x.includes('not yet verified'));assert(secondIndex>=0);
-  const target=ids[1-secondIndex],keeper=ids[secondIndex];await page.select('#passkey-select',keeper);
+  const target=ids[1-secondIndex],keeper=ids[secondIndex];await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId,enabled:false});await page.select('#passkey-select',keeper);
   await page.click('#unlock-passkey');await page.waitForSelector('#ready:not([hidden])',{timeout:60000});
   assert.equal(await page.$eval('#address',e=>e.textContent),address);
   assert.match(await page.$eval('#recovery-readiness',e=>e.textContent),/2 distinct passkeys/);
