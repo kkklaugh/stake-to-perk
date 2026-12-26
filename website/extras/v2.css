@@ -1186,3 +1186,7 @@ body.v2-shell[data-v2-input=pointer] :is(button,a[href],summary,[role=tab],#wall
 .v2-shell .native-read-banner button:not([hidden]){min-height:40px;flex:none;padding:8px 13px;border:0;border-radius:999px;background:#153d2f;color:white;font:inherit;font-size:.78rem;font-weight:650}
 @media(max-width:480px){.v2-shell .native-read-banner:not([hidden]){align-items:flex-start;flex-direction:column;gap:8px;padding:11px 12px}
 .v2-shell .native-read-banner button:not([hidden]){min-height:36px;align-self:flex-end}}
+
+.v2-shell .legacy-google-wallet{margin-top:10px;background:#e9eeea;color:#38574a}
+.v2-shell .legacy-google-wallet .wallet-choice-meta{white-space:normal;text-align:right}
+.v2-shell #wallet-utxos-note{margin:6px 0 4px}
