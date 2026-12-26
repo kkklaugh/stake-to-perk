@@ -43,7 +43,7 @@ try{
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId,enabled:true});
   await page.click('#confirm-passkey');
   await page.waitForSelector('#passkey-use:not([hidden])',{timeout:60000});
-  const ids=await page.$$eval('#passkey-select option',els=>els.map(x=>x.value));assert.equal(ids.length,2);
+  const ids=await page.$$eval('#passkey-select option',els=>els.map(x=>x.value));if(ids.length!==2){console.log('Synthetic add status',await page.$eval('#status',e=>e.textContent));const a=await cdp.send('WebAuthn.getCredentials',{authenticatorId}),b=await cdp.send('WebAuthn.getCredentials',{authenticatorId:next.authenticatorId});console.log('Synthetic virtual credential counts',a.credentials.length,b.credentials.length);}assert.equal(ids.length,2);
   // Second credential was enrolled, but must independently complete a new
   // actual assertion and exact wallet recovery before the gate becomes ready.
   const statuses=await page.$$eval('#passkey-select option',els=>els.map(x=>x.textContent));
