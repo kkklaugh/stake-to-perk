@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash,generateKeyPairSync,randomBytes,sign,verify} from 'node:crypto';
+import {createHash,createHmac,generateKeyPairSync,randomBytes,sign,verify} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {mkdtempSync,copyFileSync,symlinkSync,rmSync,mkdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -32,7 +32,9 @@ try{
  const x=await start(owner.address),p=packet(x);assert.equal(revision,0);
  for(const bad of [{...p,verifier:'11'.repeat(32)},{...p,state:'22'.repeat(32)},{...p,code:'33'.repeat(32)},{...p,sessionBinding:'44'.repeat(32)},{...p,credentialBinding:'55'.repeat(32)},{...p,issuerSignature:'66'.repeat(64)},{...p,attestedAt:now-31000},{...p,address:other.address},{...p,ticket:x.ticket.slice(0,-1)+(x.ticket.endsWith('a')?'b':'a')},packet(x,other)])assert.equal((await call('native-handoff-redeem',bad)).http,403);
  const fake=packet(x);fake.issuerSignature=sign(null,nativeHandoffRedeemBytes({...fake,challenge}),parent.privateKey).toString('hex');assert.equal((await call('native-handoff-redeem',fake)).http,403);assert.equal(revision,0);
- const race=await Promise.all([call('native-handoff-redeem',p),call('native-handoff-redeem',p)]);assert.deepEqual(race.map(r=>r.http).sort(),[200,409]);const pass=race.find(r=>r.http===200);assert(pass.readOnly);assert.equal(pass.address,owner.address);assert.equal(revision,1);assert.equal(state.paySessions.length,1);
+ const race=await Promise.all([call('native-handoff-redeem',p),call('native-handoff-redeem',p)]);assert.deepEqual(race.map(r=>r.http).sort(),[200,409]);const pass=race.find(r=>r.http===200);assert(pass.readOnly);assert.equal(pass.address,owner.address);assert.equal(revision,1);assert.equal(state.nativeReadSessions.length,1);assert.equal((state.paySessions??[]).length,0);
+ const [passBody,passMac]=pass.accessPass.split('.');const legacyMac=createHmac('sha256',core.secret).update('dyad-evergreen-v1:pay-portfolio:').update(passBody).digest('base64url');assert.notEqual(legacyMac,passMac);
+ const legacyFactory=process.env.DYAD_LEGACY_EVERGREEN_MODULE?(await import(pathToFileURL(process.env.DYAD_LEGACY_EVERGREEN_MODULE).href)).createEvergreen:createEvergreen;const legacy=legacyFactory(core);const oldRead=await legacy(new Request(origin+'/api/v2/evergreen/pay-positions',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({wallet:{networkId:0,changeAddress:owner.address},accessPass:pass.accessPass})}));assert.equal(oldRead.status,403);
  const read={wallet:{networkId:0,changeAddress:owner.address},accessPass:pass.accessPass};assert.equal((await call('native-handoff-snapshot',read)).http,200);assert.equal(snapshots,1);assert.equal((await call('native-handoff-snapshot',{...read,wallet:{networkId:0,changeAddress:other.address}})).http,403);assert.equal(snapshots,1);
  assert.equal((await call('pay-positions',read)).http,200);assert.equal((await call('pay-quote',read)).code,'native-handoff-read-only');
  down=true;assert.equal((await call('native-handoff-snapshot',read)).http,503);down=false;

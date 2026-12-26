@@ -65,7 +65,7 @@ export function createPayWalletAccounting({walletChain,mac,now=Date.now}){
   return {ownerKey,related,inspect,blocksLegacy,access,revenue};
 }
 
-export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,write,retryDelay,clock,seal,open,reply,reject,allowsPayPortfolio,config,keeperNamespace,preparationFence=()=>false}){
+export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,write,retryDelay,clock,seal,open,reply,reject,allowsPayPortfolio,allowsReadPortfolio=allowsPayPortfolio,config,keeperNamespace,preparationFence=()=>false}){
   const {terms}=walletChain;
   const enabled=()=>config.uiEnabled===true&&config.writesEnabled===true;
   const chargeEnabled=()=>config.uiEnabled===true&&config.chargesEnabled===true;
@@ -221,7 +221,7 @@ export function createPayWalletApi({walletChain,accounting,legacyBlocks,read,wri
       const {state,version}=await read();
       const member=walletIdentity(input.wallet?.changeAddress);
       if(input.wallet?.networkId!==0||!member)return reject('wallet-address');
-      if(action!=='charge-quote'&&!allowsPayPortfolio(input,origin,state))return reject('proof',403);
+      if(action!=='charge-quote'&&!(['status','positions'].includes(action)?allowsReadPortfolio:allowsPayPortfolio)(input,origin,state))return reject('proof',403);
       if(action==='status'||action==='positions'){
         const records=await rowsFor(state,member),retained=records.filter(x=>!x.reclaimable);
         const live=retained.filter(x=>!x.latest||!x.latest.closed||!x.latest.confirmed);

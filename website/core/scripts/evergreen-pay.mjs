@@ -61,7 +61,7 @@ export function manualPayBlocks(state,shop,member,mac,now) {
   return (state.payments??[]).some(row=>row.shop===shop && row.key===key &&
     (row.confirmedAt===undefined || row.expiresAt>now));
 }
-export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,autopayAccounting,recurringOnly=false}) {
+export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply,reject,allowsPayPortfolio,allowsReadPortfolio=allowsPayPortfolio,autopayAccounting,recurringOnly=false}) {
   const keyFor = (shop,member) => payMembershipKey(mac,shop,member);
   function currentPayments(state,shop,member) {
     const key=keyFor(shop,member);
@@ -216,7 +216,7 @@ export function createPay({chain,read,write,retryDelay,clock,mac,seal,open,reply
     if (!member || input.wallet.networkId!==0) return reject('bad-request');
     if (action==='pay-positions') {
       const {state}=await read();
-      if (!allowsPayPortfolio(input,origin,state)) return reject('proof',403);
+      if (!allowsReadPortfolio(input,origin,state)) return reject('proof',403);
       return reply({memberships:positions(state,member)});
     }
     if (!merchantId.test(input.shop)) return reject('bad-request');
