@@ -13,10 +13,10 @@ const show=(id,yes)=>{$(id).hidden=!yes;};
 const status=s=>{$('status').textContent=s;};
 const sections=['login','new','restore','protect','unlock','ready','passkey-create','passkey-migrate','passkey-use','passkey-confirm','passkey-revoke'];
 let identity=null,handle=null,envelope=null,version=0,busy=false,pendingUnlock=null,reviewCancel=null,previouslyUnlocked=false;
-let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null,passkeyDirectory=null;
+let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null,passkeyDirectory=null,devicePromptOpen=false,passkeyTimer=null;
 function hideRecovery(){clearTimeout(recoveryTimer);recoveryTimer=null;$('recovery-display').value='';show('advanced-export',false);}
 const clearSecrets=()=>{for(const id of ['phrase','confirm','restore-phrase','pass','pass2','unlock-pass','legacy-pass','legacy-phrase'])$(id).value='';hideRecovery();};
-function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;registration=null;authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
+function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);registration=null;authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
 function lock(){controller.lock();}
 function expired(){lockUi();if(identity?.passkeysEnabled===true){showPasskeyLanding();status('Wallet locked. Unlock with your registered passkey.');}
 else if(identity?.bound){render('unlock');status('Wallet locked. Return to Dyad and reconnect to continue using it.');}else{render('login');status('Wallet locked. Continue to restore or create the wallet.');}}
@@ -76,8 +76,16 @@ function selectedCredential(){
  const id=$('passkey-select').value;
  if(!passkeys.some(c=>c.id===id))throw Error('passkey-not-registered');return id;
 }
-function passkeyGuard(v,old){return async()=>{const x=await ensureCurrent(v,old);if(!x.passkeysEnabled)throw Error('passkey-paused');return x;};}
-function beginPasskeyOperation(){passkeyAbort?.abort();passkeyAbort=new AbortController();return passkeyAbort.signal;}
+function passkeyGuard(v,old){return async()=>{const x=await ensureCurrent(v,old);if(!x.passkeysEnabled||document.hidden)throw Error('passkey-paused');return x;};}
+function beginPasskeyOperation(){
+ passkeyAbort?.abort();clearTimeout(passkeyTimer);
+ passkeyAbort=new AbortController();const pending=passkeyAbort;
+ passkeyTimer=setTimeout(()=>pending.abort(new DOMException('Device verification timed out','TimeoutError')),95000);
+ show('cancel-device-prompt',true);$('cancel-device-prompt').disabled=false;
+ status('Waiting for your passkey provider. Complete its prompt, or cancel if it does not respond.');
+ return pending.signal;
+}
+$('cancel-device-prompt').onclick=()=>{passkeyAbort?.abort(new DOMException('Device verification cancelled','AbortError'));status('Cancelling device verification…');};
 function showReady(old,viaPasskey){
  authViaPasskey=viaPasskey;$('address').textContent=bech32(old.address);
  const management=identity.passkeyRecoveryManagementEnabled===true,ready=management&&identity.passkeyRecoveryReady===true;
@@ -99,7 +107,7 @@ async function start(){
   show('logout',!!identity);
   if(!identity){render('login');show('google',!window.opener);show('standalone-login',!!window.opener);show('retry-login',!!window.opener);status(window.opener?'Sign in in a separate secure tab, then return here and continue.':'Sign in to create or restore your own wallet.');return;}
   if(identity.passkeysEnabled===true){
-   passkeys=[];passkeyClient=createPasskeyClient({request:api});
+   passkeys=[];passkeyClient=createPasskeyClient({request:api,onCeremony:open=>{devicePromptOpen=open;}});
    await readPasskeys(identity);
    if(v!==version)return;
    envelope=identity.bound?readBackup(identity.subject):null;
@@ -118,7 +126,7 @@ async function start(){
   }
  }catch{render('login');status('Wallet identity unavailable. Retry when the service is restored.');}
 }
-function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;const message=e?.message==='passkey-prf-unsupported'?'This passkey provider does not support secure wallet encryption. Try another supported device/browser. No wallet was replaced.':e?.name==='NotAllowedError'?'Passkey verification was cancelled or unavailable. Try again on a device with your registered passkey.':'Could not verify this passkey or wallet. Reconnect and check the existing wallet before retrying.';if(!document.hidden){await start();status(message);}else lock();}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
+function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;const message=e?.message==='passkey-prf-unsupported'?'This passkey provider does not support secure wallet encryption. Try another supported device/browser. No wallet was replaced.':['NotAllowedError','AbortError','TimeoutError'].includes(e?.name)?'Device verification did not complete. Cancel any remaining provider prompt, return here, and try another supported provider or a direct phone browser. No wallet was replaced.':'Could not verify this passkey or wallet. Reconnect and check the existing wallet before retrying.';if(!document.hidden){await start();status(message);}else lock();}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
 $('retry-login').onclick=()=>run(start);
 $('google').onclick=()=>run(async()=>{if(window.opener)throw Error('standalone-sign-in-required');const r=await api('oauth/start',{});const u=new URL(r.url);if(u.origin!=='https://accounts.google.com')throw Error('oauth-origin');location.assign(u.href);});
 $('save').onclick=()=>run(async()=>{
@@ -253,7 +261,7 @@ $('confirm-revoke').onclick=()=>run(async()=>{
 
 addEventListener('pagehide',lock);
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){reviewCancel?.();if(passkeyAbort&&!passkeyAbort.signal.aborted){lock();}else if(!handle){lock();}else{clearSecrets();$('backup-file').value='';}}
+ if(document.hidden){reviewCancel?.();if(devicePromptOpen){clearSecrets();}else if(passkeyAbort&&!passkeyAbort.signal.aborted){lock();}else if(!handle){lock();}else{clearSecrets();$('backup-file').value='';}}
  else if(!handle&&!busy)void start();
 });
 void start();

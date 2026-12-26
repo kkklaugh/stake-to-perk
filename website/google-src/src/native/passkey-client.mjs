@@ -61,15 +61,16 @@ export function assertionOptions(flow,rpId){
  require(o?.rpId===rpId&&o.userVerification==='required'&&Array.isArray(o.allowCredentials)&&o.allowCredentials.length===1&&o.allowCredentials[0].id===id&&o.allowCredentials[0].type==='public-key');
  return {challenge:challenge(o.challenge),rpId,userVerification:'required',timeout:timeout(o.timeout),allowCredentials:[{type:'public-key',id:fromBase64url(id)}],extensions:{prf:{eval:{first:hexBytes(flow.prfSalt)}}}};
 }
-export function createPasskeyClient({request,credentials=globalThis.navigator?.credentials,origin=globalThis.location?.origin,pin=nativePin}){
+export function createPasskeyClient({request,credentials=globalThis.navigator?.credentials,origin=globalThis.location?.origin,pin=nativePin,onCeremony=()=>{}}){
  require(typeof request==='function'&&origin===pin.signer&&origin.startsWith('https://'),'passkey-origin');
  const rpId=new URL(pin.signer).hostname;
  const capable=()=>typeof credentials?.create==='function'&&typeof credentials?.get==='function';
+ async function nativeCeremony(operation){onCeremony(true);try{return await operation();}finally{onCeremony(false);}}
  function sameIdentity(before,after){require(after&&after.subject===before.subject&&after.sessionId===before.sessionId,'identity-changed');}
  function sameBinding(before,after){sameIdentity(before,after);require(before.bound===after.bound&&before.address===after.address,'wallet-binding-changed');}
  async function getAssertion(flow,signal){
   require(capable(),'passkey-prf-unsupported');
-  signal?.throwIfAborted();const credential=await credentials.get({publicKey:assertionOptions(flow,rpId),signal});
+  signal?.throwIfAborted();const credential=await nativeCeremony(()=>credentials.get({publicKey:assertionOptions(flow,rpId),signal}));
   require(credential?.id===flow.credentialId,'passkey-credential-id');
   const prf=cleanPrf(credential,true);
   try{signal?.throwIfAborted();return {wire:assertionWire(credential),prf};}catch(e){prf.fill(0);throw e;}
@@ -78,7 +79,7 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
   require(capable(),'passkey-prf-unsupported');
   sameBinding(identity,await current());
   const started=await request('passkeys/register/start',{});
-  signal?.throwIfAborted();const credential=await credentials.create({publicKey:registrationOptions(started,rpId),signal});
+  signal?.throwIfAborted();const credential=await nativeCeremony(()=>credentials.create({publicKey:registrationOptions(started,rpId),signal}));
   cleanPrf(credential,false);signal?.throwIfAborted();
   sameBinding(identity,await current());
   const flow=await request('passkeys/register/credential',{flowId:started.flowId,credential:registrationWire(credential)});
