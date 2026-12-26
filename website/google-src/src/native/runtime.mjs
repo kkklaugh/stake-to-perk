@@ -4,6 +4,7 @@ import {nativePin,signerStageAllowed} from './pins.mjs';
 import {nativeDbConfig,scopedPool} from './db-config.mjs';
 import {nativeHttp} from './http.mjs';
 import {nativeStore} from './store.mjs';
+import {nativePasskeyStore} from './passkey-store.mjs';
 // The candidate cannot be activated by environment variables alone.
 const approvedSignerOrigin=nativePin.signer, approvedParentOrigin=nativePin.parent;
 let cached=null;
@@ -18,5 +19,5 @@ export function nativeRuntime(env=process.env){
   const data=await r.json();if(!Array.isArray(data.listings)||data.listings.length>80||data.network!=='preprod')throw Error('native-terms-invalid');
   return {listings:data.listings};
  };
- return cached=nativeHttp({origin:approvedSignerOrigin,clientId:env.DYAD_NATIVE_GOOGLE_CLIENT_ID,clientSecret:env.DYAD_NATIVE_GOOGLE_CLIENT_SECRET,store:nativeStore(pool),merchantTerms,signingEnabled:env.DYAD_NATIVE_SIGNING_ENABLED==='1'});
+ return cached=nativeHttp({origin:approvedSignerOrigin,clientId:env.DYAD_NATIVE_GOOGLE_CLIENT_ID,clientSecret:env.DYAD_NATIVE_GOOGLE_CLIENT_SECRET,store:nativeStore(pool),merchantTerms,signingEnabled:env.DYAD_NATIVE_SIGNING_ENABLED==='1',passkeysEnabled:env.DYAD_NATIVE_PASSKEYS_ENABLED==='1',passkeyStore:env.DYAD_NATIVE_PASSKEYS_ENABLED==='1'?nativePasskeyStore(pool):undefined});
 }

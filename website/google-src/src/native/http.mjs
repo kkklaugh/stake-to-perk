@@ -1,4 +1,5 @@
 import {randomBytes} from 'node:crypto';
+import {nativePasskeyApi} from './passkey-api.mjs';
 import {nativeJournalTerminal} from './journal-terminal.mjs';
 import {reservationMessage} from './reservation-proof.mjs';
 import {verifyWalletProof} from '../wallet-proof.mjs';
@@ -24,10 +25,11 @@ async function bounded(req,max=200000){
  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 function only(o,keys){if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).sort().join(',')!==[...keys].sort().join(','))throw Error('invalid-request');}
-export function nativeHttp({origin,clientId,clientSecret,store,oauthClient,now=Date.now,proveTerminal=nativeJournalTerminal(),merchantTerms,signingEnabled=false}){
+export function nativeHttp({origin,clientId,clientSecret,store,oauthClient,now=Date.now,proveTerminal=nativeJournalTerminal(),merchantTerms,signingEnabled=false,passkeysEnabled=false,passkeyStore}){
  const prefix='/api/native-wallet/';
  const redirect=origin+prefix+'oauth/callback';
  if(new URL(origin).origin!==origin||!origin.startsWith('https://')||!clientId||!clientSecret||!store)throw Error('native-wallet-unconfigured');
+ const passkeys=passkeysEnabled===true?nativePasskeyApi({origin,store:passkeyStore,bindingStore:store,now}):null;
  const oauth=oauthClient??new OAuth2Client({clientId,clientSecret,redirectUri:redirect});
  return async req=>{
   const url=new URL(req.url);
@@ -53,16 +55,18 @@ export function nativeHttp({origin,clientId,clientSecret,store,oauthClient,now=D
    if(!bearer)return json({code:'unauthenticated'},401);
    const session=await store.getSession(bearer,origin,now());assertSession(session,origin,now());
    const address=await store.getBinding(session.subject);
-   if(url.pathname===prefix+'session'&&req.method==='GET')return json({subject:session.subject,sessionId:session.sessionId,bound:!!address,address,signingEnabled:signingEnabled===true});
+   if(url.pathname===prefix+'session'&&req.method==='GET')return json({subject:session.subject,sessionId:session.sessionId,bound:!!address,address,signingEnabled:signingEnabled===true,passkeysEnabled:passkeys!==null});
    if(url.pathname===prefix+'stp-terms'&&req.method==='GET'){
     if(signingEnabled!==true||!address||typeof merchantTerms!=='function')return json({code:'native-terms-unavailable'},503);
     return json(await merchantTerms());
    }
    if(url.pathname===prefix+'logout'&&req.method==='POST'){only(await bounded(req,100),[]);await store.revokeSession(bearer,origin);return json({ok:true},200,{'Set-Cookie':clearCookie('__Host-dyad-native')});}
+   if(url.pathname===prefix+'passkeys'&&req.method==='GET')return json(passkeys?await passkeys(session,'list'):{enabled:false,credentials:[]});
    if(req.method!=='POST')return json({code:'method'},405);
+   if(url.pathname.startsWith(prefix+'passkeys/')){if(!passkeys)return json({code:'native-passkeys-paused'},503);return json(await passkeys(session,url.pathname.slice((prefix+'passkeys/').length),await bounded(req,48000)));}
    const data=await bounded(req);
-   if(url.pathname===prefix+'binding/challenge'){only(data,['address']);return json(await createBindingChallenge({store,session,origin,address:data.address,now:now()}));}
-   if(url.pathname===prefix+'binding/verify'){only(data,['address','nonce','proof']);return json(await bindWallet({store,session,origin,...data,now:now()}));}
+   if(url.pathname===prefix+'binding/challenge'){if(passkeys&&!address)return json({code:'passkey-enrollment-required'},503);only(data,['address']);return json(await createBindingChallenge({store,session,origin,address:data.address,now:now()}));}
+   if(url.pathname===prefix+'binding/verify'){if(passkeys&&!address)return json({code:'passkey-enrollment-required'},503);only(data,['address','nonce','proof']);return json(await bindWallet({store,session,origin,...data,now:now()}));}
    if(!address)return json({code:'binding-required'},409);
    if(url.pathname===prefix+'journal/read'){only(data,['address']);if(data.address!==address)throw Error('wrong-wallet');const pending=await store.journalRead(session.subject,address);if(pending){const terminal=await proveTerminal(pending);if(terminal&&await store.journalTerminal(session.subject,address,pending.hash,terminal))return json({pending:null,terminal});}return json({pending:pending?{address:pending.address,hash:pending.hash,attempted:pending.attempted}:null});}
    if(url.pathname===prefix+'journal/reserve'){

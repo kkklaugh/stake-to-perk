@@ -28,11 +28,11 @@ function canonicalCredential(credential){
  return {id,rawId:id,type:'public-key'};
 }
 export function registrationWire(credential){
- return {...canonicalCredential(credential),response:{clientDataJSON:base64url(credential.response.clientDataJSON,8192),attestationObject:base64url(credential.response.attestationObject,65536)},clientExtensionResults:{}};
+ return {...canonicalCredential(credential),response:{clientDataJSON:base64url(credential.response.clientDataJSON,8192),attestationObject:base64url(credential.response.attestationObject,16384)},clientExtensionResults:{}};
 }
 export function assertionWire(credential){
  const u=credential.response.userHandle;
- return {...canonicalCredential(credential),response:{clientDataJSON:base64url(credential.response.clientDataJSON,8192),authenticatorData:base64url(credential.response.authenticatorData,8192),signature:base64url(credential.response.signature,4096),...(u!==undefined&&u!==null?{userHandle:base64url(u,64)}:{})},clientExtensionResults:{}};
+ return {...canonicalCredential(credential),response:{clientDataJSON:base64url(credential.response.clientDataJSON,8192),authenticatorData:base64url(credential.response.authenticatorData,4096),signature:base64url(credential.response.signature,4096),...(u!==undefined&&u!==null?{userHandle:base64url(u,64)}:{})},clientExtensionResults:{}};
 }
 function cleanPrf(credential,needOutput){
  const ext=credential.getClientExtensionResults()?.prf;
@@ -66,6 +66,7 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
  const rpId=new URL(pin.signer).hostname;
  const capable=()=>typeof credentials?.create==='function'&&typeof credentials?.get==='function';
  function sameIdentity(before,after){require(after&&after.subject===before.subject&&after.sessionId===before.sessionId,'identity-changed');}
+ function sameBinding(before,after){sameIdentity(before,after);require(before.bound===after.bound&&before.address===after.address,'wallet-binding-changed');}
  async function getAssertion(flow,signal){
   require(capable(),'passkey-prf-unsupported');
   signal?.throwIfAborted();const credential=await credentials.get({publicKey:assertionOptions(flow,rpId),signal});
@@ -75,11 +76,11 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
  }
  async function startRegistration({identity,current,signal}){
   require(capable(),'passkey-prf-unsupported');
-  sameIdentity(identity,await current());
+  sameBinding(identity,await current());
   const started=await request('passkeys/register/start',{});
   signal?.throwIfAborted();const credential=await credentials.create({publicKey:registrationOptions(started,rpId),signal});
   cleanPrf(credential,false);signal?.throwIfAborted();
-  sameIdentity(identity,await current());
+  sameBinding(identity,await current());
   const flow=await request('passkeys/register/credential',{flowId:started.flowId,credential:registrationWire(credential)});
   require(flow?.credentialId===credential.id&&flow.prfSalt===started.prfSalt&&flow.options?.challenge===flow.challenge);
   return flow;
@@ -88,15 +89,15 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
   const {wire,prf}=await getAssertion(flow,signal);
   let entropy,handle,restored;
   try{
-   sameIdentity(identity,await current());
+   sameBinding(identity,await current());
    entropy=await entropyProvider();require(entropy instanceof Uint8Array&&entropy.length===32);
-   sameIdentity(identity,await current());handle=await walletFromEntropy(entropy);
+   sameBinding(identity,await current());handle=await walletFromEntropy(entropy);
    const address=handle.address;require(!identity.bound||identity.address===address,'wrong-account-wallet');
    const envelope=await sealPasskeyEntropy({entropy,prf,subject:identity.subject,address,credentialId:flow.credentialId,prfSalt:flow.prfSalt});
    restored=await openPasskeyEntropy({envelope,prf,subject:identity.subject,expectedAddress:address,credentialId:flow.credentialId,prfSalt:flow.prfSalt});
    require(restored.length===entropy.length&&restored.every((x,i)=>x===entropy[i]),'passkey-recovery-mismatch');
    const envelopeDigest=await passkeyEnvelopeDigest(envelope);
-   sameIdentity(identity,await current());
+   sameBinding(identity,await current());
    signal?.throwIfAborted();const proof=signProof(handle,address,hex(passkeyEnrollmentMessage({origin,subject:identity.subject,sessionId:identity.sessionId,address,credentialId:flow.credentialId,flowId:flow.flowId,challenge:flow.challenge,envelopeDigest})));
    const result=await request('passkeys/register/finish',{flowId:flow.flowId,credential:wire,address,envelope,proof});
    require(result?.address===address,'passkey-registration-denied');
@@ -106,23 +107,23 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
  }
  async function unlock({id,identity,current,signal}){
   require(identity.bound,'passkey-wallet-unbound');
-  sameIdentity(identity,await current());
+  sameBinding(identity,await current());
   const flow=await request('passkeys/unlock/start',{id:credId(id)});
   require(flow.credentialId===id);
   const {wire,prf}=await getAssertion(flow,signal);
   let entropy,handle,success=false;
   try{
-   sameIdentity(identity,await current());
+   sameBinding(identity,await current());
    const result=await request('passkeys/unlock/finish',{flowId:flow.flowId,credential:wire});
    const envelope=validatePasskeyEnvelope(result?.envelope);
    require(result.address===identity.address&&envelope.address===identity.address&&await passkeyEnvelopeDigest(envelope)===result.envelopeDigest,'wrong-account-wallet');
    entropy=await openPasskeyEntropy({envelope,prf,subject:identity.subject,expectedAddress:identity.address,credentialId:id,prfSalt:flow.prfSalt});
    handle=await walletFromEntropy(entropy);require(handle.address===identity.address);
-   sameIdentity(identity,await current());
+   sameBinding(identity,await current());
    signal?.throwIfAborted();const proof=signProof(handle,identity.address,hex(passkeyRecoveryMessage({origin,subject:identity.subject,sessionId:identity.sessionId,address:identity.address,credentialId:id,flowId:result.flowId,challenge:result.challenge,envelopeDigest:result.envelopeDigest})));
    const confirmed=await request('passkeys/unlock/prove',{flowId:result.flowId,proof});
    require(confirmed?.verified===true&&confirmed.address===identity.address,'passkey-recovery-denied');
-   sameIdentity(identity,await current());success=true;
+   sameBinding(identity,await current());success=true;
    // The caller owns this temporary PRF copy and MUST zeroize it after use.
    return {envelope,prf,credentialId:id,prfSalt:flow.prfSalt};
   }finally{handle?.close();entropy?.fill(0);if(!success)prf.fill(0);}

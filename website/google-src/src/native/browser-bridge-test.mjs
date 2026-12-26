@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import chromium from '@sparticuz/chromium';
 import puppeteer from 'puppeteer-core';
-const browser=await puppeteer.launch({args:chromium.args,executablePath:await chromium.executablePath(),headless:true});
+const browser=await puppeteer.launch({args:chromium.args.filter(x=>x!=='--disable-web-security'&&x!=='--disable-site-isolation-trials').map(x=>x.replace(',IsolateOrigins,site-per-process','')),executablePath:await chromium.executablePath(),headless:true});
 const password='synthetic browser test passphrase only';
 try{
  const page=await browser.newPage();

@@ -78,7 +78,7 @@ function showReady(old,viaPasskey){
 async function start(){
  lock();const v=version;
  try{
-  identity=await api('session');
+  identity=await api('session');passkeys=[];passkeyClient=null;envelope=null;
   if(v!==version||document.hidden)return;
   show('logout',!!identity);
   if(!identity){render('login');show('google',!window.opener);show('standalone-login',!!window.opener);show('retry-login',!!window.opener);status(window.opener?'Sign in in a separate secure tab, then return here and continue.':'Sign in to create or restore your own wallet.');return;}
@@ -86,7 +86,7 @@ async function start(){
    passkeys=[];passkeyClient=createPasskeyClient({request:api});
    const list=await api('passkeys');
    if(v!==version)return;
-   if(list?.enabled!==true||!Array.isArray(list.credentials)||list.credentials.length>8||list.credentials.some(x=>!isCredentialId(x.id)||!isHex(x.prfSalt,64)||!isAddress(x.address)||x.address!==identity.address)||new Set(list.credentials.map(x=>x.id)).size!==list.credentials.length||!identity.bound&&list.credentials.length)throw Error('passkey-directory-unavailable');
+   if(list?.enabled!==true||!Array.isArray(list.credentials)||list.credentials.length>5||list.credentials.some(x=>!isCredentialId(x.id)||!isHex(x.prfSalt,64)||!isAddress(x.address)||x.address!==identity.address)||new Set(list.credentials.map(x=>x.id)).size!==list.credentials.length||!identity.bound&&list.credentials.length)throw Error('passkey-directory-unavailable');
    passkeys=list.credentials;envelope=identity.bound?readBackup(identity.subject):null;
    showPasskeyLanding();
    status(identity.bound?(passkeys.length?'Unlock your existing wallet with its registered passkey.':'Verify your existing wallet once to add a passkey.'):'Your wallet will be created privately on this device and protected by a passkey.');
@@ -103,7 +103,7 @@ async function start(){
   }
  }catch{render('login');status('Wallet identity unavailable. Retry when the service is restored.');}
 }
-function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;showPasskeyLanding();status(e?.message==='passkey-prf-unsupported'?'This passkey provider does not support secure wallet encryption. Try another supported device/browser. No wallet was replaced.':e?.name==='NotAllowedError'?'Passkey verification was cancelled or unavailable. Try again on a device with your registered passkey.':'Could not verify this passkey or wallet. Retry after reconnecting. Your existing wallet was not replaced.');}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
+function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;const message=e?.message==='passkey-prf-unsupported'?'This passkey provider does not support secure wallet encryption. Try another supported device/browser. No wallet was replaced.':e?.name==='NotAllowedError'?'Passkey verification was cancelled or unavailable. Try again on a device with your registered passkey.':'Could not verify this passkey or wallet. Reconnect and check the existing wallet before retrying.';if(!document.hidden){await start();status(message);}else lock();}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
 $('retry-login').onclick=()=>run(start);
 $('google').onclick=()=>run(async()=>{if(window.opener)throw Error('standalone-sign-in-required');const r=await api('oauth/start',{});const u=new URL(r.url);if(u.origin!=='https://accounts.google.com')throw Error('oauth-origin');location.assign(u.href);});
 $('save').onclick=()=>run(async()=>{
