@@ -37,7 +37,9 @@ export function assertionWire(credential){
 function cleanPrf(credential,needOutput){
  const ext=credential.getClientExtensionResults()?.prf;
  const bytes=view(ext?.results?.first);
- if(!needOutput){bytes?.fill(0);view(ext?.results?.second)?.fill(0);require(ext?.enabled===true,'passkey-prf-unsupported');return null;}
+ // Create-time availability metadata is advisory only: a fresh assertion
+ // must yield exactly 32 bytes before the caller generates or unwraps entropy.
+ if(!needOutput){bytes?.fill(0);view(ext?.results?.second)?.fill(0);return null;}
  try{require(bytes&&bytes.length===32,'passkey-prf-unsupported');return bytes.slice();}finally{bytes?.fill(0);view(ext?.results?.second)?.fill(0);}
 }
 const timeout=x=>Number.isSafeInteger(x)&&x>=10000&&x<=300000?x:120000;
@@ -65,12 +67,27 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
  require(typeof request==='function'&&origin===pin.signer&&origin.startsWith('https://'),'passkey-origin');
  const rpId=new URL(pin.signer).hostname;
  const capable=()=>typeof credentials?.create==='function'&&typeof credentials?.get==='function';
- async function nativeCeremony(operation){onCeremony(true);try{return await operation();}finally{onCeremony(false);}}
+ async function nativeCeremony(operation,signal){
+  signal?.throwIfAborted();onCeremony(true);
+  let onAbort;
+  try{
+   const received=Promise.resolve().then(operation);
+   if(!signal)return await received;
+   // Native browser/provider prompts should honor AbortSignal. The race
+   // also unwinds this UI if the provider does not; discard late output.
+   const cancelled=new Promise((_,reject)=>{
+    onAbort=()=>reject(signal.reason??new DOMException('Cancelled','AbortError'));
+    signal.addEventListener('abort',onAbort,{once:true});if(signal.aborted)onAbort();
+   });
+   received.then(c=>{if(signal.aborted){try{cleanPrf(c,false);}catch{}}},()=>{});
+   return await Promise.race([received,cancelled]);
+  }finally{if(onAbort)signal?.removeEventListener('abort',onAbort);onCeremony(false);}
+ }
  function sameIdentity(before,after){require(after&&after.subject===before.subject&&after.sessionId===before.sessionId,'identity-changed');}
  function sameBinding(before,after){sameIdentity(before,after);require(before.bound===after.bound&&before.address===after.address,'wallet-binding-changed');}
  async function getAssertion(flow,signal){
   require(capable(),'passkey-prf-unsupported');
-  signal?.throwIfAborted();const credential=await nativeCeremony(()=>credentials.get({publicKey:assertionOptions(flow,rpId),signal}));
+  signal?.throwIfAborted();const credential=await nativeCeremony(()=>credentials.get({publicKey:assertionOptions(flow,rpId),signal}),signal);
   require(credential?.id===flow.credentialId,'passkey-credential-id');
   const prf=cleanPrf(credential,true);
   try{signal?.throwIfAborted();return {wire:assertionWire(credential),prf};}catch(e){prf.fill(0);throw e;}
@@ -79,7 +96,7 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
   require(capable(),'passkey-prf-unsupported');
   sameBinding(identity,await current());
   const started=await request('passkeys/register/start',{});
-  signal?.throwIfAborted();const credential=await nativeCeremony(()=>credentials.create({publicKey:registrationOptions(started,rpId),signal}));
+  signal?.throwIfAborted();const credential=await nativeCeremony(()=>credentials.create({publicKey:registrationOptions(started,rpId),signal}),signal);
   cleanPrf(credential,false);signal?.throwIfAborted();
   sameBinding(identity,await current());
   const flow=await request('passkeys/register/credential',{flowId:started.flowId,credential:registrationWire(credential)});

@@ -29,7 +29,7 @@ let identity={subject,sessionId,bound:false,address:null,passkeysEnabled:true,si
 const ch=()=>base64url(rand(32)),registration=(salt)=>({flowId:ch(),prfSalt:salt,options:{challenge:ch(),rp:{name:'Dyad wallet',id:PASSKEY_RP_ID},user:{id:subject,name:'Dyad wallet',displayName:'Dyad wallet'},pubKeyCredParams:[{type:'public-key',alg:-7}],attestation:'none',authenticatorSelection:{residentKey:'required',userVerification:'required'},excludeCredentials:[]}});
 const assertion=(key,salt)=>{const challenge=ch();return {flowId:ch(),credentialId:key,prfSalt:salt,challenge,options:{challenge,rpId:PASSKEY_RP_ID,userVerification:'required',allowCredentials:[{id:key,type:'public-key'}]}};};
 const b=()=>rand(32).buffer;
-const credential=(key,creation)=>{const decoded=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));issuedPrf=(key===id?prfReference:secondPrf).slice();return {id:key,rawId:decoded.buffer,type:'public-key',response:creation?{clientDataJSON:b(),attestationObject:b()}:{clientDataJSON:b(),authenticatorData:b(),signature:b(),userHandle:null},getClientExtensionResults:()=>({prf:creation?{enabled:mode!=='unsupported'}:mode==='unsupported'?{}:{results:{first:issuedPrf.buffer}}}),toJSON(){throw Error('Never serialize WebAuthn object');}};};
+const credential=(key,creation)=>{const decoded=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));issuedPrf=(key===id?prfReference:secondPrf).slice();return {id:key,rawId:decoded.buffer,type:'public-key',response:creation?{clientDataJSON:b(),attestationObject:b()}:{clientDataJSON:b(),authenticatorData:b(),signature:b(),userHandle:null},getClientExtensionResults:()=>({prf:creation?(mode==='missing-create-flag'?{}:{enabled:mode!=='unsupported'}):mode==='unsupported'?{}:{results:{first:issuedPrf.buffer}}}),toJSON(){throw Error('Never serialize WebAuthn object');}};};
 const checks=(payload)=>{
  assert(!JSON.stringify(payload).includes(Buffer.from(prfReference).toString('hex')));
  assert(!JSON.stringify(payload).includes(base64url(prfReference)));
@@ -60,8 +60,19 @@ assert.throws(()=>assertionOptions({...a,options:{...a.options,allowCredentials:
 assert.deepEqual(registrationWire(credential(id,true)).clientExtensionResults,{});
 assert.deepEqual(assertionWire(credential(id,false)).clientExtensionResults,{});
 const current=async()=>identity,signal=new AbortController().signal;
-const flow=await api.startRegistration({identity,current,signal});
-await api.finishRegistration({flow,identity,current,entropyProvider:async()=>entropy.slice(),signal});
+mode='missing-create-flag';const flow=await api.startRegistration({identity,current,signal});
+assert.equal(identity.bound,false);assert.equal(records.size,0);
+mode='unsupported';let entropyCalled=0;await assert.rejects(()=>api.finishRegistration({flow,identity,current,entropyProvider:async()=>{entropyCalled++;return entropy.slice();},signal}),/passkey-prf-unsupported/);
+assert.equal(entropyCalled,0);assert.equal(identity.bound,false);assert.equal(records.size,0);
+mode='missing-create-flag';const secondFlow=await api.startRegistration({identity,current,signal});
+mode='ok';await api.finishRegistration({flow:secondFlow,identity,current,entropyProvider:async()=>entropy.slice(),signal});
+const cancel=new AbortController();let finishLate;
+const hanging=createPasskeyClient({origin:PASSKEY_ORIGIN,credentials:{...credentials,get:()=>new Promise(r=>{finishLate=r;})},request});
+const pending=hanging.unlock({id,identity,current,signal:cancel.signal});
+while(!finishLate)await new Promise(r=>setTimeout(r,5));
+cancel.abort(new DOMException('Cancelled','AbortError'));await assert.rejects(pending,e=>e.name==='AbortError');
+const late=credential(id,false);finishLate(late);await new Promise(r=>setTimeout(r,5));assert(issuedPrf.every(x=>x===0));
+console.log('Create-time missing PRF metadata is provisional; missing actual assertion PRF denies before seed creation; cancellation discards late output PASS');
 assert.equal(identity.address,address);assert(issuedPrf.every(x=>x===0));
 identity={...identity,sessionId:ch()};
 let result=await api.unlock({id,identity,current,signal});
