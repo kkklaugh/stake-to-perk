@@ -5,6 +5,13 @@ import {nativeManualOwnerPin,nativeManualPath} from '../core/scripts/native-manu
 import {reviewedBootstrapParentPin as pin} from '../core/scripts/native-bootstrap-probe-pins.mjs';
 const key=randomBytes(32).toString('hex'),trigger=randomBytes(32).toString('hex'),challenge=()=>randomBytes(32).toString('hex');
 const fixed=new URL(PARENT),generated='fixture-immutable.vercel.app',signerOrigin='https://dyad-native-wallet-preprod.vercel.app';
+// Vercel injects real branch credentials and OIDC into the build process.
+// This fixture must NEVER read/use them. A configured parent correctly
+// rejects an unauthenticated service request with 403; our deliberately
+// unconfigured synthetic parent must instead fail at configuration (503).
+// Scrub only this child process before importing the generated live wrapper.
+for(const name of Object.keys(process.env))if(/^(?:DYAD_|BLOB_|VERCEL_)/.test(name))delete process.env[name];
+for(const name of ['DYAD_NATIVE_MANUAL_OWNER_TRANSPORT_SECRET','DYAD_NATIVE_MANUAL_OWNER_DIGEST','DYAD_NATIVE_MANUAL_OWNER_SCOPE_SALT','DYAD_PAY_WALLET_V3_PREVIEW_SECRET','DYAD_EVERGREEN_PREVIEW_STORE_ID','DYAD_AUTOPAY_CATALOG_NAMESPACE','BLOB_READ_WRITE_TOKEN','VERCEL_OIDC_TOKEN'])assert.equal(process.env[name],undefined);
 Object.assign(process.env,{VERCEL_PROJECT_ID:PARENT_PROJECT,VERCEL_ENV:'preview',VERCEL_URL:generated,VERCEL_BRANCH_URL:fixed.host,VERCEL_DEPLOYMENT_ID:'dpl_syntheticParent123',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),DYAD_NATIVE_BOOTSTRAP_PROBE_ENABLED:'1',DYAD_NATIVE_BOOTSTRAP_PROBE_SECRET:key,DYAD_PAY_WALLET_V3_WRITES:'0',DYAD_PAY_WALLET_V3_CHARGES:'0',DYAD_AUTOPAY_ENROLLMENT:'0'});
 const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const jwk={...publicKey.export({format:'jwk'}),kid:'fixture',use:'sig',alg:'RS256'};
@@ -29,7 +36,7 @@ if(nativeManualOwnerPin){
   const r=await deny(origin,path);assert.equal(r.status,503);assert.equal((await r.json()).code,'native-manual-isolation-paused');
  }
  const unauth=await deny(PARENT,nativeManualPath,'POST',{origin:PARENT,'content-type':'application/json'});assert.equal(unauth.status,403);
- const noPrivateConfig=await deny(PARENT,nativeManualPath,'POST',{'content-type':'application/json'});assert.equal(noPrivateConfig.status,503);
+ const noPrivateConfig=await deny(PARENT,nativeManualPath,'POST',{'content-type':'application/json'});assert.equal(noPrivateConfig.status,503);assert.equal((await noPrivateConfig.json()).code,'directory-unavailable');
  assert.equal(jwks,0);console.log('Actual bundled Preview manual pin freezes legacy probe/all ordinary writers, missing private config fails closed, browser denied PASS');
 }else{
 await deniedOrigin(await deny('https://'+generated,PATH));
