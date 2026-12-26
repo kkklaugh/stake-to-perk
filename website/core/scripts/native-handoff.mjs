@@ -17,7 +17,7 @@ const proofShape=p=>exact(p,['signature','key'])&&typeof p.signature==='string'&
 // independent Ed25519 issuer keys, never OAuth/probe/catalog secrets.
 export const reviewedNativeHandoffIssuerPins=null;
 const bytes=x=>Buffer.from(JSON.stringify(x),'utf8');
-export const nativeHandoffStartBytes=x=>bytes(['dyad-native-read-handoff-start-v1',nativeTermsStageOrigin,handoffSigner,x.state,x.challenge,x.expiresAt]);
+export const nativeHandoffStartBytes=x=>bytes(['dyad-native-read-handoff-start-v1',nativeTermsStageOrigin,handoffSigner,x.state,x.challenge,x.expiresAt,x.mode]);
 export const nativeHandoffRedeemBytes=x=>bytes(['dyad-native-read-handoff-issued-v1',nativeTermsStageOrigin,handoffSigner,x.state,x.challenge,x.address,x.expiresAt,x.sessionBinding,x.credentialBinding,digest(x.code),digest(JSON.stringify([x.proof.signature,x.proof.key])),x.attestedAt]);
 export function nativeHandoffParentIssuer(env,pin=reviewedNativeHandoffIssuerPins){
  if(!pin||!hash(pin.parentPublicKey)||!hash(pin.signerPublicKey)||pin.parentPublicKey===pin.signerPublicKey)return null;
@@ -41,11 +41,11 @@ export function createNativeHandoff({clock=Date.now,seal,open,verifyProof,consum
   if(origin!==nativeTermsStageOrigin)return reject('native-handoff-unavailable',503);
   if(action==='native-handoff-terms')return reply({protocol:handoffProtocol,readOnly:true});
   if(action==='native-handoff-start'){
-   if(!exact(input,['challenge','expectedOwner'])||!hash(input.challenge)||(input.expectedOwner!==null&&!handoffAddress(input.expectedOwner)))return reject('native-handoff-invalid',400);
+   if(!exact(input,['challenge','expectedOwner','mode'])||!['connect','switch'].includes(input.mode)||input.mode==='switch'&&input.expectedOwner!==null||!hash(input.challenge)||(input.expectedOwner!==null&&!handoffAddress(input.expectedOwner)))return reject('native-handoff-invalid',400);
    const state=randomBytes(32).toString('hex'),nonce=randomBytes(16).toString('base64url'),issuedAt=clock(),expiresAt=issuedAt+handoffTTL;
-   const claim={protocol:handoffProtocol,origin,state,challenge:input.challenge,expectedOwner:input.expectedOwner,nonce,issuedAt,expires:expiresAt};
-   const startAuth=issuer.start({state,challenge:claim.challenge,expiresAt});if(!sig(startAuth))return reject('native-handoff-unavailable',503);
-   return reply({protocol:handoffProtocol,state,challenge:claim.challenge,expiresAt,startAuth,ticket:seal('native-handoff-start',claim)});
+   const claim={protocol:handoffProtocol,origin,state,challenge:input.challenge,expectedOwner:input.expectedOwner,mode:input.mode,nonce,issuedAt,expires:expiresAt};
+   const startAuth=issuer.start({state,challenge:claim.challenge,expiresAt,mode:claim.mode});if(!sig(startAuth))return reject('native-handoff-unavailable',503);
+   return reply({protocol:handoffProtocol,state,challenge:claim.challenge,expiresAt,mode:claim.mode,startAuth,ticket:seal('native-handoff-start',claim)});
   }
   if(action==='native-handoff-redeem'){
    if(!exact(input,['state','verifier','ticket','code','proof','address','expiresAt','sessionBinding','credentialBinding','issuerSignature','attestedAt'])||!hash(input.state)||!hash(input.verifier)||!hash(input.code)||!hash(input.sessionBinding)||!hash(input.credentialBinding)||!sig(input.issuerSignature)||!int(input.attestedAt)||!handoffAddress(input.address)||!int(input.expiresAt)||!proofShape(input.proof))return reject('native-handoff-invalid',400);

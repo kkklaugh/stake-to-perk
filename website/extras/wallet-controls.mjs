@@ -238,7 +238,8 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted,lega
         show(false);
       }
       const provider=current ? name(current.id) : '';
-      trigger.textContent=provider || t(walletState==='changed'?'reconnect':'connect');
+      trigger.textContent=provider || t(walletState==='nativeSameTabReturning'?'nativeSameTabReturning':walletState==='changed'?'reconnect':'connect');
+      trigger.disabled=walletState==='nativeSameTabReturning';trigger.setAttribute('aria-busy',String(walletState==='nativeSameTabReturning'));
       trigger.setAttribute('aria-haspopup',current?'false':'dialog');
       trigger.setAttribute('aria-controls',current?'wallet-popover':'wallet-chooser');
       get('wallet-provider-name').textContent=provider;

@@ -25,9 +25,9 @@ try{
  async function call(path,body,opts={}){const r=await handle(new Request((opts.urlOrigin??origin)+'/api/v2/evergreen/'+path,{method:body?'POST':'GET',headers:body?{'content-type':'application/json',origin:opts.origin??origin,'sec-fetch-site':opts.site??'same-origin','sec-fetch-mode':'cors'}:{},...(body?{body:JSON.stringify(body)}:{})}));return {...await r.json(),http:r.status};}
  assert.equal((await call('native-handoff-terms')).http,200);
  const verifier=randomBytes(32).toString('hex'),challenge=h(verifier);
- assert.equal((await call('native-handoff-start',{challenge,expectedOwner:null},{origin:'https://evil.invalid'})).http,403);
- assert.equal((await call('native-handoff-start',{challenge,expectedOwner:null},{site:'cross-site'})).http,403);
- async function start(expectedOwner=null){const x=await call('native-handoff-start',{challenge,expectedOwner});assert.equal(x.http,200);assert(verify(null,nativeHandoffStartBytes(x),parent.publicKey,Buffer.from(x.startAuth,'hex')));return x;}
+ assert.equal((await call('native-handoff-start',{challenge,expectedOwner:null,mode:'connect'},{origin:'https://evil.invalid'})).http,403);
+ assert.equal((await call('native-handoff-start',{challenge,expectedOwner:null,mode:'connect'},{site:'cross-site'})).http,403);
+ async function start(expectedOwner=null){const x=await call('native-handoff-start',{challenge,expectedOwner,mode:'connect'});assert.equal(x.http,200);assert(verify(null,nativeHandoffStartBytes(x),parent.publicKey,Buffer.from(x.startAuth,'hex')));return x;}
  function packet(x,w=owner,overrides={}){const p={state:x.state,verifier,ticket:x.ticket,code:randomBytes(32).toString('hex'),address:w.address,expiresAt:x.expiresAt,sessionBinding:h('session-'+x.state),credentialBinding:h('credential-'+x.state),attestedAt:now,...overrides};p.proof=w.proof(nativeHandoffMessage({...p,challenge}));p.issuerSignature=sign(null,nativeHandoffRedeemBytes({...p,challenge}),signer.privateKey).toString('hex');return p;}
  const x=await start(owner.address),p=packet(x);assert.equal(revision,0);
  for(const bad of [{...p,verifier:'11'.repeat(32)},{...p,state:'22'.repeat(32)},{...p,code:'33'.repeat(32)},{...p,sessionBinding:'44'.repeat(32)},{...p,credentialBinding:'55'.repeat(32)},{...p,issuerSignature:'66'.repeat(64)},{...p,attestedAt:now-31000},{...p,address:other.address},{...p,ticket:x.ticket.slice(0,-1)+(x.ticket.endsWith('a')?'b':'a')},packet(x,other)])assert.equal((await call('native-handoff-redeem',bad)).http,403);

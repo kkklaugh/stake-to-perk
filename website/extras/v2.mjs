@@ -64,7 +64,7 @@ const copy = {
   nativeProofTimeoutNote:['使用原有 Passkey 重新連接即可，不需建立新錢包。','Reconnect with your existing passkey. Do not create a new wallet.'],
   nativeProofReconnect:['重新連接','Reconnect'],
   nativeProofClosed:['錢包連線已中斷','Wallet connection closed'],
-  nativeSameTabReturning:['正在完成錢包登入…','Finishing wallet sign-in…'],nativeSameTabFailed:['登入未完成，請用原本的 Google 帳號與 Passkey 重新連接。','Sign-in was not completed. Reconnect using your original Google account and passkey.'],nativeSameTabReadOnly:['目前為唯讀測試錢包，尚未開放交易。','This test wallet is read-only; transactions are not enabled.'],nativeSameTabSwitch:['切換 Google 帳號','Switch Google account'],nativeSameTabLabel:['Google 錢包 · 唯讀','Google wallet · read-only'],
+  nativeSameTabReturning:['正在完成錢包登入…','Finishing wallet sign-in…'],nativeSameTabReturningCompact:['登入中…','Signing in…'],nativeSameTabFailed:['登入未完成，請用原本的 Google 帳號與 Passkey 重新連接。','Sign-in was not completed. Reconnect using your original Google account and passkey.'],nativeSameTabReadOnly:['目前為唯讀測試錢包，尚未開放交易。','This test wallet is read-only; transactions are not enabled.'],nativeSameTabSwitch:['切換 Google 帳號','Switch Google account'],nativeSameTabLabel:['Google 錢包 · 唯讀','Google wallet · read-only'],
   payEventExpiry:['會員資格到期日','Membership expires'],payEventPending:['付款待確認','Payment pending'],payEventActive:['會員付款已確認','Membership payment confirmed'],
 
   payRevenueTitle:['Pay 已確認收款','Confirmed Pay receipts'],payRevenueNote:['累計鏈上確認的直接付款，不包含質押本金或手續費。','Cumulative confirmed direct payments, excluding stake principal and network fees.'],
@@ -580,7 +580,7 @@ function decorateActions() {
       label.className='wallet-trigger-label';el.setAttribute('aria-label',full);
       const wide=make('span',full);wide.className='wallet-trigger-wide';label.append(wide);
       if(!session.current){
-        const compact=make('span',t(walletState==='changed'?'reconnectCompact':'connectCompact'));
+        const compact=make('span',t(walletState==='nativeSameTabReturning'?'nativeSameTabReturningCompact':walletState==='changed'?'reconnectCompact':'connectCompact'));
         compact.className='wallet-trigger-compact';label.append(compact);
       }
       el.replaceChildren(label);
@@ -1224,7 +1224,7 @@ async function connect(providerId,options={}) {
   const token=generation;
   const native=providerId===nativeWalletId;
   if(native&&!completed&&nativeSameTabReady){
-    try{await nativeHandoff.begin(view,{switchWallet:options.switchWallet===true});}catch{if(token===generation)clearWallet('nativeSameTabFailed');}
+    try{await nativeHandoff.begin(view,{switchWallet:options.switchWallet===true});}catch{if(token===generation){clearWallet('nativeSameTabFailed');feedback='nativeSameTabFailed';render();}}
     return;
   }
   const hosted=providerId===walletProviderID;
@@ -1835,7 +1835,7 @@ if(useNative&&nativeHandoff.pending()){
    nativeSameTabReady=true;
    if(completed.view==='subscriptions')setView('subscriptions',{push:false});
    await connect(nativeWalletId,{completed});
- }catch{if(returningGeneration===generation)clearWallet('nativeSameTabFailed');}})();
+ }catch{if(returningGeneration===generation){clearWallet('nativeSameTabFailed');feedback='nativeSameTabFailed';render();}}})();
 }
 syncPullRefresh=bindPullRefresh({media:mobileChromeMedia,indicator:$('v2-pull-indicator'),
   header:document.querySelector('body>header'),surface:document.querySelector('main.shell-main'),status:$('v2-pull-status'),text:t,getAction:pullAction});

@@ -25,14 +25,17 @@ export function createNativeHandoffClient({request,location=globalThis.location,
  async function begin(view='catalog',{switchWallet=false}={}){
   if(!exactOrigin()||running)throw Error('native-handoff-invalid');running=true;
   try{
-   clear();const g=generation,expectedOwner=switchWallet?null:previousOwner(),verifier=random(),challenge=await digest(verifier),start=await request(api+'start',{challenge,expectedOwner});
+   clear();const g=generation,expectedOwner=switchWallet?null:previousOwner(),mode=switchWallet?'switch':'connect',verifier=random(),challenge=await digest(verifier),start=await request(api+'start',{challenge,expectedOwner,mode});
    need(g===generation);
-   need(start?.protocol===protocol&&hex(start.state)&&start.challenge===challenge&&int(start.expiresAt)&&start.expiresAt>clock()&&start.expiresAt<=clock()+maxTTL+1000&&sig(start.startAuth)&&typeof start.ticket==='string'&&start.ticket.length<=4096&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(start.ticket));
-   const record={state:start.state,challenge,expiresAt:start.expiresAt,ticket:start.ticket,verifier,expectedOwner,view:viewSet.has(view)?view:'catalog'};
+   need(start?.protocol===protocol&&hex(start.state)&&start.challenge===challenge&&int(start.expiresAt)&&start.mode===mode&&sig(start.startAuth)&&typeof start.ticket==='string'&&start.ticket.length<=4096&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(start.ticket));
+   // Fixed authoritative server TTL gives the browser an advisory offset.
+   // The server still independently checks expiry; local lag never extends it.
+   const clockOffset=start.expiresAt-maxTTL-clock();need(Number.isSafeInteger(clockOffset)&&Math.abs(clockOffset)<=300000);
+   const record={state:start.state,challenge,expiresAt:start.expiresAt,ticket:start.ticket,verifier,expectedOwner,mode,clockOffset,view:viewSet.has(view)?view:'catalog'};
    storage.setItem(key,JSON.stringify(record));need(storage.getItem(key)===JSON.stringify(record)&&g===generation);
    // Fixed path; fragment stripped signer-side before Google navigation.
    // No returnURL override, credentials, token, address or raw proof.
-   navigate(pin.signer+'/wallet#dyad-native-flow='+record.state+'&challenge='+challenge+'&expiresAt='+record.expiresAt+'&auth='+start.startAuth);
+   navigate(pin.signer+'/wallet#dyad-native-flow='+record.state+'&challenge='+challenge+'&expiresAt='+record.expiresAt+'&auth='+start.startAuth+'&mode='+mode);
   }catch(e){clear();throw e;}finally{running=false;}
  }
  async function resume(){
@@ -45,16 +48,16 @@ export function createNativeHandoffClient({request,location=globalThis.location,
   try{
    // Returning without an exact signer-issued one-time code is never a login.
    need(hex(code));
-   const p=JSON.parse(raw);need(shape(p,['state','challenge','expiresAt','ticket','verifier','expectedOwner','view'])&&(p.expectedOwner===null||addr(p.expectedOwner))&&hex(p.state)&&hex(p.challenge)&&hex(p.verifier)&&int(p.expiresAt)&&p.expiresAt>clock()&&p.expiresAt<=clock()+maxTTL+1000&&viewSet.has(p.view)&&await digest(p.verifier)===p.challenge);
+   const p=JSON.parse(raw);need(shape(p,['state','challenge','expiresAt','ticket','verifier','expectedOwner','mode','clockOffset','view'])&&['connect','switch'].includes(p.mode)&&Number.isSafeInteger(p.clockOffset)&&Math.abs(p.clockOffset)<=300000&&(p.expectedOwner===null||addr(p.expectedOwner))&&hex(p.state)&&hex(p.challenge)&&hex(p.verifier)&&int(p.expiresAt)&&p.expiresAt>clock()+p.clockOffset&&p.expiresAt<=clock()+p.clockOffset+maxTTL+1000&&viewSet.has(p.view)&&await digest(p.verifier)===p.challenge);
    const response=await fetcher(pin.signer+'/api/native-wallet/handoff/redeem',{method:'POST',mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json'},body:JSON.stringify({state:p.state,verifier:p.verifier,code})});
    need(response.ok&&/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')??''));
    const text=await response.text();need(text.length<=20000);const x=JSON.parse(text);
-   need(shape(x,['state','challenge','address','expiresAt','sessionBinding','credentialBinding','proof','issuerSignature','attestedAt'])&&x.state===p.state&&x.challenge===p.challenge&&x.expiresAt===p.expiresAt&&addr(x.address)&&(p.expectedOwner===null||x.address===p.expectedOwner)&&hex(x.sessionBinding)&&hex(x.credentialBinding)&&int(x.attestedAt)&&sig(x.issuerSignature)&&signature(x.proof)&&p.expiresAt>clock()&&g===generation);
+   need(shape(x,['state','challenge','address','expiresAt','sessionBinding','credentialBinding','proof','issuerSignature','attestedAt'])&&x.state===p.state&&x.challenge===p.challenge&&x.expiresAt===p.expiresAt&&addr(x.address)&&(p.expectedOwner===null||x.address===p.expectedOwner)&&hex(x.sessionBinding)&&hex(x.credentialBinding)&&int(x.attestedAt)&&sig(x.issuerSignature)&&signature(x.proof)&&p.expiresAt>clock()+p.clockOffset&&g===generation);
    const result=await request(api+'redeem',{state:p.state,verifier:p.verifier,ticket:p.ticket,code,address:x.address,expiresAt:p.expiresAt,sessionBinding:x.sessionBinding,credentialBinding:x.credentialBinding,proof:x.proof,issuerSignature:x.issuerSignature,attestedAt:x.attestedAt});
-   need(result.address===x.address&&result.readOnly===true&&typeof result.accessPass==='string'&&result.accessPass.length<=4096&&int(result.accessPassExpiresAt)&&result.accessPassExpiresAt>clock()&&result.accessPassExpiresAt<=clock()+1800000+1000);
+   need(result.address===x.address&&result.readOnly===true&&typeof result.accessPass==='string'&&result.accessPass.length<=4096&&int(result.accessPassExpiresAt)&&result.accessPassExpiresAt>clock()+p.clockOffset&&result.accessPassExpiresAt<=clock()+p.clockOffset+1800000+5000);
    if(g!==generation){void request('/api/v2/evergreen/pay-portfolio-revoke',{wallet:{networkId:0,changeAddress:x.address},accessPass:result.accessPass}).catch(()=>{});throw Error('native-handoff-cancelled');}
    try{storage.setItem(ownerKey,x.address);}catch{void request('/api/v2/evergreen/pay-portfolio-revoke',{wallet:{networkId:0,changeAddress:x.address},accessPass:result.accessPass}).catch(()=>{});throw Error('native-handoff-storage');}
-   return {address:x.address,accessPass:result.accessPass,accessPassExpiresAt:result.accessPassExpiresAt,view:p.view};
+   return {address:x.address,accessPass:result.accessPass,accessPassExpiresAt:result.accessPassExpiresAt-p.clockOffset,view:p.view};
   }finally{running=false;}
  }
  function provider(identity){
