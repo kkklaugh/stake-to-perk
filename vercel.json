@@ -19,7 +19,7 @@
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-/3ynhs1BPakenbaa5k/RbGaFBFg4jJ6osnHmZxdcmb8='; style-src 'self'; connect-src 'self' https://preprod.koios.rest https://dyad-native-wallet-preprod.vercel.app; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       }
     },
     {
@@ -29,7 +29,7 @@
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-/3ynhs1BPakenbaa5k/RbGaFBFg4jJ6osnHmZxdcmb8='; style-src 'self'; connect-src 'self' https://preprod.koios.rest https://dyad-native-wallet-preprod.vercel.app; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       }
     },
     {

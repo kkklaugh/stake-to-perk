@@ -2,6 +2,8 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<script>(()=>{if(location.origin!=='https://stake-to-perk-preprod.vercel.app'||location.pathname!=='/v2'||!location.hash.startsWith('#dyad-native-return='))return;const code=/^#dyad-native-return=([a-f0-9]{64})$/.exec(location.hash),valid=location.search===''&&code;history.replaceState(null,'','/v2');if(valid)Object.defineProperty(globalThis,'__DYAD_NATIVE_HANDOFF_RETURN__',{value:code[1],configurable:true});})();</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>Dyad</title>
@@ -49,10 +51,14 @@
 <button type="button" id="wallet-close" class="v2-back" aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <div><div class="wallet-kicker">Cardano Preprod</div><h2 id="wallet-chooser-title" tabindex="-1" autofocus data-text="connect">連接錢包</h2></div>
 </div>
-<div id="wallet-choices" class="wallet-choices"></div>
 <p id="wallet-message" role="status" hidden></p>
-<button id="wallet-google" class="wallet-choice google-wallet" type="button" disabled><span class="wallet-icon" aria-hidden="true">G</span><span data-text="google"></span><span class="wallet-choice-meta" id="wallet-google-state" aria-hidden="true"></span></button>
+<button id="wallet-google" class="wallet-choice google-wallet" type="button" disabled><span class="wallet-icon" aria-hidden="true">G</span><span data-text="google" id="wallet-google-label"></span><span class="wallet-choice-meta" id="wallet-google-state" aria-hidden="true"></span></button>
 <p class="wallet-help" id="wallet-google-feedback" role="status" hidden></p>
+<button id="wallet-google-switch" class="wallet-choice native-google-switch" type="button" hidden data-text="nativeSameTabSwitch">切換 Google 帳號</button>
+<p id="wallet-native-explain" class="wallet-help" hidden data-text="nativeChooserNote"></p>
+<p id="wallet-extension-label" class="wallet-kicker" hidden data-text="nativeCip30Label"></p>
+<p id="wallet-transaction-note" class="wallet-help" hidden data-text="nativeTransactionNote"></p>
+<div id="wallet-choices" class="wallet-choices"></div>
 <p class="wallet-help" data-text="walletNetworkHelp"></p>
 </dialog>
 <aside id="shell-nav" class="shell-nav" aria-label="Dyad">
@@ -67,6 +73,7 @@
 </aside>
 <main class="shell-main">
 <div class="intro" id="page-title-home"><div class="v2-title-row" id="page-title-row"><a class="v2-back" id="shell-back" hidden href="/v2" data-back="backHome" aria-label="返回首頁"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1 id="shell-title" tabindex="-1" data-text="navCatalog">商家總覽</h1></div></div>
+<aside id="native-read-banner" class="native-read-banner" role="status" hidden><div><strong id="native-read-title"></strong><p id="native-read-copy"></p></div><button type="button" id="native-read-action" hidden></button></aside>
 <div class="evergreen-workspace" id="browse-view">
 <section class="directory marketplace-directory" aria-labelledby="shell-title">
 <div class="market-toolbar"><div class="market-mode-switch" id="market-mode-switch" data-active="1" role="group" aria-label="Subscription mode">

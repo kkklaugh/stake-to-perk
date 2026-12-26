@@ -10,6 +10,8 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
   const choices = get('wallet-choices');
   const copyStatus = get('wallet-copy-status');
   const hostedButton=get('wallet-google');
+  const nativeSwitch=get('wallet-google-switch');
+  let transactionOnly=false;
   let hostedState='idle';
   let open = false;
   let pinned = false;
@@ -22,7 +24,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
   let language;
 
   function name(id) {
-    if(id===hosted?.id) return t('googleName');
+    if(id===hosted?.id) return t(hosted.native?'nativeSameTabLabel':'googleName');
     return discoverWallets(window.cardano).find(wallet=>wallet.id===id)?.name || id;
   }
   function number(value) {
@@ -95,7 +97,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
   }
 
   function paintChoices() {
-    const providers=discoverWallets(window.cardano);
+    const providers=discoverWallets(window.cardano).filter(wallet=>!hosted?.native||wallet.id!==hosted.id);
     choices.replaceChildren(...providers.map(wallet=>{
       const button=document.createElement('button');
       button.type='button';
@@ -126,12 +128,20 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
   }
   function paintHosted() {
     if (!hostedButton || !hosted) return;
-    hostedButton.disabled=hostedState!=='ready'||state==='connecting';
+    const native=hosted.native===true,transactions=native&&transactionOnly;
+    hostedButton.hidden=transactions;
+    hostedButton.classList.toggle('native-google-primary',native);
+    hostedButton.disabled=transactions||hostedState!=='ready'||state==='connecting'||state==='nativeSameTabReturning';
     hostedButton.setAttribute('aria-busy',String(hostedState==='loading'));
-    get('wallet-google-state').textContent=hostedState==='ready'?'↗':'';
+    if(native&&get('wallet-google-label'))get('wallet-google-label').textContent=t('nativeGoogleSignIn');
+    get('wallet-google-state').textContent=hostedState==='ready'?(native?t('nativeReadBadge'):'↗'):'';
     const feedback=get('wallet-google-feedback');
-    feedback.hidden=hostedState!=='loading'&&hostedState!=='unavailable';
-    feedback.textContent=feedback.hidden?'':t(hostedState==='loading'?'googleComing':'googleUnavailable');
+    feedback.hidden=transactions||hostedState!=='loading'&&hostedState!=='unavailable';
+    feedback.textContent=feedback.hidden?'':t(native?(hostedState==='loading'?'nativeGoogleComing':'nativeGoogleUnavailable'):(hostedState==='loading'?'googleComing':'googleUnavailable'));
+    if(nativeSwitch){nativeSwitch.hidden=!native||transactions||hostedState!=='ready'||!hosted.canSwitch?.();nativeSwitch.disabled=state==='connecting'||state==='nativeSameTabReturning';}
+    if(get('wallet-native-explain'))get('wallet-native-explain').hidden=!native||transactions;
+    if(get('wallet-extension-label'))get('wallet-extension-label').hidden=!native;
+    if(get('wallet-transaction-note'))get('wallet-transaction-note').hidden=!transactions;
   }
   async function prepareHostedChoice() {
     if (!hosted || !hostedButton || hostedState==='loading' || hostedState==='ready') return;
@@ -143,10 +153,13 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
   }
   if(hostedButton) hostedButton.onclick=()=>{
     if (hostedState!=='ready'||state==='connecting') return;
-    selected=t('googleName');
+    if(hosted.native&&transactionOnly)return;
+    selected=t(hosted.native?'nativeGoogleSignIn':'googleName');
     void connect(hosted.id);
   };
-  function showChooser() {
+  if(nativeSwitch)nativeSwitch.onclick=()=>{if(hosted?.native&&!transactionOnly&&!nativeSwitch.disabled&&!nativeSwitch.hidden){selected=t('nativeSameTabSwitch');void connect(hosted.id,{switchWallet:true});}};
+  function showChooser({transactionsOnly=false}={}) {
+    transactionOnly=Boolean(hosted?.native&&transactionsOnly);
     show(false);
     selected='';
     paintChoices();
@@ -154,9 +167,9 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
     paintStatus();
     trigger.setAttribute('aria-expanded','true');
     const focus=document.body.classList.contains('v2-shell')&&document.body.dataset.v2Input==='pointer'
-      ?get('wallet-chooser-title'):(choices.querySelector('button') || (!hostedButton?.disabled&&hostedButton) || get('wallet-close'));
+      ?get('wallet-chooser-title'):((hosted?.native&&!transactionOnly&&!hostedButton?.disabled&&hostedButton)||choices.querySelector('button') || (!hostedButton?.disabled&&hostedButton) || get('wallet-close'));
     focus.focus({preventScroll:true});
-    void prepareHostedChoice();
+    if(!transactionOnly)void prepareHostedChoice();
   }
   function paintStatus() {
     const message=get('wallet-message');
@@ -230,7 +243,8 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
         show(false);
       }
       const provider=current ? name(current.id) : '';
-      trigger.textContent=provider || t(walletState==='changed'?'reconnect':'connect');
+      trigger.textContent=provider || t(walletState==='nativeSameTabReturning'?'nativeSameTabReturning':walletState==='changed'?'reconnect':'connect');
+      trigger.disabled=walletState==='nativeSameTabReturning';trigger.setAttribute('aria-busy',String(walletState==='nativeSameTabReturning'));
       trigger.setAttribute('aria-haspopup',current?'false':'dialog');
       trigger.setAttribute('aria-controls',current?'wallet-popover':'wallet-chooser');
       get('wallet-provider-name').textContent=provider;
@@ -248,6 +262,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted}) {
       paintStatus();
       paintBalance();
     },
+    transactionChooser(){showChooser({transactionsOnly:true});},
     connected() {
       if (chooser.open) chooser.close();
       show(false);

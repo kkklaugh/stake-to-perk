@@ -6,7 +6,7 @@ const RETURN_MS=420;
 const EDITING='input,textarea,select,[contenteditable]:not([contenteditable=false])';
 const ACTIVE_EDITING='input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,select,[contenteditable]:not([contenteditable=false])';
 const INTERACTIVE='a,button,label,video,audio,canvas,iframe,[role=slider],[data-no-pull-refresh],'+EDITING;
-const FLOW=':scope > :is(#browse-view,#merchant-workspace,#technology-view,#settings-view,#evergreen-feedback):not([hidden])';
+const FLOW=':scope > :is(#browse-view,#merchant-workspace,#technology-view,#settings-view,#evergreen-feedback,#native-read-banner):not([hidden])';
 
 function resistedTravel(distance){
   return Math.min(MAX_STRETCH,.57*distance/(1+distance/470));
