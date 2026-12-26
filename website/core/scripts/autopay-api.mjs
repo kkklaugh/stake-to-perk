@@ -93,7 +93,7 @@ export function createAutopayAccounting({autopay,legacyAutopay,mac}) {
   return {inspect,chainFor,blocksManual,access,revenue};
 }
 
-export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperNamespace}) {
+export function createAutopayApi({autopay,accounting,manualBlocks,read,write,retryDelay,clock,open,seal,mac,allowsPayPortfolio,allowsReadPortfolio=allowsPayPortfolio,reply,reject,enrollmentAllowed=()=>true,keeperNamespace}) {
   const ownerKey = member => autopayOwnerKey(mac,member);
   const {terms}=autopay;
   const rows = state => (state.autopayVaults??[]).filter(row=>row.periodMs===terms.periodMs&&rowScheme(row)===terms.scheme);
@@ -209,7 +209,7 @@ export function createAutopayApi({autopay,accounting,manualBlocks,read,write,ret
       }
       if (action==='positions') {
         const {state}=await read();
-        if (!allowsPayPortfolio(input,origin,state)) return reject('proof',403);
+        if (!allowsReadPortfolio(input,origin,state)) return reject('proof',403);
         const key=ownerKey(walletIdentity(input.wallet.changeAddress));
         const positions=await Promise.all((state.autopayVaults??[]).filter(row=>row.key===key).map(async row=>{
           const view=await summarize(row);

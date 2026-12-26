@@ -11,10 +11,11 @@ import {memberPosition} from './member-position.mjs';
 import {merchantSetup} from './merchant-setup.mjs';
 import {sharedDirectory} from './shared-directory.mjs';
 import {evergreen} from './evergreen.mjs';
+import {nativeHandoffRoute} from './native-handoff.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
- if(partnerPath.test(url.pathname)||autopayPath.test(url.pathname))return evergreen(req);
+ if(partnerPath.test(url.pathname)||autopayPath.test(url.pathname)||nativeHandoffRoute.test(url.pathname))return evergreen(req);
  
  if (/^\/api\/v2\/evergreen(?:\/(?:challenge|prove|position|positions|quote|assemble|access-check|merchant-revenue|public-profile|pay-(?:quote|assemble|confirm|status|positions|access-check|portfolio-revoke)))?$/.test(url.pathname)) return evergreen(req);
  if (/^\/api\/v2\/directory(?:\/(?:challenge|update|offer))?$/.test(url.pathname)) return sharedDirectory(req);

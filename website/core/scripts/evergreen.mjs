@@ -1,3 +1,5 @@
+import {nativeHandoffScope,nativeHandoffParentIssuer} from './native-handoff.mjs';
+import {createNativeHandoffSnapshot} from './native-handoff-snapshot.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {createAutopayChain,memberFeeScheme} from './autopay-chain.mjs';
 import {canonicalPreprod,evergreenAutopayScope,requireMonthlyCatalog,canOpenWithHeartbeat,freezeReadOnlyRequest} from './autopay-scope.mjs';
@@ -84,7 +86,9 @@ export async function evergreen(req) {
       if(!health||!keeperAccess)return false;
       try{return canOpenWithHeartbeat(await health.read(),scope,terms,Date.now(),keeperPayment);}catch{return false;}
     }:()=>scope.enrollment;
-    return createEvergreen({store,partnerConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed})(req);
+    const handoffIssuer=oidc&&nativeHandoffScope(env,origin,scope)?nativeHandoffParentIssuer(env):null;
+    const nativeHandoffConfig=handoffIssuer?{issuer:handoffIssuer,snapshot:createNativeHandoffSnapshot(fetch,Date.now)}:undefined;
+    return createEvergreen({store,partnerConfig,nativeHandoffConfig,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed})(req);
   } catch { return unavailable(); }
 }
 
