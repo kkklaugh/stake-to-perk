@@ -1,5 +1,4 @@
 import {nativeManualPath} from './native-manual-owner-wire.mjs';
-import {createNativeManualOwnerApi} from './native-manual-owner.mjs';
 import {createNativeManualEndpoint} from './native-manual-owner-endpoint.mjs';
 import {validNativeManualCatalog} from './native-manual-owner-schema.mjs';
 import {createNativeHandoff} from './native-handoff.mjs';
@@ -236,12 +235,12 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   const manualBlocks=(state,shop,member)=>manualPayBlocks(state,shop,member,mac,clock());
   const walletChain=walletFactory&&walletFactory(mac);
   const walletAccounting=createPayWalletAccounting({walletChain,mac,now:clock});
-  const manualEndpoint=nativeManualConfig&&walletChain&&createNativeManualEndpoint({
+  const manualEndpoint=nativeManualConfig&&typeof nativeManualConfig.createOwnerApi==='function'&&walletChain&&createNativeManualEndpoint({
     mode:nativeManualConfig.mode,now:clock,authorize:nativeManualConfig.authorize,currentSigner:nativeManualConfig.currentSigner,
     verifyLocalJournalAttestation:nativeManualConfig.verifyLocalJournalAttestation,
     serviceFor:async ({phase,payload,guard,verifyAttemptAttestation})=>{
       const scoped=async (p,x)=>{if(p!==phase||x!==payload)return false;await guard();return true;};
-      return createNativeManualOwnerApi({walletChain,accounting:walletAccounting,read,write,snapshot:nativeManualConfig.snapshot,seal,open,verifyProof,
+      return nativeManualConfig.createOwnerApi({walletChain,accounting:walletAccounting,read,write,snapshot:nativeManualConfig.snapshot,seal,open,verifyProof,
         verifySigner:scoped,authorize:scoped,verifyAttemptAttestation,proveTerminal:nativeManualConfig.proveTerminal,preparationFence:(state,owner)=>preparationBlocks(state,mac,owner),allowedOwnerDigest:nativeManualConfig.mode.pin.ownerDigest,clock});
     }
   });

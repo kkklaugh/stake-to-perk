@@ -1,3 +1,4 @@
+import {createNativeManualOwnerApi} from './native-manual-owner.mjs';
 import {nativeManualEndpointMode} from './native-manual-owner-endpoint.mjs';
 import {manualDigest,manualOwner,manualHash,manualJournalDigest} from './native-manual-owner-wire.mjs';
 import {createNativeOwnerTerminal} from './native-owner-terminal.mjs';
@@ -163,7 +164,7 @@ export async function evergreen(req) {
     // independently verifies owner CIP8 for consent and chain/body evidence.
     // No browser bearer or read-only portfolio proof enables this path.
     const manualOwnerBound=p=>manualOwner(p.owner)&&manualDigest(p.owner)===manualMode?.pin.ownerDigest&&manualHash(p.sessionBinding);
-    const nativeManualConfig=manualMode?{mode:manualMode,snapshot:createNativeHandoffSnapshot(fetch,Date.now),proveTerminal:createNativeOwnerTerminal({fetcher:fetch,now:Date.now}),
+    const nativeManualConfig=manualMode?{mode:manualMode,createOwnerApi:createNativeManualOwnerApi,snapshot:createNativeHandoffSnapshot(fetch,Date.now),proveTerminal:createNativeOwnerTerminal({fetcher:fetch,now:Date.now}),
       authorize:(phase,p)=>!!nativeManualEndpointMode(env,origin,scope)&&manualOwnerBound(p)&&(['status','pending-status','cancel-unreserved'].includes(phase)||env.DYAD_NATIVE_MANUAL_OWNER_ENABLED==='1'),
       currentSigner:(_phase,p)=>manualOwnerBound(p),
       verifyLocalJournalAttestation:p=>manualOwnerBound(p)&&p.journalDigest===manualJournalDigest(p)}:undefined;

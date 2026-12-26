@@ -2,7 +2,7 @@
 // No route mount, no private keys, no server transaction signature or submission.
 import {createPublicKey,verify as verifyRSA} from 'node:crypto';
 import {nativeManualParent,nativeManualSigner,nativeManualAudience,nativeManualPath,nativeManualHeader,nativeManualTransportSecretEnv,nativeManualOwnerPin,manualHash,manualRequestCap,manualResponseCap,verifyNativeManualRequest,makeNativeManualResponse,manualAttemptBytes} from './native-manual-owner-wire.mjs';
-import {nativeManualScope} from './native-manual-owner.mjs';
+import {nativeManualScope} from './native-manual-owner-scope.mjs';
 const signerProjectId='prj_hmy6aB9OSEPxGFx52cJes1zDKoQp',deployment=x=>typeof x==='string'&&/^dpl_[A-Za-z0-9]{12,80}$/.test(x),slug=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9_-]{0,79}$/.test(x);
 const need=x=>{if(!x)throw Error('native-manual-denied');};
 const headers={'cache-control':'no-store, private','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
