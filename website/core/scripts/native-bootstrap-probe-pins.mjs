@@ -9,5 +9,5 @@ export const reviewedBootstrapParentPin=Object.freeze({
  ownerSlug:'uni-ser-vity',
  ownerId:'team_6rs1KeTK7oIfAiubUPSel9pp',
  signerProjectSlug:'dyad-native-wallet-preprod',
- signerDeploymentId:'dpl_GTB4qSNKKToEKRNwTfPLDxvhkXW1'
+ signerDeploymentId:'dpl_Bn8tFYdjbrkgkXq4xv5XW6RjbXAb'
 });
