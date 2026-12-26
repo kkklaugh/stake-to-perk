@@ -3,6 +3,7 @@ import {bindPayWalletV3} from '/v2.pay-wallet.mjs';
 import {bindWalletPreparation} from '/v2.prepare-wallet-actions.mjs';
 import {bindV3OwnerActions,approvedPayWalletOrigin} from '/v2.pay-wallet-actions.mjs';
 import {makeIndependentV3Guard} from '/v2.pay-wallet-ledger.mjs';
+import {createParentChainReadFetcher} from '/v2.chain-read.mjs';
 import {walletControls} from '/wallet-controls.mjs';
 import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
@@ -1225,12 +1226,13 @@ const walletUi=walletControls({session,connect,t,hosted:useNative?{id:nativeWall
   disconnect:()=>clearWallet('noWallet'),recheck});
 const v3Context=()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:options=>session.snapshot(options??{identityOnly:true}),sign:(cbor,options)=>session.sign(cbor,options),submit:cbor=>{const active=session.current;if(!active)throw Error('wallet-changed');return active.api.submitTx(cbor);}}:null;
 // This lazy-loaded guard exists only when the audited V3 build is present.
-const v3Guard=makeIndependentV3Guard({assertAssembled:assertAssembledPreview,payerAddress:displayWalletAddress});
+const parentChainRead=createParentChainReadFetcher();
+const v3Guard=makeIndependentV3Guard({fetcher:parentChainRead,assertAssembled:assertAssembledPreview,payerAddress:displayWalletAddress});
 const v3Actions=bindV3OwnerActions({request,context:v3Context,guard:v3Guard});
 let prepGuardModule=null;
 const prepareGuard={ready:()=>!!prepGuardModule,assertQuote:(...a)=>prepGuardModule.assertQuote(...a),assertAssembled:(...a)=>prepGuardModule.assertAssembled(...a),confirm:(...a)=>prepGuardModule.confirm(...a)};
 const prepareActions=bindWalletPreparation({request,context:v3Context,guard:prepareGuard});
-const initPreparation=async()=>{if(!prepGuardModule){const m=await import('/wallet-preparation-browser.mjs');prepGuardModule=m.createPreparationBrowserGuard({payerAddress:displayWalletAddress});}return prepareActions;};
+const initPreparation=async()=>{if(!prepGuardModule){const m=await import('/wallet-preparation-browser.mjs');prepGuardModule=m.createPreparationBrowserGuard({fetcher:parentChainRead,payerAddress:displayWalletAddress});}return prepareActions;};
 const v3Wallet=bindPayWalletV3({request,context:v3Context,actions:v3Actions,preparation:prepareActions,initPreparation,slideBinder:bindSlideSign,language:()=>language,connect:()=>$('wallet-toggle').click(),refresh:next=>setView(next,{push:true})});
 if(approvedPayWalletOrigin(globalThis.location?.href))void v3Guard.init().then(()=>v3Wallet.render());
 

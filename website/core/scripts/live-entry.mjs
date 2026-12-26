@@ -1,3 +1,4 @@
+import {parentChainReadPath,createParentChainRead,nativeEvergreenRoute} from './parent-chain-read.mjs';
 import {walletPreparationPath} from './wallet-preparation-api.mjs';
 import {payWalletPath} from './pay-wallet-api.mjs';
 import {autopayPath} from './autopay-api.mjs';
@@ -16,6 +17,8 @@ import {evergreen} from './evergreen.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
+ if(url.pathname===parentChainReadPath)return createParentChainRead()(req);
+ if(nativeEvergreenRoute.test(url.pathname))return evergreen(req);
  if(walletPreparationPath.test(url.pathname)||payWalletPath.test(url.pathname)||partnerPath.test(url.pathname)||autopayPath.test(url.pathname))return evergreen(req);
  
  if (/^\/api\/v2\/evergreen(?:\/(?:challenge|prove|position|positions|quote|assemble|access-check|merchant-revenue|public-profile|pay-(?:quote|assemble|confirm|status|positions|access-check|portfolio-revoke)))?$/.test(url.pathname)) return evergreen(req);

@@ -1,5 +1,6 @@
 import {timingSafeEqual} from 'node:crypto';
 import {nativeTermsStageAccess} from './native-terms-scope.mjs';
+import {nativeStakeQuoteScope} from './parent-chain-read.mjs';
 import {createWalletPreparationRuntime} from './wallet-preparation-runtime.mjs';
 import {createPayWalletChain,payWalletPolicyFor} from './pay-wallet-chain.mjs';
 import {reviewedPreviewPayWalletPin} from './pay-wallet-v3-pins.mjs';
@@ -149,7 +150,7 @@ export async function evergreen(req) {
     // capability. Neither Vercel OIDC admission nor public directory access
     // is an application-level native signer credential.
     const nativeTermsAccess=nativeTermsStageAccess({env,origin,walletConfig,scope,knownTokens:[key,walletToken,token,healthToken]});
-    return createEvergreen({store,partnerConfig,nativeTermsAccess,secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
+    return createEvergreen({store,partnerConfig,nativeTermsAccess,nativeStakeQuoteAllowed:nativeStakeQuoteScope(env,origin,walletConfig),secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
   } catch { return unavailable(); }
 }
 

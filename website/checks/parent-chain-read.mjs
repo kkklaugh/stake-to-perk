@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {createParentChainRead,parentChainReadPath,parentChainReadScope,nativeStakeQuoteScope,nativeEvergreenRoute,readRequestShape} from '../core/scripts/parent-chain-read.mjs';
+import {createParentChainReadFetcher} from '../extras/v2.chain-read.mjs';
+import {nativeTermsStageOrigin as origin,nativeTermsStageProject as project,nativeTermsStageAccess} from '../core/scripts/native-terms-scope.mjs';
+import {createEvergreen,emptyEvergreen} from '../core/scripts/evergreen-core.mjs';
+const env={VERCEL_PROJECT_ID:project,VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:origin,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'0',DYAD_AUTOPAY_CATALOG_NAMESPACE:'ab'.repeat(16),DYAD_AUTOPAY_ENROLLMENT:'0',DYAD_PAY_WALLET_V3_UI:'1',DYAD_NATIVE_PARENT_CHAIN_READ_ENABLED:'1',DYAD_NATIVE_STAKE_QUOTE_ENABLED:'1'};
+const walletConfig={mode:'preview',uiEnabled:true,writesEnabled:true};
+assert(parentChainReadScope(env,origin));assert(nativeStakeQuoteScope(env,origin,walletConfig));
+for(const changed of [{VERCEL_PROJECT_ID:'other'}, {VERCEL_ENV:'production'}, {VERCEL_GIT_COMMIT_REF:'main'}, {DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:'other'}, {DYAD_AUTOPAY_ENROLLMENT:'1'}, {DYAD_PAY_WALLET_V3_UI:'0'}, {DYAD_NATIVE_PARENT_CHAIN_READ_ENABLED:'0'}]) assert(!parentChainReadScope({...env,...changed},origin));
+assert(!parentChainReadScope(env,'https://stake-to-perk-preprod.vercel.app'));assert(!nativeStakeQuoteScope({...env,DYAD_NATIVE_STAKE_QUOTE_ENABLED:'0'},origin,walletConfig));assert(!nativeStakeQuoteScope(env,origin,{...walletConfig,writesEnabled:false}));assert(!nativeStakeQuoteScope({...env,VERCEL_ENV:'production'},origin,walletConfig));
+const h='ab'.repeat(32),base='https://preprod.koios.rest/api/v1/';
+const owner='addr_test1qqg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygs5jexvf';
+let upstream=0,observed,returnResponse=()=>Response.json([]);const relay=createParentChainRead({env,fetcher:async(url,init)=>{upstream++;observed={url,init};return returnResponse();}});
+const wire=(payload,{site='same-origin',mode='cors',method='POST',from=origin,path=parentChainReadPath}={})=>new Request(origin+path,{method,headers:{origin:from,'content-type':'application/json','sec-fetch-site':site,'sec-fetch-mode':mode,'cookie':'must-not-leak','authorization':'must-not-leak'},...(method==='POST'?{body:JSON.stringify(payload)}:{})});
+const basic={_tx_hashes:[h],_inputs:true,_assets:true,_scripts:true},full={...basic,_metadata:true,_withdrawals:true,_certs:true,_governance:true};
+for(const [path,body] of [['tip',null],['epoch_params?_epoch_no=333',null],['tx_info',basic],['tx_info',full],['utxo_info',{_utxo_refs:[h+'#0'],_extended:false}],['address_txs?order=block_height.desc,tx_hash.asc&limit=100&offset=200',{_addresses:[owner],_after_block_height:123}]]){
+ const r=await relay(wire({path,body}));assert.equal(r.status,200);assert.equal(observed.url,base+path);assert.equal(observed.init.method,body===null?'GET':'POST');assert.equal(observed.init.redirect,'error');assert.equal(observed.init.credentials,'omit');assert(!Object.hasOwn(observed.init.headers,'cookie'));assert(!Object.hasOwn(observed.init.headers,'authorization'));
+}
+const count=upstream;
+for(const payload of [{path:'https://localhost/',body:null},{path:'//localhost',body:null},{path:'submittx',body:{}},{path:'tip?foo=bar',body:null},{path:'tx_info',body:{...basic,_scripts:false}},{path:'tx_info',body:{...basic,_tx_hashes:[h,h]}},{path:'utxo_info',body:{_utxo_refs:[h+'#65536'],_extended:false}},{path:'address_txs?order=block_height.desc,tx_hash.asc&limit=101&offset=0',body:{_addresses:[owner],_after_block_height:0}},{path:'tip',body:null,url:'https://evil.invalid'},{path:'epoch_params?_epoch_no=333&x=z',body:null}])assert.equal((await relay(wire(payload))).status,400);
+assert.equal(upstream,count);
+for(const opts of [{site:'cross-site'},{mode:'navigate'},{method:'GET'},{from:'https://evil.invalid'}])assert.equal((await relay(wire({path:'tip',body:null},opts))).status,403);
+assert.equal((await relay(wire({path:'tip',body:null},{path:parentChainReadPath+'?x=1'}))).status,503);
+assert.equal((await createParentChainRead({env:{...env,DYAD_NATIVE_PARENT_CHAIN_READ_ENABLED:'0'}})(wire({path:'tip',body:null}))).status,503);
+returnResponse=()=>Response.json([{},{}]);assert.equal((await relay(wire({path:'tip',body:null}))).status,503);
+returnResponse=()=>new Response('html',{headers:{'content-type':'text/html'}});assert.equal((await relay(wire({path:'tip',body:null}))).status,503);
+returnResponse=()=>Response.json(['x'.repeat(2097153)]);assert.equal((await relay(wire({path:'tip',body:null}))).status,503);
+returnResponse=()=>Response.json([]);let browserCalls=0;
+const adapter=createParentChainReadFetcher({origin:()=>origin,fetcher:async(url,init)=>{browserCalls++;assert.equal(url,parentChainReadPath);assert.equal(init.credentials,'same-origin');return relay(wire(JSON.parse(init.body)));}});
+assert.equal((await adapter(base+'tip',{method:'GET',credentials:'omit',redirect:'error'})).status,200);assert.equal(browserCalls,1);
+await assert.rejects(()=>adapter('https://evil.invalid',{method:'GET',credentials:'omit',redirect:'error'}));assert.equal(browserCalls,1);
+const disabled=createParentChainReadFetcher({origin:()=>origin,fetcher:async()=>new Response(null,{status:503})});assert.equal((await disabled(base+'tip',{method:'GET',credentials:'omit',redirect:'error'})).status,503);
+assert(nativeEvergreenRoute.test('/api/v2/evergreen/native-terms'));assert(nativeEvergreenRoute.test('/api/v2/evergreen/native-stake-quote'));assert(!nativeEvergreenRoute.test('/api/v2/evergreen/native-terms/'));assert(!nativeEvergreenRoute.test('/api/v2/evergreen/native-terms-other'));
+// Core route gates remain independent from URL mounting and fail closed by default.
+let stakeCalls=0;const config={store:{read:async()=>({state:emptyEvergreen(),version:null})},chain:{nativeStake:async()=>{stakeCalls++;return {fixture:true};}},secret:Buffer.alloc(32,1),verifyProof:()=>false,walletConfig};
+const quote=()=>new Request(origin+'/api/v2/evergreen/native-stake-quote',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({creatorAction:'register',wallet:{networkId:0,changeAddress:'00'+'11'.repeat(56)}})});
+assert.equal((await createEvergreen(config)(quote())).status,503);assert.equal(stakeCalls,0);
+assert.equal((await createEvergreen({...config,nativeStakeQuoteAllowed:true})(quote())).status,200);assert.equal(stakeCalls,1);
+assert.equal((await createEvergreen({...config,nativeStakeQuoteAllowed:true,walletConfig:{...walletConfig,mode:'public'}})(quote())).status,503);assert.equal(stakeCalls,1);
+const termAccess=nativeTermsStageAccess({env:{...env,DYAD_NATIVE_TERMS_ENABLED:'1',DYAD_NATIVE_TERMS_SHARED_SECRET:'ab'.repeat(32)},origin,walletConfig,scope:{walletV3:{mode:'preview'}}});
+const terms=(token)=>new Request(origin+'/api/v2/evergreen/native-terms',{headers:{'x-dyad-native-terms-token':token}});
+assert.equal((await createEvergreen(config)(terms('ab'.repeat(32)))).status,403);
+assert.equal((await createEvergreen({...config,nativeTermsAccess:termAccess})(terms('ff'.repeat(32)))).status,403);
+assert.equal((await createEvergreen({...config,nativeTermsAccess:termAccess})(terms('ab'.repeat(32)))).status,200);
+console.log('exact stage parent relay + V3/STP routing, transport/no-fallback and negative guards PASS');

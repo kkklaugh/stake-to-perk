@@ -33,6 +33,7 @@ node --experimental-transform-types .work/off-chain/wallet-preparation.mjs
 node checks/v3-pay-wallet-ui.mjs
 node checks/v3-pay-wallet-actions.mjs
 node checks/v3-pay-wallet-ledger.mjs
+node checks/parent-chain-read.mjs
 
 node --experimental-transform-types checks/pay-wallet-v3.mjs
 node --experimental-transform-types checks/pay-wallet-v3-adversarial.mjs

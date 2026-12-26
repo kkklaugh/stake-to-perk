@@ -64,7 +64,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess,nativeStakeQuoteAllowed=false}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -471,7 +471,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
         return reply(await chain.assemble(prepared.preview,input.witness));
       }
       if(action==='native-stake-quote'){
-        if(walletConfig?.uiEnabled!==true||!['register','delegate'].includes(input.creatorAction)||input.wallet?.networkId!==0||!walletIdentity(input.wallet.changeAddress))return reject('wallet-disabled',503);
+        if(nativeStakeQuoteAllowed!==true||walletConfig?.mode!=='preview'||walletConfig?.uiEnabled!==true||walletConfig?.writesEnabled!==true||!['register','delegate'].includes(input.creatorAction)||input.wallet?.networkId!==0||!walletIdentity(input.wallet.changeAddress))return reject('wallet-disabled',503);
         return reply(await chain.nativeStake(input.wallet,input.creatorAction));
       }
       if (!['position','quote'].includes(action)) return reject('not-found',404);
