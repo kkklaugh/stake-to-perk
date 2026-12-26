@@ -51,5 +51,5 @@ assert.equal((await standalone(req('journal/read',{cookie,body:{address}}))).sta
 assert.equal((await standalone(req('stp-terms',{cookie}))).status,503);
 console.log('Standalone identity server denies new reservation/attempt/terms, preserves pending recovery read PASS');
 assert.equal((await handler(req('logout',{cookie,body:{}}))).status,200);
-assert.equal((await handler(req('session',{cookie}))).status,403);
+assert.equal((await handler(req('session',{cookie}))).status,401);
 wallet.close();console.log('native OAuth route fixture: secure cookies, state/PKCE replay, CSRF, non-bearer challenge, actual proof, logout PASS');

@@ -40,3 +40,8 @@ function message(domain,{origin,subject,sessionId,address,credentialId,flowId,ch
 }
 export const passkeyEnrollmentMessage=x=>message('Dyad native passkey enrollment v2',x);
 export const passkeyRecoveryMessage=x=>message('Dyad native passkey recovery v2',x);
+export const passkeyRevocationMessage=x=>{
+ const prefix=JSON.parse(new TextDecoder().decode(message('Dyad native passkey revocation v2',x)));
+ if(!isCredentialId(x.targetId)||x.targetId===x.credentialId||!isHex(x.stateVersion,64))throw Error('invalid-revocation-target');
+ return textEncoder.encode(JSON.stringify([...prefix,x.targetId,x.stateVersion]));
+};

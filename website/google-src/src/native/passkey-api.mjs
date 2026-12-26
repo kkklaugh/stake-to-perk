@@ -2,7 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {generateRegistrationOptions,verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse} from '@simplewebauthn/server';
 import {verifyWalletProof} from '../wallet-proof.mjs';
 import {assertSession} from './identity.mjs';
-import {PASSKEY_ORIGIN,PASSKEY_RP_ID,isExactObject,isCanonicalB64,isAddress,isSubject,isCredentialId,isHex,validatePasskeyEnvelope,passkeyEnvelopeDigest,passkeyEnrollmentMessage,passkeyRecoveryMessage} from './passkey-protocol.mjs';
+import {PASSKEY_ORIGIN,PASSKEY_RP_ID,isExactObject,isCanonicalB64,isAddress,isSubject,isCredentialId,isHex,validatePasskeyEnvelope,passkeyEnvelopeDigest,passkeyEnrollmentMessage,passkeyRecoveryMessage,passkeyRevocationMessage} from './passkey-protocol.mjs';
 const random=()=>randomBytes(32).toString('base64url');
 const algorithms=[-7,-257]; // explicit same allowlist for create and verify
 const check=(x,keys)=>{if(!isExactObject(x,keys))throw Error('invalid-passkey-request');};
@@ -32,7 +32,7 @@ function validDevice(type,backup){return ['singleDevice','multiDevice'].includes
 const exactProof=(proof,address,message)=>{check(proof,['signature','key']);if(typeof proof.signature!=='string'||typeof proof.key!=='string'||proof.signature.length>8192||proof.key.length>2048||!verifyWalletProof(proof,address,Buffer.from(message)))throw Error('invalid-wallet-proof');};
 // Each flow is consumed before the verifier runs. Only the verified result
 // may create a successor challenge; never store raw attestation or assertion.
-export function nativePasskeyApi({origin,store,bindingStore,now=Date.now,webauthn={generateRegistrationOptions,verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse}}){
+export function nativePasskeyApi({origin,store,bindingStore,managementStore,now=Date.now,webauthn={generateRegistrationOptions,verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse}}){
  if(origin!==PASSKEY_ORIGIN||!store||!bindingStore)throw Error('passkey-origin-unconfigured');
  const creation=async(s,ids,challenge)=>webauthn.generateRegistrationOptions({
   rpName:'Dyad native wallet (Preprod)',rpID:PASSKEY_RP_ID,userID:Buffer.from(s.subject,'base64url'),userName:'Dyad '+s.subject.slice(0,12),userDisplayName:'Dyad wallet',challenge:Buffer.from(challenge,'base64url'),timeout:90000,
@@ -44,12 +44,12 @@ export function nativePasskeyApi({origin,store,bindingStore,now=Date.now,webauth
  const next=async(s,r)=>{
   const ts=now();assertSession(s,origin,ts);
   const flow={...r,id:random(),challenge:random(),subject:s.subject,sessionId:s.sessionId,origin,expires:Math.min(s.expires,ts+120000)};
-  if(!await store.createFlow(flow,ts))throw Error('passkey-flow-unavailable');
+  if(!await (r.phase.startsWith('revoke-')?managementStore.createRevokeFlow(flow,ts):store.createFlow(flow,ts)))throw Error('passkey-flow-unavailable');
   return flow;
  };
  const take=async(s,flowId,phase)=>{
   const ts=now();assertSession(s,origin,ts);if(!isSubject(flowId))throw Error('bad-flow-id');
-  const flow=await store.consumeFlow(s,flowId,phase,ts);
+  const flow=await (phase.startsWith('revoke-')?managementStore.consumeRevokeFlow(s,flowId,phase,ts):store.consumeFlow(s,flowId,phase,ts));
   if(!flow||flow.id!==flowId||flow.phase!==phase||flow.subject!==s.subject||flow.sessionId!==s.sessionId||flow.origin!==origin||!isSubject(flow.challenge)||!isHex(flow.prfSalt,64)||flow.expires<=ts)throw Error('expired-passkey-flow');
   return flow;
  };
@@ -68,7 +68,8 @@ export function nativePasskeyApi({origin,store,bindingStore,now=Date.now,webauth
   if(action==='list'){
    const records=await store.list(s.subject);
    if(!Array.isArray(records)||records.length>5)throw Error('invalid-passkey-list');
-   return {enabled:true,credentials:records.map(r=>{if(!isCredentialId(r.id)||!isHex(r.prfSalt,64)||!isAddress(r.address))throw Error('invalid-passkey-list');return {id:r.id,prfSalt:r.prfSalt,address:r.address};})};
+   const state=managementStore?await managementStore.state(s,now()):null;
+   return {enabled:true,credentials:records.map(r=>{if(!isCredentialId(r.id)||!isHex(r.prfSalt,64)||!isAddress(r.address))throw Error('invalid-passkey-list');return {id:r.id,prfSalt:r.prfSalt,address:r.address,...(managementStore?{recoveryVerified:r.recoveryVerified===true}:{})};}),...(state?{recoveryReady:state.recoveryReady,stateVersion:state.stateVersion}:{})};
   }
   if(action==='register/start'){
    check(input,[]);
@@ -133,7 +134,40 @@ export function nativePasskeyApi({origin,store,bindingStore,now=Date.now,webauth
    if(!c||c.subject!==s.subject||c.address!==f.address||c.prfSalt!==f.prfSalt||c.address!==await owner(s)||await passkeyEnvelopeDigest(c.envelope)!==f.envelopeDigest)throw Error('recovery-binding-conflict');
    exactProof(input.proof,c.address,passkeyRecoveryMessage(proofContext(s,f,c.address,c.id,f.envelopeDigest)));
    assertSession(s,origin,now());
+   if(managementStore&&!await managementStore.recordRecovery(s,f,now()))throw Error('recovery-proof-conflict');
    return {address:c.address,verified:true};
+  }
+  if(action.startsWith('revoke/')){
+   if(!managementStore)throw Error('passkey-management-paused');
+   if(action==='revoke/start'){
+    check(input,['targetId','authorizerId','stateVersion']);
+    if(!isCredentialId(input.targetId)||!isCredentialId(input.authorizerId)||input.targetId===input.authorizerId||!isHex(input.stateVersion,64))throw Error('invalid-revocation-target');
+    const c=await store.getCredential(s.subject,input.authorizerId);
+    if(!c||c.subject!==s.subject||c.address!==await owner(s))throw Error('unknown-passkey');
+    const f=await next(s,{phase:'revoke-assert',prfSalt:c.prfSalt,credentialId:c.id,address:c.address,targetId:input.targetId,stateVersion:input.stateVersion});
+    const options=await requestOptions(c.id,f.challenge);
+    if(options.challenge!==f.challenge)throw Error('bad-revoke-challenge');
+    return {flowId:f.id,options,credentialId:c.id,prfSalt:c.prfSalt,challenge:f.challenge,targetId:f.targetId,stateVersion:f.stateVersion};
+   }
+   if(action==='revoke/finish'){
+    check(input,['flowId','credential']);const f=await take(s,input.flowId,'revoke-assert');
+    const c=await store.getCredential(s.subject,f.credentialId);
+    if(!c||c.subject!==s.subject||c.address!==f.address||c.prfSalt!==f.prfSalt||c.address!==await owner(s))throw Error('unknown-passkey');
+    const a=await verifyAssertion(s,f,input.credential,c),e=validatePasskeyEnvelope(c.envelope);
+    if(e.address!==c.address||e.subject!==s.subject||e.prfSalt!==c.prfSalt||e.credentialId!==c.id)throw Error('invalid-stored-envelope');
+    if(!await store.advanceCounter(s,c,a,now()))throw Error('passkey-counter-conflict');
+    const digest=await passkeyEnvelopeDigest(e);
+    const n=await next(s,{phase:'revoke-prove',prfSalt:c.prfSalt,credentialId:c.id,address:c.address,envelopeDigest:digest,targetId:f.targetId,stateVersion:f.stateVersion});
+    return {address:c.address,envelope:e,flowId:n.id,challenge:n.challenge,envelopeDigest:digest,targetId:n.targetId,stateVersion:n.stateVersion,credentialId:c.id};
+   }
+   if(action==='revoke/prove'){
+    check(input,['flowId','proof']);const f=await take(s,input.flowId,'revoke-prove');
+    const c=await store.getCredential(s.subject,f.credentialId);
+    if(!c||c.subject!==s.subject||c.address!==f.address||c.prfSalt!==f.prfSalt||c.address!==await owner(s)||await passkeyEnvelopeDigest(c.envelope)!==f.envelopeDigest)throw Error('recovery-binding-conflict');
+    exactProof(input.proof,c.address,passkeyRevocationMessage({...proofContext(s,f,c.address,c.id,f.envelopeDigest),targetId:f.targetId,stateVersion:f.stateVersion}));
+    if(!await managementStore.revoke(s,f,now()))throw Error('passkey-revocation-conflict');
+    return {revoked:true,reauthenticate:true};
+   }
   }
   throw Error('unknown-passkey-route');
  };

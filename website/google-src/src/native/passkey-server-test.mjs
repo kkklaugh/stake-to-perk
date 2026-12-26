@@ -3,7 +3,8 @@ import {createHash,generateKeyPairSync,randomBytes,sign} from 'node:crypto';
 import cbor from 'cbor';
 import {nativePasskeyApi} from './passkey-api.mjs';
 import {nativeHttp} from './http.mjs';
-import {PASSKEY_ORIGIN as origin,PASSKEY_RP_ID as rpId,passkeyEnvelopeDigest,passkeyEnvelopeAAD,passkeyEnrollmentMessage,passkeyRecoveryMessage,validatePasskeyEnvelope} from './passkey-protocol.mjs';
+import {passkeyStateVersion} from './passkey-management-store.mjs';
+import {PASSKEY_ORIGIN as origin,PASSKEY_RP_ID as rpId,passkeyEnvelopeDigest,passkeyEnvelopeAAD,passkeyEnrollmentMessage,passkeyRecoveryMessage,passkeyRevocationMessage,validatePasskeyEnvelope} from './passkey-protocol.mjs';
 import {generateRecovery,recoveryAddress,sealRecovery,unlockRecovery,signProof} from './vault.mjs';
 import {messageHex} from './reservation-proof.mjs';
 const hash=x=>createHash('sha256').update(x).digest(),rand=()=>randomBytes(32).toString('base64url');
@@ -126,5 +127,38 @@ assert.equal((await unbound(request('binding/challenge',{address:alien.address})
 assert.equal((await unbound(request('binding/verify',{address:alien.address,nonce:rand(),proof:{}}))).status,503);
 
 sessions.delete(fresh.sessionId);await assert.rejects(req(fresh,'unlock/start',{id:auth.id}));
+// Managed recovery ceremonies use the same real cryptographic verifier.
+const historical=new Set(),revoked=new Set(),tickets=new Map(),managedSessions=new Map([[user.sessionId,user],[other.sessionId,other]]);
+const managedList=async subject=>(await memory.list(subject)).filter(x=>!revoked.has(x.id)).map(x=>({...x,recoveryVerified:historical.has(x.id)}));
+const managedStore={...memory,list:managedList,getCredential:async(s,id)=>revoked.has(id)?null:memory.getCredential(s,id)};
+const managementStore={
+ state:async(s)=>{const list=await managedList(s.subject),ticket=tickets.get(s.sessionId);return {recoveryReady:list.filter(x=>x.recoveryVerified).length>=2,stateVersion:passkeyStateVersion(list),passkeySessionVerified:!!ticket,passkeyVerifiedCredentialId:ticket?.id??null,passkeyVerificationVersion:ticket?.version??null};},
+ recordRecovery:async(s,f)=>{if(!live(s)||revoked.has(f.credentialId))return false;historical.add(f.credentialId);tickets.set(s.sessionId,{id:f.credentialId,version:f.id});return true;},
+ createRevokeFlow:async f=>{const list=await managedList(f.subject);if(f.stateVersion!==passkeyStateVersion(list)||!list.some(x=>x.id===f.targetId)||!list.some(x=>x.id===f.credentialId&&x.recoveryVerified)||f.targetId===f.credentialId)return false;return memory.createFlow(f);},
+ consumeRevokeFlow:memory.consumeFlow,
+ revoke:async(s,f)=>{const list=await managedList(s.subject);if(!live(s)||passkeyStateVersion(list)!==f.stateVersion||!list.some(x=>x.id===f.targetId)||!list.some(x=>x.id===f.credentialId&&x.recoveryVerified)||f.targetId===f.credentialId)return false;revoked.add(f.targetId);for(const [id,who] of managedSessions)if(who.subject===s.subject){sessions.delete(id);tickets.delete(id);}return true;}
+};
+const managed=nativePasskeyApi({origin,store:managedStore,bindingStore,managementStore,now:()=>ts});
+async function recover(s,a){const start=await managed(s,'unlock/start',{id:a.id});const x=await managed(s,'unlock/finish',{flowId:start.flowId,credential:a.assertion(start.challenge,s.subject)});const context={origin,subject:s.subject,sessionId:s.sessionId,address:x.address,credentialId:a.id,flowId:x.flowId,challenge:x.challenge,envelopeDigest:x.envelopeDigest};return managed(s,'unlock/prove',{flowId:x.flowId,proof:signProof(w.handle,w.address,messageHex(passkeyRecoveryMessage(context)))});}
+assert.equal((await managed(user,'list')).recoveryReady,false);
+await recover(user,auth);await recover(user,auth);assert.equal((await managed(user,'list')).recoveryReady,false);
+let version=(await managed(user,'list')).stateVersion;
+await assert.rejects(managed(user,'revoke/start',{targetId:auth.id,authorizerId:backup.id,stateVersion:version}));
+await recover(user,backup);version=(await managed(user,'list')).stateVersion;assert.equal((await managed(user,'list')).recoveryReady,true);
+await assert.rejects(managed(user,'revoke/start',{targetId:auth.id,authorizerId:auth.id,stateVersion:version}));
+await assert.rejects(managed(user,'revoke/start',{targetId:auth.id,authorizerId:backup.id,stateVersion:'1'.repeat(64)}));
+const revStart=()=>managed(user,'revoke/start',{targetId:auth.id,authorizerId:backup.id,stateVersion:version});
+const rev1=await revStart();await assert.rejects(managed(user,'revoke/finish',{flowId:rev1.flowId,credential:backup.assertion(rev1.challenge,user.subject,{flags:0x19})}));
+async function revokeProof(){const r=await revStart();await assert.rejects(managed(other,'revoke/finish',{flowId:r.flowId,credential:backup.assertion(r.challenge,user.subject)}));
+ const x=await managed(user,'revoke/finish',{flowId:r.flowId,credential:backup.assertion(r.challenge,user.subject)});
+ const ctx={origin,subject:user.subject,sessionId:user.sessionId,address:x.address,credentialId:backup.id,flowId:x.flowId,challenge:x.challenge,envelopeDigest:x.envelopeDigest,targetId:x.targetId,stateVersion:x.stateVersion};
+ return {x,ctx};}
+const badRev=await revokeProof();const wrong=signProof(w.handle,w.address,messageHex(passkeyRevocationMessage({...badRev.ctx,stateVersion:'a'.repeat(64)})));
+await assert.rejects(managed(user,'revoke/prove',{flowId:badRev.x.flowId,proof:wrong}));
+const okRev=await revokeProof();const okproof=signProof(w.handle,w.address,messageHex(passkeyRevocationMessage(okRev.ctx)));
+assert.deepEqual(await managed(user,'revoke/prove',{flowId:okRev.x.flowId,proof:okproof}),{revoked:true,reauthenticate:true});
+await assert.rejects(managed(user,'revoke/prove',{flowId:okRev.x.flowId,proof:okproof}));
+assert.equal(revoked.has(auth.id),true);assert(!revoked.has(backup.id));assert(!sessions.has(user.sessionId));assert(sessions.has(other.sessionId));
+console.log('Managed WebAuthn revocation: distinct actual recovery, wrong UV, wrong session, wrong state/version/proof, exact CIP8 ownership, single-use revoke and session invalidation PASS.');
 w.handle.close();alien.handle.close();legacyW.handle.close();
 console.log('Native actual WebAuthn ES256 registration/assertion + actual CIP8 first/legacy/additional enrollment, session/origin/UV/replay/CAS/ciphertext/Google takeover denied, fresh recovery and standalone gate PASS (synthetic only; no PRF output, DB mutation, funding or real browser synchronization).');
