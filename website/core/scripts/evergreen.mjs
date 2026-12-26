@@ -1,3 +1,6 @@
+import {nativeManualEndpointMode} from './native-manual-owner-endpoint.mjs';
+import {manualDigest,manualOwner,manualHash,manualJournalDigest} from './native-manual-owner-wire.mjs';
+import {createNativeOwnerTerminal} from './native-owner-terminal.mjs';
 import {nativeHandoffScope,nativeHandoffParentIssuer} from './native-handoff.mjs';
 import {createNativeHandoffSnapshot} from './native-handoff-snapshot.mjs';
 import {timingSafeEqual} from 'node:crypto';
@@ -154,7 +157,17 @@ export async function evergreen(req) {
     const nativeTermsAccess=nativeTermsStageAccess({env,origin,walletConfig,scope,knownTokens:[key,walletToken,token,healthToken]});
     const handoffIssuer=oidc&&nativeHandoffScope(env,origin,scope)?nativeHandoffParentIssuer(env):null;
     const nativeHandoffConfig=handoffIssuer?{issuer:handoffIssuer,snapshot:createNativeHandoffSnapshot(fetch,Date.now)}:undefined;
-    return createEvergreen({store,partnerConfig,nativeHandoffConfig,nativeTermsAccess,nativeStakeQuoteAllowed:nativeStakeQuoteScope(env,origin,walletConfig),secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
+    const manualMode=oidc&&walletConfig?.mode==='preview'?nativeManualEndpointMode(env,origin,scope):null;
+    // The pinned signer deployment is the issuer of the freshly verified
+    // Passkey/session and actual local journal statement; the parent also
+    // independently verifies owner CIP8 for consent and chain/body evidence.
+    // No browser bearer or read-only portfolio proof enables this path.
+    const manualOwnerBound=p=>manualOwner(p.owner)&&manualDigest(p.owner)===manualMode?.pin.ownerDigest&&manualHash(p.sessionBinding);
+    const nativeManualConfig=manualMode?{mode:manualMode,snapshot:createNativeHandoffSnapshot(fetch,Date.now),proveTerminal:createNativeOwnerTerminal({fetcher:fetch,now:Date.now}),
+      authorize:(phase,p)=>!!nativeManualEndpointMode(env,origin,scope)&&manualOwnerBound(p)&&(['status','pending-status'].includes(phase)||env.DYAD_NATIVE_MANUAL_OWNER_ENABLED==='1'),
+      currentSigner:(_phase,p)=>manualOwnerBound(p),
+      verifyLocalJournalAttestation:p=>manualOwnerBound(p)&&p.journalDigest===manualJournalDigest(p)}:undefined;
+    return createEvergreen({store,partnerConfig,nativeManualConfig,nativeHandoffConfig,nativeTermsAccess,nativeStakeQuoteAllowed:nativeStakeQuoteScope(env,origin,walletConfig),secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
   } catch { return unavailable(); }
 }
 

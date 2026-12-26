@@ -1,3 +1,5 @@
+import {nativeManualPath} from './native-manual-owner-wire.mjs';
+import {nativeManualDeploymentScope,nativeManualOrdinaryBlocked} from './native-manual-owner-isolation.mjs';
 import {nativeHandoffRoute} from './native-handoff.mjs';
 import {createBootstrapParent,recordBootstrapParentFailure,PATH as nativeBootstrapProbePath} from './native-bootstrap-probe.mjs';
 import {reviewedBootstrapParentPin} from './native-bootstrap-probe-pins.mjs';
@@ -20,6 +22,8 @@ import {evergreen} from './evergreen.mjs';
 const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
+ if(nativeManualOrdinaryBlocked(url,req.method,nativeManualDeploymentScope(process.env)))return Response.json({code:'native-manual-isolation-paused'},{status:503,headers:{'cache-control':'no-store'}});
+ if(url.pathname===nativeManualPath)return evergreen(req);
  if(url.pathname===nativeBootstrapProbePath){
   const proof=createBootstrapParent({env:process.env,pin:reviewedBootstrapParentPin,diagnostic:recordBootstrapParentFailure});
   return proof?proof(req):Response.json({code:'probe-off'},{status:404,headers:{'cache-control':'no-store'}});

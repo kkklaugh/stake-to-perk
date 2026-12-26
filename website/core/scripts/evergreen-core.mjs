@@ -1,3 +1,6 @@
+import {nativeManualPath} from './native-manual-owner-wire.mjs';
+import {createNativeManualOwnerApi} from './native-manual-owner.mjs';
+import {createNativeManualEndpoint} from './native-manual-owner-endpoint.mjs';
 import {validNativeManualCatalog} from './native-manual-owner-schema.mjs';
 import {createNativeHandoff} from './native-handoff.mjs';
 import {walletPreparationPath,validPreparationRows,createWalletPreparationApi,preparationBlocks} from './wallet-preparation-api.mjs';
@@ -67,7 +70,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess,nativeStakeQuoteAllowed=false,nativeHandoffConfig}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess,nativeStakeQuoteAllowed=false,nativeHandoffConfig,nativeManualConfig}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -77,7 +80,8 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   const open = (purpose,token,origin) => {
     if (typeof token !== 'string' || token.length > 206000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
     const [payload,signature] = token.split('.');
-    if (!timingSafeEqual(Buffer.from(signature,'base64url'),mac(purpose,payload))) return null;
+    const signatureBytes=Buffer.from(signature,'base64url'),payloadBytes=Buffer.from(payload,'base64url');
+    if(signatureBytes.toString('base64url')!==signature||payloadBytes.toString('base64url')!==payload||!timingSafeEqual(signatureBytes,mac(purpose,payload)))return null;
     const data = JSON.parse(Buffer.from(payload,'base64url'));
     return data?.origin === origin && index(data.expires) && clock() < data.expires ? data : null;
   };
@@ -232,6 +236,15 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
   const manualBlocks=(state,shop,member)=>manualPayBlocks(state,shop,member,mac,clock());
   const walletChain=walletFactory&&walletFactory(mac);
   const walletAccounting=createPayWalletAccounting({walletChain,mac,now:clock});
+  const manualEndpoint=nativeManualConfig&&walletChain&&createNativeManualEndpoint({
+    mode:nativeManualConfig.mode,now:clock,authorize:nativeManualConfig.authorize,currentSigner:nativeManualConfig.currentSigner,
+    verifyLocalJournalAttestation:nativeManualConfig.verifyLocalJournalAttestation,
+    serviceFor:async ({phase,payload,guard,verifyAttemptAttestation})=>{
+      const scoped=async (p,x)=>{if(p!==phase||x!==payload)return false;await guard();return true;};
+      return createNativeManualOwnerApi({walletChain,accounting:walletAccounting,read,write,snapshot:nativeManualConfig.snapshot,seal,open,verifyProof,
+        verifySigner:scoped,authorize:scoped,verifyAttemptAttestation,proveTerminal:nativeManualConfig.proveTerminal,preparationFence:(state,owner)=>preparationBlocks(state,mac,owner),allowedOwnerDigest:nativeManualConfig.mode.pin.ownerDigest,clock});
+    }
+  });
   const autopayAccounting={
     ...legacyAccounting,
     async access(state,shop,member){return [...await legacyAccounting.access(state,shop,member),...await walletAccounting.access(state,shop,member)];},
@@ -262,6 +275,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
 
   return async function evergreen(req) {
     const url = new URL(req.url);
+    if(url.pathname===nativeManualPath)return manualEndpoint?manualEndpoint(req):reject('native-manual-paused',503);
     if(/^\/api\/v2\/evergreen\/native-handoff-(?:terms|start|redeem|snapshot)$/.test(url.pathname)){
       if(!nativeHandoff||url.search)return reject('native-handoff-unavailable',503);
       const action=url.pathname.split('/').at(-1);

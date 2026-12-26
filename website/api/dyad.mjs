@@ -1,4 +1,4 @@
-import {nativeManualPath} from '../core/scripts/native-manual-owner-wire.mjs';
+import {nativeManualParent,nativeManualPath} from '../core/scripts/native-manual-owner-wire.mjs';
 import {nativeManualDeploymentScope,nativeManualOrdinaryBlocked} from '../core/scripts/native-manual-owner-isolation.mjs';
 import production from '../runtime/production.mjs';
 import {realGate} from "../server/member-gate.mjs";
@@ -19,15 +19,17 @@ export default {async fetch(req){
  const manualMode=nativeManualDeploymentScope(process.env);
  // Detached direct route is explicitly paused until actual reviewed
  // signer/issuer/catalog adapter is mounted. No browser fallback.
- if(url.pathname===nativeManualPath)return Response.json({code:'native-manual-paused'},{status:503,headers:{'cache-control':'no-store'}});
+ const manual=url.pathname===nativeManualPath;
+ if(manual&&!manualMode)return Response.json({code:'native-manual-paused'},{status:503,headers:{'cache-control':'no-store'}});
  if(nativeManualOrdinaryBlocked(url,req.method,manualMode))return Response.json({code:'native-manual-isolation-paused'},{status:503,headers:{'cache-control':'no-store'}});
  const partner=/^\/api\/partner\/v1\/(?:challenge|verify|check)$/.test(url.pathname);
  // The exact reviewed service-to-service probe intentionally has NO browser
  // Origin. It still requires the fixed Preview host and the downstream
  // independent deployment JWT, HMAC, freshness and zero-money checks.
  const probe=url.pathname===probePath;
+ if(manual&&(url.origin!==nativeManualParent||req.method!=='POST'||url.search||[...req.headers.keys()].some(k=>['origin','cookie','referer','authorization'].includes(k)||k.startsWith('sec-fetch-'))))return Response.json({code:'native-manual-denied'},{status:403});
  if(probe&&(url.origin!==probeOrigin||req.method!=='POST'||url.search||[...req.headers.keys()].some(k=>k==='origin'||k==='cookie'||k==='referer'||k.startsWith('sec-fetch-'))))return Response.json({error:'Untrusted origin'},{status:403});
- if(url.pathname.startsWith('/api/')&&(!allowed.includes(url.host)||url.protocol!=='https:'||req.method==='POST'&&((partner||probe)?req.headers.has('origin'):req.headers.get('origin')!==url.origin)))return Response.json({error:'Untrusted origin'},{status:403});
+ if(url.pathname.startsWith('/api/')&&(!allowed.includes(url.host)||url.protocol!=='https:'||req.method==='POST'&&((partner||probe||manual)?req.headers.has('origin'):req.headers.get('origin')!==url.origin)))return Response.json({error:'Untrusted origin'},{status:403});
  if(url.pathname.startsWith('/api/member-gate/')){
    const h={'cache-control':'no-store, private','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
    const origin=url.origin;

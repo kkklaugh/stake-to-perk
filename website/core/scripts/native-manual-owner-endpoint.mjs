@@ -46,7 +46,7 @@ function createManualSignerJwtVerifier({pin,fetcher=fetch,now=Date.now}){
 }
 
 export function nativeManualEndpointMode(env,origin,scope,pin=nativeManualOwnerPin){
- if(!nativeManualScope(env,origin,scope,pin)||pin.signerOrigin!==nativeManualSigner||pin.signerProjectId!==signerProjectId||!deployment(pin.signerDeploymentId)||!slug(pin.ownerSlug)||!slug(pin.signerProjectSlug)||!/^team_[A-Za-z0-9]{12,80}$/.test(pin.ownerId??'')||pin.audience!==nativeManualAudience||!manualHash(pin.signerAttemptPublicKey))return null;
+ if(!nativeManualScope(env,origin,scope,pin,{statusOnly:true})||pin.signerOrigin!==nativeManualSigner||pin.signerProjectId!==signerProjectId||!deployment(pin.signerDeploymentId)||!slug(pin.ownerSlug)||!slug(pin.signerProjectSlug)||!/^team_[A-Za-z0-9]{12,80}$/.test(pin.ownerId??'')||pin.audience!==nativeManualAudience||!manualHash(pin.signerAttemptPublicKey))return null;
  const key=env[nativeManualTransportSecretEnv];if(!manualHash(key)||Object.entries(env).some(([k,v])=>k!==nativeManualTransportSecretEnv&&/^(?:DYAD_|BLOB_)/.test(k)&&v===key))return null;return {pin,key};
 }
 export function createNativeManualEndpoint({mode,serviceFor,authorize,currentSigner,verifyLocalJournalAttestation,fetcher=fetch,now=Date.now}={}){

@@ -312,9 +312,10 @@ console.log('Existing V2 keeper directory remains available under V3 maintenance
 // owner CIP8; simulated signer issuer, catalog and ledger, no network/submit.
 const {createNativeManualOwnerApi,nativeManualScope}=await import('../.work/off-chain/scripts/native-manual-owner.mjs');
 const {validNativeManualCatalog}=await import('../core/scripts/native-manual-owner-schema.mjs');
-const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
+const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,manualJournalDigest,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
 const {createNativeOwnerTerminal}=await import('../core/scripts/native-owner-terminal.mjs');
 const {reviewedPreviewPayWalletPin}=await import('../core/scripts/pay-wallet-v3-pins.mjs');
+const signerParser=process.env.DYAD_MANUAL_SIGNER_MODULE?await import(pathToFileURL(process.env.DYAD_MANUAL_SIGNER_MODULE).href):null;
 const hh=x=>createHash('sha256').update(x).digest('hex'),pw=wallet('99',['50000000','6000000']),ownerHex=pw.snapshot().changeAddress,pp=reviewedPreviewPayWalletPin,issuer=generateKeyPairSync('ed25519'),sessionBinding=hh('session');
 mkdirSync(join(root,'.work'),{recursive:true});const dir=mkdtempSync(join(root,'.work/manual-proof-'));
 try{
@@ -328,7 +329,7 @@ try{
   if(url.endsWith('/tip'))return Response.json([{block_no:height,abs_slot:timing.slotAt(now),block_time:Math.floor(now/1000)}]);
   return fetcher(url,opt);
  }});
- const api=createNativeManualOwnerApi({walletChain:pc,accounting:pa,read:pread,write:pwrite,snapshot:async a=>({network:'preprod',verifiedPreprod:true,address:a,utxos:pw.snapshot().utxos}),seal:pseal,open:popen,verifyProof:verifyWalletProof,verifySigner:async()=>currentSigner,verifyAttemptAttestation:async(x,b)=>verify(null,b,issuer.publicKey,Buffer.from(x.attestation,'hex')),proveTerminal:realTerminal,preparationFence:()=>false,allowedOwnerDigest:hh(ownerHex),authorize:async p=>p==='status'||allow,clock:()=>now});assert(api);
+ const api=createNativeManualOwnerApi({walletChain:pc,accounting:pa,read:pread,write:pwrite,snapshot:async a=>({network:'preprod',verifiedPreprod:true,address:a,utxos:pw.snapshot().utxos}),seal:pseal,open:popen,verifyProof:verifyWalletProof,verifySigner:async()=>currentSigner,verifyAttemptAttestation:async(x,b)=>verify(null,b,issuer.publicKey,Buffer.from(x.attestation,'hex')),proveTerminal:realTerminal,preparationFence:()=>false,allowedOwnerDigest:hh(ownerHex),authorize:async p=>['status','pending-status'].includes(p)||allow,clock:()=>now});assert(api);
  const scopePin={namespace:'11'.repeat(16),ownerDigest:hh(ownerHex)},scope={namespace:scopePin.namespace,path:'dyad-evergreen-pay-wallet-v3-preview/'+scopePin.namespace+'/catalog-v1.json',walletV3:{mode:'preview',writesEnabled:false,chargesEnabled:false}};
  const env={VERCEL_PROJECT_ID:'prj_EYivUZaVUygMTVNrrihY5OFMLzhj',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:nativeManualParent,DYAD_NATIVE_MANUAL_OWNER_ENABLED:'1',DYAD_PAY_WALLET_V3_WRITES:'0',DYAD_PAY_WALLET_V3_CHARGES:'0',DYAD_AUTOPAY_ENROLLMENT:'0'};
  assert.equal(nativeManualScope(env,nativeManualParent,scope),null);assert(nativeManualScope(env,nativeManualParent,scope,scopePin));
@@ -338,20 +339,25 @@ try{
   const q={owner:ownerHex,sessionBinding,nonce:hh('nonce '+intent.action),issuedAt:now,intent};q.proof=pw.proof(manualQuoteConsentBytes(q));
   allow=false;await assert.rejects(api.quote(q));allow=true;currentSigner=false;await assert.rejects(api.quote(q));currentSigner=true;
   if(intent.action==='open'){const race=await Promise.allSettled([api.quote(q),api.quote(q)]);assert.equal(race.filter(r=>r.status==='fulfilled').length,1);var packet=race.find(r=>r.status==='fulfilled').value;}else var packet=await api.quote(q);
-  const scope=manualScope(packet),ticketDigest=hh(packet.ticket),base={ticket:packet.ticket,owner:ownerHex,sessionBinding,scope,ticketDigest,reservationId:ticketDigest};
+  const scope=manualScope(packet),ticketDigest=hh(packet.ticket);
+  if(signerParser){const q=await signerParser.manualOwnerQuote(packet,ownerHex);for(const k of Object.keys(scope))assert.equal(q[k],scope[k]);assert.equal(q.ticketDigest,ticketDigest);}
+  const base={ticket:packet.ticket,owner:ownerHex,sessionBinding,scope,ticketDigest,reservationId:ticketDigest};
   assert.equal(ps.nativeManualIntents.at(-1).phase,'reserved');assert(validNativeManualCatalog(ps));await assert.rejects(api.quote(q));
   const consent={...base,proof:pw.proof(manualOwnerConsentBytes(base))};await assert.rejects(api.confirm({...consent,proof:{...consent.proof,signature:'aa'}}));
   assert.equal((await api.confirm(consent)).status,'reserved');assert.equal(ps.nativeManualIntents.at(-1).phase,'consented');
   const claim=popen('native-manual-owner-ticket-v1',packet.ticket,nativeManualParent),witness=pw.witness(packet.quote.txHash),signed=await pc.assemble(claim.preview,witness);
-  const attempt={...base,consentDigest:hh(manualCanonical(consent.proof)),signedDigest:hh(signed.signedCbor),witnessDigest:hh(witness),attestedAt:now};attempt.attestation=sign(null,manualAttemptBytes(attempt),issuer.privateKey).toString('hex');
-  await assert.rejects(api.attempt({...attempt,attestation:'00'.repeat(64)}));
+  const attempt={...base,consentDigest:hh(manualCanonical(consent.proof)),signedDigest:hh(signed.signedCbor),witnessDigest:hh(witness),attestedAt:now};attempt.journalDigest=manualJournalDigest(attempt);attempt.attestation=sign(null,manualAttemptBytes(attempt),issuer.privateKey).toString('hex');
+  await assert.rejects(api.attempt({...attempt,attestation:'00'.repeat(64)}));await assert.rejects(api.attempt({...attempt,journalDigest:hh('wrong journal')}));
   const twice=await Promise.allSettled([api.attempt(attempt),api.attempt(attempt)]);assert.equal(twice.filter(r=>r.status==='fulfilled').length,1);assert.equal(ps.nativeManualIntents.at(-1).phase,'attempted');
+  const {attestation,attestedAt,...check}=attempt,oldVersion=pv;assert.equal((await api['attempt-check'](check)).status,'attempted');assert.equal(pv,oldVersion);await assert.rejects(api['attempt-check']({...check,signedDigest:hh('wrong signed')}));
   assert.equal((await api.status({owner:ownerHex,sessionBinding,txHash:scope.hash})).status,'pending');
   await mine({state:{walletId:scope.walletId},preview:claim.preview},pw,pc,pp.policy);height+=7;
   assert.equal((await api.status({owner:ownerHex,sessionBinding:hh('fresh status'),txHash:scope.hash})).status,'confirmed');
   assert(validNativeManualCatalog(ps));return packet.quote;
  }
- const first=await step({action:'open',lovelace:'14000000'}),top=await step({action:'topup',walletId:first.walletId,lovelace:'2000000'});assert.equal(top.balanceAfterLovelace,'16000000');
+ const first=await step({action:'open',lovelace:'14000000'});
+ const excessive={owner:ownerHex,sessionBinding,nonce:hh('above cap'),issuedAt:now,intent:{action:'topup',walletId:first.walletId,lovelace:'40000000'}};excessive.proof=pw.proof(manualQuoteConsentBytes(excessive));const before=ps.nativeManualIntents.length;await assert.rejects(api.quote(excessive));assert.equal(ps.nativeManualIntents.length,before);
+ const top=await step({action:'topup',walletId:first.walletId,lovelace:'2000000'});assert.equal(top.balanceAfterLovelace,'16000000');
  const closed=await step({action:'close',walletId:first.walletId});assert.equal(closed.balanceAfterLovelace,'0');assert(BigInt(closed.refundLovelace)>15000000n);
  assert((await pc.observe(first.walletId)).latest.closed);
  const bad={owner:ownerHex,sessionBinding,nonce:hh('bad'),issuedAt:now,intent:{action:'mandate'}};await assert.rejects(api.quote({...bad,proof:{signature:'aa',key:'aa'}}));
@@ -363,9 +369,13 @@ try{
  unknown=true;await assert.rejects(api.quote(lost),/unknown/);unknown=false;
  const lostRow=ps.nativeManualIntents.at(-1);assert.equal(lostRow.phase,'reserved');assert(validNativeManualCatalog(ps));
  await assert.rejects(api.quote(lost));
+ const noHash={owner:ownerHex,sessionBinding:hh('fresh status'),nonce:lost.nonce},vBefore=pv;
+ allow=false;const discovered=await api['pending-status'](noHash);assert.equal(discovered.txHash,lostRow.scope.hash);assert.equal(discovered.status,'pending');assert.equal(pv,vBefore);
+ assert.equal((await api['pending-status']({...noHash,nonce:hh('absent')})).status,'unknown');currentSigner=false;await assert.rejects(api['pending-status'](noHash));currentSigner=true;allow=true;
  const corrupt=structuredClone(ps);corrupt.payWallets=corrupt.payWallets.filter(r=>r.walletId!==lostRow.scope.walletId);assert(!validNativeManualCatalog(corrupt));
  now+=300000;const unresolved=await api.status({owner:ownerHex,sessionBinding:hh('fresh reconnect'),txHash:lostRow.scope.hash});assert.equal(unresolved.status,'pending');assert.equal(ps.nativeManualIntents.at(-1).phase,'reserved');
  const newQuote={...lost,nonce:hh('not allowed while sticky'),issuedAt:now};newQuote.proof=pw.proof(manualQuoteConsentBytes(newQuote));await assert.rejects(api.quote(newQuote));
  console.log('PASS manual unknown committed reserve withholds quote, exact new request denied; missing source evidence after TTL remains sticky, corrupted old-writer linkage fails, noncanonical historical stage origin denied.');
+ if(signerParser)console.log('PASS exact real parent open/topup/close packet parsed by independent signer module; quote/body/ticket digests match.');
  console.log('PASS direct native manual owner actual pinned local Plutus open/topup/close+refund; real owner CIP8 before quote & final review, atomic existing catalog+Pay reserve, one-use consent/attempt CAS, actual independent confirmed source/terminal, wrong issuer/current signer/paused/scope/unsupported action denial. No real funds.');
 }finally{rmSync(dir,{recursive:true,force:true});}
