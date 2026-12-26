@@ -133,3 +133,43 @@ boolean results. `passkey-browser-fixture.mjs` / `passkey-browser-test.mjs`
 exercise actual browser+server passkey flow using a local TLS fixture and
 synthetic identity; the fixture-only RP/origin are not production config.
 These prove cryptographic/browser mechanics, not real account/provider sync.
+
+## Separate recovery-management candidate (not activated)
+
+A managed passkey wallet needs two distinct, active credentials that each have
+completed a fresh verified WebAuthn assertion, successful local decryption and
+exact same-address wallet-owner proof. Merely registering a second passkey,
+reading its metadata, or repeating the original credential is not sufficient.
+Two credential IDs still cannot prove independent provider backups; actual
+device/provider recovery remains a separate acceptance requirement. Optional
+offline recovery export is available but never counts as a second verified
+credential automatically. The no-fund V2 passkey candidate does not change.
+
+Recovery management stays default-off under a separate signer flag; no new
+parent or public flags. When eventually tested, the wallet continuously checks
+the live server-side verification for this exact credential and proof version,
+expires the proof after 120 seconds and invalidates the handle on revocation,
+account switch or verification change. The server gates reservation/attempt
+and merchant terms using the same fresh recovery checks and an atomic
+subject-level authorization lock. Pending journal records are never removed
+by credential management.
+
+Rotate by adding a new credential, actually recovering the wallet with it,
+and explicitly revoking the obsolete credential using a different,
+independently recovered surviving credential. Revocation uses a fresh UV
+assertion, locally decrypts the surviving credential envelope and signs a
+separate target + catalog-version-bound wallet proof. The server ensures
+the catalog version has not changed, never allows last verified recovery
+route removal, records an immutable revocation tombstone/audit, never rewrites
+encrypted wallet entropy, and invalidates every outstanding Google wallet
+session. Previous browser handles lock and require renewed Google login and
+passkey verification. If only one recovered credential remains, signing
+is blocked until a second credential completes recovery. The operation cannot
+erase a private key previously exported or obtained by a compromised device,
+or unpublish/revoke an authorized witness already returned to the dApp. If
+wallet entropy/private key is suspected stolen, moving funds to a separate
+secure wallet is a distinct user-approved action, not passkey rotation.
+
+No test funds or chain transactions are authorized by the managed identity
+candidate. A later exact stage decision and actual independent-device
+acceptance are still required, even if the programmatic gates pass.

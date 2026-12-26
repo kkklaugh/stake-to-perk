@@ -43,7 +43,7 @@ const controller=nativeWalletProvider({onLock:expired,
  review:{transaction:({verified,address,hash})=>review(verified.display,{approved:true,address,hash}),message:({payload})=>review(new TextDecoder().decode(Uint8Array.from(payload.match(/../g),x=>parseInt(x,16))),true)},
  journal:{read:async address=>(await api('journal/read',{address})).pending,
  reserve:async record=>(await api('journal/reserve',record)).ok,
- markAttempt:async(address,hash)=>(await api('journal/attempt',{address,hash})).ok}
+ markAttempt:async(address,hash,managedProof={})=>(await api('journal/attempt',{address,hash,...managedProof})).ok}
 });
 nativeRpc({getApi:()=>identity?.signingEnabled===true&&(identity.passkeysEnabled!==true||authViaPasskey&&identity.passkeyRecoveryManagementEnabled===true&&identity.passkeyRecoveryReady===true&&identity.passkeySessionVerified===true)?handle:null,lock});
 const storageKey=s=>'dyad-native-v1:'+s;

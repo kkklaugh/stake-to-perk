@@ -49,6 +49,7 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
    if(v!==version||after?.sessionId!==found.sessionId||after.subject!==found.subject||after.address!==found.address||!after.bound||viaPasskey&&(after.passkeysEnabled!==true||found.passkeyRecoveryManagementEnabled===true&&!verifiedSession(after,credentialId,verificationVersion)))throw Error('native-wallet-changed');
    }catch(e){unlocked.close();throw e;}
    key=unlocked;account=found;const active=found;controller=new AbortController();const signal=controller.signal;touch();
+   const managedProof=viaPasskey&&active.passkeyRecoveryManagementEnabled===true?Object.freeze({credentialId,verificationVersion}):{};
    const check=async()=>{const found=await checked(v,active);if(viaPasskey&&(found.passkeysEnabled!==true||found.passkeyRecoveryManagementEnabled!==active.passkeyRecoveryManagementEnabled||active.passkeyRecoveryManagementEnabled===true&&!verifiedSession(found,credentialId,verificationVersion))){clear();throw Error('native-passkey-paused');}return found;};
    const signing=async()=>{const found=await check();if(found.signingEnabled!==true||found.passkeysEnabled===true&&(!viaPasskey||!verifiedSession(found,credentialId,verificationVersion)||found.passkeyRecoveryReady!==true))throw Error('native-signing-paused');return found;};
    // Revocation on another device invalidates the actual server sessions.
@@ -81,9 +82,9 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
       await signing();
       const witness=signWitness(key,cbor,expected,verified.stakeApproved===true);
       const {kind,action}=journalIntent(intentEnvelope);
-      const reserveMessage=reservationMessage({origin,sessionId:active.sessionId,address:active.address,hash:expected,kind,action});
+      const reserveMessage=reservationMessage({origin,sessionId:active.sessionId,address:active.address,hash:expected,kind,action,...managedProof});
       const proof=signProof(key,active.address,messageHex(reserveMessage));
-      if(!await journal.reserve({hash:expected,address:active.address,unsigned:cbor,witness,kind,action,proof}))throw Error('signer-race');
+      if(!await journal.reserve({hash:expected,address:active.address,unsigned:cbor,witness,kind,action,proof,...managedProof}))throw Error('signer-race');
       await signing();approvedPending={hash:expected,address:active.address,unsigned:cbor,witness,intentEnvelope,verified};touch();
       return witness;
     }),
@@ -109,7 +110,7 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
       if(refreshed?.hash!==expected||refreshed.stakeApproved!==local.verified.stakeApproved||JSON.stringify(refreshed.display)!==JSON.stringify(local.verified.display))throw Error('wallet-preview-changed');
       await signing();
       approvedPending=null;
-      if(!await journal.markAttempt(active.address,expected))throw Error('signer-race');
+      if(!await journal.markAttempt(active.address,expected,managedProof))throw Error('signer-race');
       // Journal remains until independent receipt or proven expiry. A lost
       // response, account switch, browser reload or popup closure never clears it.
       await signing();
