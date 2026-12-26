@@ -40,6 +40,7 @@ node checks/native-bootstrap-preview-wrapper.mjs
 
 node --experimental-transform-types checks/pay-wallet-v3.mjs
 node --experimental-transform-types checks/pay-wallet-v3-adversarial.mjs
+node checks/native-manual-owner-transport.mjs
 node --experimental-transform-types checks/pay-wallet-v3-recovery.mjs
 
 node --experimental-transform-types checks/pay-wallet-v3-acceptance.mjs

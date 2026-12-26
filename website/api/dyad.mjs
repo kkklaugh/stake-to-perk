@@ -1,3 +1,5 @@
+import {nativeManualPath} from '../core/scripts/native-manual-owner-wire.mjs';
+import {nativeManualDeploymentScope,nativeManualOrdinaryBlocked} from '../core/scripts/native-manual-owner-isolation.mjs';
 import production from '../runtime/production.mjs';
 import {realGate} from "../server/member-gate.mjs";
 import google from '../server/google-api.cjs';
@@ -14,6 +16,11 @@ export default {async fetch(req){
   url.pathname=path;
  }
  url.searchParams.delete('__dyad_path');
+ const manualMode=nativeManualDeploymentScope(process.env);
+ // Detached direct route is explicitly paused until actual reviewed
+ // signer/issuer/catalog adapter is mounted. No browser fallback.
+ if(url.pathname===nativeManualPath)return Response.json({code:'native-manual-paused'},{status:503,headers:{'cache-control':'no-store'}});
+ if(nativeManualOrdinaryBlocked(url,req.method,manualMode))return Response.json({code:'native-manual-isolation-paused'},{status:503,headers:{'cache-control':'no-store'}});
  const partner=/^\/api\/partner\/v1\/(?:challenge|verify|check)$/.test(url.pathname);
  // The exact reviewed service-to-service probe intentionally has NO browser
  // Origin. It still requires the fixed Preview host and the downstream

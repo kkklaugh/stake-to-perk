@@ -1,3 +1,4 @@
+import {validNativeInputScope} from './native-owner-terminal.mjs';
 // Experimental V3 shared payment wallet, never submits or holds owner keys.
 import {blake2b} from '@noble/hashes/blake2b';
 import {
@@ -260,5 +261,23 @@ export function createPayWalletChain({tip,mac,now=Date.now,fetcher=fetch,reads=c
       balanceBeforeLovelace:String(balanceBefore),balanceAfterLovelace:String(balanceAfter),minimumStateLovelace:String(min),spendableLovelace:String(max(0n,balanceAfter-min)),
       ...(close?{refundLovelace:String(balanceBefore-body.fee())}:{}),...(selectedMandate?{shop:selectedMandate.shop,nonce:selectedMandate.nonce,tier:tiers[selectedMandate.tier].id,lovelace:selectedMandate.amount,nextDue:selectedMandate.nextDue,recipientAddress:addressFor(selectedMandate.recipient)}:{})}};
   }
-  return {terms,clock,wallSlot,observe,locateCurrent,display,quote,verifyAbsent,verifyUnspent,authentic,authenticMandate,authenticPaid,assemble:assembleWalletWitness};
+  // Read-only exact quote restoration for dormant signer-parent authority.
+  // The parent-minted ticket binds the exact original preview record.
+  async function restoreNativeOwnerPreview(prepared,unsigned,ownerAddress){
+    const owner=walletIdentity(ownerAddress);if(!owner||prepared?.network!=='preprod'||!format(hash32,prepared.txHash))return false;
+    const built=await new TxBuilder({network:'preprod',evaluator:null}).restore(prepared.previewRecord);
+    if(built.tx!==unsigned||built.txHash!==prepared.txHash||built.validity?.invalidHereafter!==prepared.expiresAtSlot||built.signers.byronAddresses.length||built.signers.nativeScripts.length||built.signers.keyHashes.length!==1||built.signers.keyHashes[0]!==owner.payment)return false;
+    const tx=cst.Transaction.fromCbor(unsigned),body=tx.body();
+    if(!tx.isValid()||String(tx.getId())!==prepared.txHash||body.ttl()!==prepared.expiresAtSlot||(body.networkId()!=null&&body.networkId()!==0))return false;
+    const scope={normalRefs:body.inputs().values().map(refId).sort(),collateralRefs:(body.collateral()?.values()??[]).map(refId).sort(),
+      validFromSlot:body.validityStartInterval()??null,expiresAtSlot:body.ttl()};
+    return validNativeInputScope(scope)?scope:null;
+  }
+  async function verifyNativeOwnerPreview(prepared,unsigned,ownerAddress){
+    const scope=await restoreNativeOwnerPreview(prepared,unsigned,ownerAddress);if(!scope)return null;
+    const refs=[...scope.normalRefs,...scope.collateralRefs];
+    const observed=await request('utxo_info',{_utxo_refs:refs,_extended:false});
+    return observed.length===refs.length&&new Set(observed.map(r=>r.tx_hash+'#'+r.tx_index)).size===refs.length&&observed.every(r=>r.is_spent===false&&refs.includes(r.tx_hash+'#'+r.tx_index))?scope:null;
+  }
+  return {terms,clock,wallSlot,observe,locateCurrent,display,quote,verifyAbsent,verifyUnspent,authentic,authenticMandate,authenticPaid,restoreNativeOwnerPreview,verifyNativeOwnerPreview,assemble:assembleWalletWitness};
 }

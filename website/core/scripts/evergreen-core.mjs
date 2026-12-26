@@ -1,3 +1,4 @@
+import {validNativeManualCatalog} from './native-manual-owner-schema.mjs';
 import {createNativeHandoff} from './native-handoff.mjs';
 import {walletPreparationPath,validPreparationRows,createWalletPreparationApi,preparationBlocks} from './wallet-preparation-api.mjs';
 import {payWalletPath,createPayWalletApi,createPayWalletAccounting,validPayWalletRows} from './pay-wallet-api.mjs';
@@ -61,7 +62,7 @@ export function checkEvergreenState(state) {
       new Set(state.shops.map(s=>walletIdentity(s.address).payment)).size !== state.shops.length ||
       new Set(state.shops.map(s=>walletIdentity(s.address).stake)).size !== state.shops.length ||
       (state.joins!=null && (!Array.isArray(state.joins)||state.joins.length>240||!state.joins.every(row=>hash32.test(row?.key)&&hash32.test(row?.txHash)&&index(row.until))||new Set(state.joins.map(row=>row.key)).size!==state.joins.length))||
-      !validPreparationRows(state.walletPreparations) || !validPayWalletRows(state.payWallets) || !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validNativeReadSessions(state.nativeReadSessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
+      !validNativeManualCatalog(state) || !validPreparationRows(state.walletPreparations) || !validPayWalletRows(state.payWallets) || !validAutopayRows(state.autopayVaults) || !validAutopayRevenue(state.autopayRevenue) || !validPaySessions(state.paySessions) || !validNativeReadSessions(state.nativeReadSessions) || !validPayments(state.payments) || !validPayRevenue(state.payRevenue) || !Array.isArray(state.consumed) || state.consumed.length > 80 ||
       !state.consumed.every(r=>Array.isArray(r) && r.length===2 && /^[A-Za-z0-9_-]{22}$/.test(r[0]) && index(r[1]))) throw Error('state');
   return state;
 }

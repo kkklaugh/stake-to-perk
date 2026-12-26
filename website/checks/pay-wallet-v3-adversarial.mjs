@@ -1,7 +1,12 @@
 // Offline real Mesh Plutus evaluation with synthetic Ed25519 witnesses and
 // an in-memory ledger/index. Never calls a network provider or submit endpoint.
 import assert from 'node:assert/strict';
-import {createHmac,generateKeyPairSync,sign} from 'node:crypto';
+import {createHmac,generateKeyPairSync,sign,verify,createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {mkdtempSync,copyFileSync,symlinkSync,rmSync,mkdirSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const root=resolve(new URL('..',import.meta.url).pathname),cbor=createRequire(join(root,'google-src/package.json'))('cbor');
 import {blake2b} from '../../off-chain/node_modules/@noble/hashes/esm/blake2b.js';
 import {cst,DEFAULT_PROTOCOL_PARAMETERS,DEFAULT_V1_COST_MODEL_LIST,DEFAULT_V2_COST_MODEL_LIST,DEFAULT_V3_COST_MODEL_LIST,TxBuilder}
  from '../../off-chain/node_modules/@meshsdk/core/dist/index.js';
@@ -16,7 +21,8 @@ function wallet(seed,amounts){
   const {privateKey,publicKey}=generateKeyPairSync('ed25519'),raw=publicKey.export({type:'spki',format:'der'}).subarray(-32),identity={payment:keyHash(raw),stake:seed.repeat(28)},address=addr(identity);
   for(const [i,value] of amounts.entries())ledger.set(ref(seed.repeat(32),i),{input:{txHash:seed.repeat(32),outputIndex:i},output:{address,amount:[{unit:'lovelace',quantity:value}]}});
   const snapshot=()=>({networkId:0,changeAddress:'00'+identity.payment+identity.stake,utxos:[...ledger.values()].filter(u=>u.output.address===address&&u.output.amount.length===1).map(({input,output})=>cst.TransactionUnspentOutput.fromCore([{txId:input.txHash,index:input.outputIndex},{address,value:{coins:BigInt(output.amount[0].quantity)}}]).toCbor())});
-  return {identity,address,snapshot,witness:h=>'a10081825820'+raw.toString('hex')+'5840'+sign(null,Buffer.from(h,'hex'),privateKey).toString('hex')};
+  const proof=message=>{const header=cbor.encode(new Map([[1,-8],['address',Buffer.from(snapshot().changeAddress,'hex')]]));return {signature:cbor.encode([header,new Map([['hashed',false]]),message,sign(null,cbor.encode(['Signature1',header,Buffer.alloc(0),message]),privateKey)]).toString('hex'),key:cbor.encode(new Map([[1,1],[3,-8],[-1,6],[-2,raw]])).toString('hex')};};
+  return {identity,address,snapshot,proof,witness:h=>'a10081825820'+raw.toString('hex')+'5840'+sign(null,Buffer.from(h,'hex'),privateKey).toString('hex')};
 }
 const owner=wallet('11',['50000000','5000000']),keeper=wallet('22',['5000000']),merchant=wallet('33',[]),secondMerchant=wallet('44',[]);
 const reads={utxos:async addresses=>new Map(addresses.map(a=>[a,[...ledger.values()].filter(u=>u.output.address===a)]))};
@@ -33,7 +39,7 @@ const fetcher=async(url,opts={})=>{
   return Response.json(events.slice(Number(q.get('offset')),Number(q.get('offset'))+Number(q.get('limit'))));
  }
  const input=JSON.parse(opts.body);
- if(url.endsWith('utxo_info')){const [r]=input._utxo_refs,[h,i]=r.split('#');return Response.json([{tx_hash:h,tx_index:Number(i),is_spent:!ledger.has(r)}]);}
+ if(url.endsWith('utxo_info'))return Response.json(input._utxo_refs.map(r=>{const [h,i]=r.split('#');return {tx_hash:h,tx_index:Number(i),is_spent:!ledger.has(r)};}));
  assert(url.endsWith('tx_info'));return Response.json(history.filter(r=>input._tx_hashes.includes(r.tx_hash)));
 };
 const pin=payWalletPolicyFor(keeper.identity.payment),walletPolicy=pin.policy;
@@ -43,20 +49,20 @@ assert.equal(live.terms.policy,walletPolicy);
 const shop={id:'ab'.repeat(16),address:merchant.snapshot().changeAddress,public:true,name:'Fixture A',payOffers:[{id:'sPlus',lovelace:'2000000'},{id:'sPro',lovelace:'3000000'}]};
 const shop2={id:'cd'.repeat(16),address:secondMerchant.snapshot().changeAddress,public:true,name:'Fixture B',payOffers:[{id:'sPlus',lovelace:'2000000'}]};
 const revision='34'.repeat(32);
-async function mine(packet,signer){
- const signed=await live.assemble(packet.preview,signer.witness(packet.preview.txHash)),tx=cst.Transaction.fromCbor(signed.signedCbor),body=tx.body();
+async function mine(packet,signer,chain=live,policy=walletPolicy){
+ const signed=await chain.assemble(packet.preview,signer.witness(packet.preview.txHash)),tx=cst.Transaction.fromCbor(signed.signedCbor),body=tx.body();
  assert.equal(String(tx.getId()),signed.txHash);assert.equal(tx.isValid(),true);
- const unit=walletPolicy+packet.state.walletId;
+ const unit=policy+packet.state.walletId;
  const inputs=body.inputs().values().map(i=>({tx_hash:String(i.transactionId()),tx_index:Number(i.index())}));
  for(const i of inputs)assert(ledger.delete(ref(i.tx_hash,i.tx_index)),'double spend fixture');
  const outs=body.outputs().map((o,i)=>{
   const asset=o.amount().multiasset()?.get(unit),value=String(o.amount().coin()),address=o.toCore().address,datum=o.datum()?.asInlineData()?.toCbor();
   ledger.set(ref(signed.txHash,i),{input:{txHash:signed.txHash,outputIndex:i},output:{address,amount:[{unit:'lovelace',quantity:value},...(asset?[{unit,quantity:String(asset)}]:[])],...(datum?{plutusData:datum}:{})}});
-  return {tx_index:i,payment_addr:{bech32:address},value,asset_list:asset?[{policy_id:walletPolicy,asset_name:packet.state.walletId,quantity:String(asset)}]:[],inline_datum:datum?{bytes:datum}:null,reference_script:null};
+  return {tx_index:i,payment_addr:{bech32:address},value,asset_list:asset?[{policy_id:policy,asset_name:packet.state.walletId,quantity:String(asset)}]:[],inline_datum:datum?{bytes:datum}:null,reference_script:null};
  });
  const minted=body.mint()?.get(unit);
  history.push({tx_hash:signed.txHash,absolute_slot:timing.slotAt(now),block_height:height,fee:String(body.fee()),inputs,outputs:outs,
-  assets_minted:minted?[{policy_id:walletPolicy,asset_name:packet.state.walletId,quantity:String(minted)}]:[],plutus_contracts:[{script_hash:walletPolicy,valid_contract:true}]});
+  native_scripts:[],collateral_inputs:body.collateral().values().map(i=>({tx_hash:String(i.transactionId()),tx_index:Number(i.index())})),collateral_output:null,assets_minted:minted?[{policy_id:policy,asset_name:packet.state.walletId,quantity:String(minted)}]:[],plutus_contracts:[{script_hash:policy,valid_contract:true}]});
  now+=1000;return {body,signed,outs};
 }
 const open=await live.quote('open',{wallet:owner.snapshot(),head:await live.clock(),amount:'15000000'});
@@ -301,3 +307,65 @@ assert.equal((await maintenanceRouter(oldDir('new-fixture-token'))).status,404);
 assert.equal((await maintenanceRouter(routeRequest('new-fixture-token'))).status,200);
 assert.equal((await maintenanceRouter(routeRequest('old-fixture-token'))).status,404);
 console.log('Existing V2 keeper directory remains available under V3 maintenance; separate capabilities, V2 enrollment closed, V3 public writes paused.');
+
+// Direct native owner manual finite stage. Real pinned local Plutus and real
+// owner CIP8; simulated signer issuer, catalog and ledger, no network/submit.
+const {createNativeManualOwnerApi,nativeManualScope}=await import('../.work/off-chain/scripts/native-manual-owner.mjs');
+const {validNativeManualCatalog}=await import('../core/scripts/native-manual-owner-schema.mjs');
+const {manualScope,manualQuoteConsentBytes,manualOwnerConsentBytes,manualCanonical,manualAttemptBytes,nativeManualParent}=await import('../core/scripts/native-manual-owner-wire.mjs');
+const {createNativeOwnerTerminal}=await import('../core/scripts/native-owner-terminal.mjs');
+const {reviewedPreviewPayWalletPin}=await import('../core/scripts/pay-wallet-v3-pins.mjs');
+const hh=x=>createHash('sha256').update(x).digest('hex'),pw=wallet('99',['50000000','6000000']),ownerHex=pw.snapshot().changeAddress,pp=reviewedPreviewPayWalletPin,issuer=generateKeyPairSync('ed25519'),sessionBinding=hh('session');
+mkdirSync(join(root,'.work'),{recursive:true});const dir=mkdtempSync(join(root,'.work/manual-proof-'));
+try{
+ copyFileSync(join(root,'gate/dyad-preprod-gate/api/wallet-proof.mjs'),join(dir,'wallet-proof.mjs'));symlinkSync(join(root,'google-src/node_modules'),join(dir,'node_modules'),'dir');const {verifyWalletProof}=await import(pathToFileURL(join(dir,'wallet-proof.mjs')).href);
+ const pc=createPayWalletChain({tip,mac,now:()=>now,fetcher,reads,protocolSnapshot,keeperPayment:pp.keeperPayment,expectedPolicy:pp.policy,expectedAddress:pp.scriptAddress}),pa=createPayWalletAccounting({walletChain:pc,mac,now:()=>now});
+ let ps={payWallets:[],nativeManualIntents:[]},pv=0,allow=true,currentSigner=true,pt=new Map(),pid=0,unknown=false;
+ const pread=async()=>({state:structuredClone(ps),version:pv}),pwrite=async(v,s)=>{if(v!==pv)return false;assert(validNativeManualCatalog(s));ps=structuredClone(s);pv++;if(unknown)throw Error('lost response');return true;};
+ const pseal=(_p,c)=>{const t='fixture'+(++pid)+'.'+'a'.repeat(43);pt.set(t,structuredClone(c));return t;},popen=(_p,t,o)=>{const c=pt.get(t);return c?.origin===o&&c.expires>now?structuredClone(c):null;};
+ const realTerminal=createNativeOwnerTerminal({now:()=>now,fetcher:async(url,opt={})=>{
+  if(url.endsWith('/genesis'))return Response.json([{networkmagic:'1',networkid:'Testnet',systemstart:1654041600}]);
+  if(url.endsWith('/tip'))return Response.json([{block_no:height,abs_slot:timing.slotAt(now),block_time:Math.floor(now/1000)}]);
+  return fetcher(url,opt);
+ }});
+ const api=createNativeManualOwnerApi({walletChain:pc,accounting:pa,read:pread,write:pwrite,snapshot:async a=>({network:'preprod',verifiedPreprod:true,address:a,utxos:pw.snapshot().utxos}),seal:pseal,open:popen,verifyProof:verifyWalletProof,verifySigner:async()=>currentSigner,verifyAttemptAttestation:async(x,b)=>verify(null,b,issuer.publicKey,Buffer.from(x.attestation,'hex')),proveTerminal:realTerminal,preparationFence:()=>false,allowedOwnerDigest:hh(ownerHex),authorize:async p=>p==='status'||allow,clock:()=>now});assert(api);
+ const scopePin={namespace:'11'.repeat(16),ownerDigest:hh(ownerHex)},scope={namespace:scopePin.namespace,path:'dyad-evergreen-pay-wallet-v3-preview/'+scopePin.namespace+'/catalog-v1.json',walletV3:{mode:'preview',writesEnabled:false,chargesEnabled:false}};
+ const env={VERCEL_PROJECT_ID:'prj_EYivUZaVUygMTVNrrihY5OFMLzhj',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'staging-pay-wallet-v3',DYAD_PAY_WALLET_V3_PREVIEW_ORIGIN:nativeManualParent,DYAD_NATIVE_MANUAL_OWNER_ENABLED:'1',DYAD_PAY_WALLET_V3_WRITES:'0',DYAD_PAY_WALLET_V3_CHARGES:'0',DYAD_AUTOPAY_ENROLLMENT:'0'};
+ assert.equal(nativeManualScope(env,nativeManualParent,scope),null);assert(nativeManualScope(env,nativeManualParent,scope,scopePin));
+ for(const bad of [{...env,VERCEL_ENV:'production'},{...env,DYAD_PAY_WALLET_V3_WRITES:'1'},{...env,DYAD_PAY_WALLET_V3_CHARGES:'1'},{...env,DYAD_AUTOPAY_ENROLLMENT:'1'}])assert.equal(nativeManualScope(bad,nativeManualParent,scope,scopePin),null);
+ assert.equal(nativeManualScope(env,'https://immutable-other.vercel.app',scope,scopePin),null);
+ async function step(intent){
+  const q={owner:ownerHex,sessionBinding,nonce:hh('nonce '+intent.action),issuedAt:now,intent};q.proof=pw.proof(manualQuoteConsentBytes(q));
+  allow=false;await assert.rejects(api.quote(q));allow=true;currentSigner=false;await assert.rejects(api.quote(q));currentSigner=true;
+  if(intent.action==='open'){const race=await Promise.allSettled([api.quote(q),api.quote(q)]);assert.equal(race.filter(r=>r.status==='fulfilled').length,1);var packet=race.find(r=>r.status==='fulfilled').value;}else var packet=await api.quote(q);
+  const scope=manualScope(packet),ticketDigest=hh(packet.ticket),base={ticket:packet.ticket,owner:ownerHex,sessionBinding,scope,ticketDigest,reservationId:ticketDigest};
+  assert.equal(ps.nativeManualIntents.at(-1).phase,'reserved');assert(validNativeManualCatalog(ps));await assert.rejects(api.quote(q));
+  const consent={...base,proof:pw.proof(manualOwnerConsentBytes(base))};await assert.rejects(api.confirm({...consent,proof:{...consent.proof,signature:'aa'}}));
+  assert.equal((await api.confirm(consent)).status,'reserved');assert.equal(ps.nativeManualIntents.at(-1).phase,'consented');
+  const claim=popen('native-manual-owner-ticket-v1',packet.ticket,nativeManualParent),witness=pw.witness(packet.quote.txHash),signed=await pc.assemble(claim.preview,witness);
+  const attempt={...base,consentDigest:hh(manualCanonical(consent.proof)),signedDigest:hh(signed.signedCbor),witnessDigest:hh(witness),attestedAt:now};attempt.attestation=sign(null,manualAttemptBytes(attempt),issuer.privateKey).toString('hex');
+  await assert.rejects(api.attempt({...attempt,attestation:'00'.repeat(64)}));
+  const twice=await Promise.allSettled([api.attempt(attempt),api.attempt(attempt)]);assert.equal(twice.filter(r=>r.status==='fulfilled').length,1);assert.equal(ps.nativeManualIntents.at(-1).phase,'attempted');
+  assert.equal((await api.status({owner:ownerHex,sessionBinding,txHash:scope.hash})).status,'pending');
+  await mine({state:{walletId:scope.walletId},preview:claim.preview},pw,pc,pp.policy);height+=7;
+  assert.equal((await api.status({owner:ownerHex,sessionBinding:hh('fresh status'),txHash:scope.hash})).status,'confirmed');
+  assert(validNativeManualCatalog(ps));return packet.quote;
+ }
+ const first=await step({action:'open',lovelace:'14000000'}),top=await step({action:'topup',walletId:first.walletId,lovelace:'2000000'});assert.equal(top.balanceAfterLovelace,'16000000');
+ const closed=await step({action:'close',walletId:first.walletId});assert.equal(closed.balanceAfterLovelace,'0');assert(BigInt(closed.refundLovelace)>15000000n);
+ assert((await pc.observe(first.walletId)).latest.closed);
+ const bad={owner:ownerHex,sessionBinding,nonce:hh('bad'),issuedAt:now,intent:{action:'mandate'}};await assert.rejects(api.quote({...bad,proof:{signature:'aa',key:'aa'}}));
+ const {evergreenAutopayScope}=await import('../core/scripts/autopay-scope.mjs');
+ const legacyEnv={...env,DYAD_AUTOPAY_ENABLED:'1',DYAD_AUTOPAY_TEST_PERIOD:'0',DYAD_AUTOPAY_CATALOG_NAMESPACE:scopePin.namespace,DYAD_PAY_WALLET_V3_UI:'1'};
+ assert(evergreenAutopayScope(legacyEnv,nativeManualParent).allowed);
+ assert.equal(evergreenAutopayScope({...legacyEnv,DYAD_PAY_WALLET_V3_WRITES:'1'},'https://immutable-prior.vercel.app').allowed,false);
+ const lost={owner:ownerHex,sessionBinding,nonce:hh('lost response'),issuedAt:now,intent:{action:'open',lovelace:'10000000'}};lost.proof=pw.proof(manualQuoteConsentBytes(lost));
+ unknown=true;await assert.rejects(api.quote(lost),/unknown/);unknown=false;
+ const lostRow=ps.nativeManualIntents.at(-1);assert.equal(lostRow.phase,'reserved');assert(validNativeManualCatalog(ps));
+ await assert.rejects(api.quote(lost));
+ const corrupt=structuredClone(ps);corrupt.payWallets=corrupt.payWallets.filter(r=>r.walletId!==lostRow.scope.walletId);assert(!validNativeManualCatalog(corrupt));
+ now+=300000;const unresolved=await api.status({owner:ownerHex,sessionBinding:hh('fresh reconnect'),txHash:lostRow.scope.hash});assert.equal(unresolved.status,'pending');assert.equal(ps.nativeManualIntents.at(-1).phase,'reserved');
+ const newQuote={...lost,nonce:hh('not allowed while sticky'),issuedAt:now};newQuote.proof=pw.proof(manualQuoteConsentBytes(newQuote));await assert.rejects(api.quote(newQuote));
+ console.log('PASS manual unknown committed reserve withholds quote, exact new request denied; missing source evidence after TTL remains sticky, corrupted old-writer linkage fails, noncanonical historical stage origin denied.');
+ console.log('PASS direct native manual owner actual pinned local Plutus open/topup/close+refund; real owner CIP8 before quote & final review, atomic existing catalog+Pay reserve, one-use consent/attempt CAS, actual independent confirmed source/terminal, wrong issuer/current signer/paused/scope/unsupported action denial. No real funds.');
+}finally{rmSync(dir,{recursive:true,force:true});}
