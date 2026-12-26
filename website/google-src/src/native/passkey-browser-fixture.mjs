@@ -5,9 +5,10 @@ import {readFileSync,mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 const signer='https://localhost:18740',parent='http://127.0.0.1:18741';
-const random=()=>randomBytes(32).toString('base64url'),subject=random(),bindings=new Map(),flows=new Map(),credentials=new Map(),sessions=new Map();
+const random=()=>randomBytes(32).toString('base64url'),subject=random(),bindings=new Map(),flows=new Map(),credentials=new Map(),sessions=new Map(),revoked=new Set(),recovered=new Set(),verified=new Map();
+const managed=process.env.DYAD_FIXTURE_MANAGEMENT==='1';
 const fixturePin='export const nativePin=Object.freeze('+JSON.stringify({signer,parent,enabled:true,project:'synthetic',dbHost:null,dbPort:6543,dbCaSha256:null})+');';
 const plugins=[{name:'local-only-fixture-pins',setup(b){
  b.onResolve({filter:/^\.\/pins\.mjs$/},()=>({path:'fixture-pin',namespace:'fixture'}));
@@ -20,14 +21,25 @@ await build({entryPoints:['src/native/passkey-api.mjs'],bundle:true,platform:'no
 const {nativePasskeyApi}=await import(pathToFileURL(serverBundle).href);
 const live=s=>[...sessions.values()].some(x=>x.sessionId===s.sessionId&&x.subject===s.subject&&x.expires>Date.now());
 const store={
- list:async sub=>[...credentials.values()].filter(x=>x.subject===sub).map(({id,prfSalt,address})=>({id,prfSalt,address})),
+ list:async sub=>[...credentials.values()].filter(x=>x.subject===sub&&!revoked.has(x.id)).map(({id,prfSalt,address})=>({id,prfSalt,address,...(managed?{recoveryVerified:recovered.has(id)}:{})})),
  createFlow:async f=>{if(!live(f)||flows.has(f.id))return false;flows.set(f.id,structuredClone(f));return true;},
  consumeFlow:async(s,id,phase)=>{const f=flows.get(id);if(!live(s)||!f||f.subject!==s.subject||f.sessionId!==s.sessionId||f.origin!==s.origin||f.phase!==phase||f.expires<=Date.now())return null;flows.delete(id);return f;},
- getCredential:async(s,id)=>{const x=credentials.get(id);return x?.subject===s?structuredClone(x):null;},
+ getCredential:async(s,id)=>{const x=credentials.get(id);return x?.subject===s&&!revoked.has(id)?structuredClone(x):null;},
  enroll:async(s,r)=>{if(!live(s)||credentials.has(r.id)||bindings.has(s.subject)&&bindings.get(s.subject)!==r.address||[...bindings].some(([sub,a])=>sub!==s.subject&&a===r.address))return false;bindings.set(s.subject,r.address);credentials.set(r.id,{...structuredClone(r),subject:s.subject});return true;},
- advanceCounter:async(s,c,a)=>{const x=credentials.get(c.id);if(!live(s)||x?.subject!==s.subject||x.counter!==c.counter)return false;x.counter=a.counter;x.backupState=a.backupState;return true;}
+ advanceCounter:async(s,c,a)=>{const x=credentials.get(c.id);if(!live(s)||x?.subject!==s.subject||revoked.has(c.id)||x.counter!==c.counter)return false;x.counter=a.counter;x.backupState=a.backupState;return true;}
 };
-const api=nativePasskeyApi({origin:signer,store,bindingStore:{getBinding:async s=>bindings.get(s)??null}});
+const stateVersion=records=>createHash('sha256').update(JSON.stringify(records.map(r=>[r.id,r.recoveryVerified===true]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))).digest('hex');
+const managementStore={
+ async state(s,now){const rows=await store.list(s.subject),v=verified.get(s.sessionId),isVerified=!!v&&live(s)&&v.expires>now&&rows.some(x=>x.id===v.id&&x.recoveryVerified);
+  return {recoveryReady:rows.filter(x=>x.recoveryVerified).length>=2,stateVersion:stateVersion(rows),passkeySessionVerified:isVerified,passkeyVerifiedCredentialId:isVerified?v.id:null,passkeyVerificationVersion:isVerified?v.version:null};},
+ async recordRecovery(s,f,now){if(!live(s)||revoked.has(f.credentialId)||credentials.get(f.credentialId)?.subject!==s.subject)return false;recovered.add(f.credentialId);verified.set(s.sessionId,{id:f.credentialId,version:f.id,expires:Math.min(now+120000,s.expires)});return true;},
+ createRevokeFlow:(f,now)=>store.createFlow(f,now),
+ consumeRevokeFlow:(s,id,phase,now)=>store.consumeFlow(s,id,phase,now),
+ async revoke(s,f,now){const rows=await store.list(s.subject);if(!live(s)||stateVersion(rows)!==f.stateVersion||f.credentialId===f.targetId||!rows.some(x=>x.id===f.targetId)||!rows.some(x=>x.id===f.credentialId&&x.recoveryVerified))return false;
+  revoked.add(f.targetId);for(const [cookie,item] of sessions)if(item.subject===s.subject){sessions.delete(cookie);verified.delete(item.sessionId);}
+  for(const [id,item] of flows)if(item.subject===s.subject)flows.delete(id);return true;}
+};
+const api=nativePasskeyApi({origin:signer,store,bindingStore:{getBinding:async s=>bindings.get(s)??null},...(managed?{managementStore}:{})});
 const signerHeaders=JSON.parse(readFileSync('vercel.json')).routes[0].headers;
 const text=(res,status,type,body,headers={})=>{res.writeHead(status,{'content-type':type,'cache-control':'no-store',...headers});res.end(body);};
 const json=(res,x,s=200)=>text(res,s,'application/json',JSON.stringify(x));
@@ -44,7 +56,7 @@ createServer({key:readFileSync(process.env.DYAD_FIXTURE_TLS_KEY),cert:readFileSy
  if(!session)return json(res,{},401);
  try{
   if(req.method==='POST'&&req.headers.origin!==signer){console.log('Synthetic wrong Origin header',req.headers.origin??'missing');return json(res,{},403);}
-  if(url.pathname==='/api/native-wallet/session')return json(res,{subject,sessionId:session.sessionId,bound:bindings.has(subject),address:bindings.get(subject)??null,passkeysEnabled:true,signingEnabled:false});
+  if(url.pathname==='/api/native-wallet/session'){const m=managed?await managementStore.state(session,Date.now()):{};return json(res,{subject,sessionId:session.sessionId,bound:bindings.has(subject),address:bindings.get(subject)??null,passkeysEnabled:true,signingEnabled:false,...(managed?{passkeyRecoveryManagementEnabled:true,passkeyRecoveryReady:m.recoveryReady,passkeySessionVerified:m.passkeySessionVerified,passkeyVerifiedCredentialId:m.passkeyVerifiedCredentialId,passkeyVerificationVersion:m.passkeyVerificationVersion}:{})});}
   if(url.pathname==='/api/native-wallet/passkeys'&&req.method==='GET')return json(res,await api(session,'list'));
   const p='/api/native-wallet/passkeys/';
   if(url.pathname.startsWith(p)&&req.method==='POST'){

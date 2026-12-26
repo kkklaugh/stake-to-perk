@@ -34,6 +34,39 @@ try{
  await page.waitForSelector('#ready:not([hidden])',{timeout:60000});
  assert.equal(await page.$eval('#address',e=>e.textContent),address);
  assert.equal(await page.evaluate(()=>localStorage.length),0);
+ if(process.env.DYAD_FIXTURE_MANAGEMENT==='1'){
+  assert.match(await page.$eval('#recovery-readiness',e=>e.textContent),/1 recovery-verified passkey/);
+  await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId,enabled:false});
+  const next=await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',ctap2Version:'ctap2_1',transport:'usb',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true,hasHmacSecret:true}});
+  await page.click('#add-passkey');
+  await page.waitForSelector('#passkey-confirm:not([hidden])',{timeout:60000});
+  await cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId,enabled:true});
+  await page.click('#confirm-passkey');
+  await page.waitForSelector('#passkey-use:not([hidden])',{timeout:60000});
+  const ids=await page.$$eval('#passkey-select option',els=>els.map(x=>x.value));assert.equal(ids.length,2);
+  // Second credential was enrolled, but must independently complete a new
+  // actual assertion and exact wallet recovery before the gate becomes ready.
+  const statuses=await page.$$eval('#passkey-select option',els=>els.map(x=>x.textContent));
+  const secondIndex=statuses.findIndex(x=>x.includes('not yet verified'));assert(secondIndex>=0);
+  const target=ids[1-secondIndex],keeper=ids[secondIndex];await page.select('#passkey-select',keeper);
+  await page.click('#unlock-passkey');await page.waitForSelector('#ready:not([hidden])',{timeout:60000});
+  assert.equal(await page.$eval('#address',e=>e.textContent),address);
+  assert.match(await page.$eval('#recovery-readiness',e=>e.textContent),/2 distinct passkeys/);
+  const staleSession=await page.evaluate(()=>fetch('/api/native-wallet/session').then(x=>x.json()));assert.equal(staleSession.passkeyRecoveryReady,true);
+  await page.click('#manage-passkeys');await page.waitForSelector('#passkey-revoke:not([hidden])');
+  await page.select('#revoke-target',target);await page.select('#revoke-authorizer',keeper);
+  await page.click('#confirm-revoke');await page.waitForSelector('#login:not([hidden])',{timeout:60000});
+  assert.match(await page.$eval('#status',e=>e.textContent),/Passkey revoked/);
+  assert.equal(await page.evaluate(()=>fetch('/api/native-wallet/session').then(r=>r.status)),401);
+  await page.goto('https://localhost:18740/fake-session');await page.waitForSelector('#passkey-use:not([hidden])');
+  assert.deepEqual(await page.$$eval('#passkey-select option',els=>els.map(x=>x.value)),[keeper]);
+  await page.click('#unlock-passkey');await page.waitForSelector('#ready:not([hidden])',{timeout:60000});
+  assert.equal(await page.$eval('#address',e=>e.textContent),address);
+  assert.match(await page.$eval('#recovery-readiness',e=>e.textContent),/1 recovery-verified passkey/);
+  assert.match(await page.$eval('#funding-note',e=>e.textContent),/Do not fund/);
+  await cdp.send('WebAuthn.removeVirtualAuthenticator',{authenticatorId:next.authenticatorId});
+  console.log('Actual Chromium managed recovery: distinct credentials, actual second restore, revoke and fresh surviving recovery same address, prior session denied, transaction gate returns to paused PASS');
+ }
  await page.click('#lock');await page.waitForSelector('#passkey-use:not([hidden])');
  assert.equal(await page.$eval('#address',e=>e.textContent),'');
  await cdp.send('WebAuthn.removeVirtualAuthenticator',{authenticatorId});
