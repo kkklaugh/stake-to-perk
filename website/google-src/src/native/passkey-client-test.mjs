@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateRecoveryEntropy,recoveryPhrase,recoveryAddress,walletFromEntropy,sealRecovery,openLegacyRecoveryEntropy} from './vault.mjs';
 import {sealPasskeyEntropy,openPasskeyEntropy} from './passkey-vault.mjs';
 import {createPasskeyClient,registrationWire,assertionWire,registrationOptions,assertionOptions,base64url} from './passkey-client.mjs';
-import {PASSKEY_ORIGIN,PASSKEY_RP_ID,passkeyEnvelopeDigest,passkeyEnrollmentMessage,passkeyRecoveryMessage} from './passkey-protocol.mjs';
+import {PASSKEY_ORIGIN,PASSKEY_RP_ID,passkeyEnvelopeDigest,passkeyEnrollmentMessage,passkeyRecoveryMessage,passkeyRevocationMessage} from './passkey-protocol.mjs';
 import {verifyWalletProof} from '../wallet-proof.mjs';
 import {nativeWalletProvider} from './session.mjs';
 const rand=n=>crypto.getRandomValues(new Uint8Array(n));
@@ -80,5 +80,43 @@ console.log('Passkey client sanitized wire/no PRF output, two-step new bind, fre
 result=await api.unlock({id,identity,current,signal});
 const controller=nativeWalletProvider({identity:{current,unlockInput:async()=>({...result,passkey:true})},chain:{snapshot:async()=>{},submit:async()=>{}},review:{transaction:async()=>{},message:async()=>false},policy:{transaction:async()=>{},message:async()=>false},journal:{reserve:async()=>false,read:async()=>null,markAttempt:async()=>false}});
 const wallet=await controller.provider.enable();assert.equal(await wallet.getChangeAddress(),address);assert(result.prf.every(x=>x===0));await assert.rejects(()=>wallet.signData(address,'00'),/native-signing-paused/);controller.lock();
-entropy.fill(0);prf.fill(0);secondPrf.fill(0);prfReference.fill(0);
 console.log('Native WalletSession passkey exact address, transient PRF zeroized and signing-off remains fail-closed PASS');
+const version=ch(),stateVersion='ab'.repeat(32),sessionVersion=ch();
+identity={...identity,sessionId:ch(),signingEnabled:true,passkeyRecoveryManagementEnabled:true,passkeyRecoveryReady:false,passkeySessionVerified:true,passkeyVerifiedCredentialId:id,passkeyVerificationVersion:sessionVersion};
+result=await api.unlock({id,identity,current,signal});
+let localLocks=0,reviewed=0;
+const managed=nativeWalletProvider({identity:{current,unlockInput:async()=>({...result,passkey:true})},chain:{snapshot:async()=>{},submit:async()=>{}},review:{transaction:async()=>{},message:async()=>{reviewed++;return true;}},policy:{transaction:async()=>{},message:async()=>true},journal:{reserve:async()=>false,read:async()=>null,markAttempt:async()=>false},onLock:()=>{localLocks++;}});
+const managedWallet=await managed.provider.enable();assert.equal(await managedWallet.getChangeAddress(),address);
+await assert.rejects(()=>managedWallet.signData(address,'00'),/native-signing-paused/);assert.equal(reviewed,0);
+identity={...identity,passkeyRecoveryReady:true};assert(await managedWallet.signData(address,'00'));assert.equal(reviewed,1);
+identity={...identity,passkeyVerificationVersion:version};
+await assert.rejects(()=>managedWallet.getChangeAddress(),/native-passkey-paused/);assert.equal(localLocks,1);
+await assert.rejects(()=>managedWallet.signData(address,'00'),/stale-wallet-api/);
+identity={...identity,passkeyVerificationVersion:sessionVersion};
+let changes=0,wrongTarget=false,wrongVersion=false;
+const revokeClient=createPasskeyClient({origin:PASSKEY_ORIGIN,credentials,request:async(path,payload)=>{
+ checks(payload);
+ if(path==='passkeys/revoke/start'){
+  assert.deepEqual(payload,{targetId:secondId,authorizerId:id,stateVersion});const f=assertion(id,records.get(id).prfSalt);
+  const r={...f,targetId:wrongTarget?id:secondId,stateVersion:wrongVersion?'ff'.repeat(32):stateVersion};flows.set(f.flowId,r);return r;
+ }
+ if(path==='passkeys/revoke/finish'){
+  const f=flows.get(payload.flowId);assert(f&&flows.delete(payload.flowId));
+  const e=records.get(id),flowId=ch(),challenge=ch(),envelopeDigest=await passkeyEnvelopeDigest(e);
+  const info={...f,flowId,challenge,envelopeDigest};flows.set(flowId,info);
+  return {credentialId:id,targetId:secondId,stateVersion,address,envelope:e,flowId,challenge,envelopeDigest};
+ }
+ if(path==='passkeys/revoke/prove'){
+  const f=flows.get(payload.flowId);assert(f&&flows.delete(payload.flowId));
+  assert(verifyWalletProof(payload.proof,address,Buffer.from(passkeyRevocationMessage({origin:PASSKEY_ORIGIN,subject,sessionId:identity.sessionId,address,credentialId:id,flowId:f.flowId,challenge:f.challenge,envelopeDigest:f.envelopeDigest,targetId:secondId,stateVersion}))));
+  changes++;identity=null;return {revoked:true,reauthenticate:true};
+ }
+ throw Error('unexpected revoke route');
+}});
+const revokeArgs={identity,current,targetId:secondId,authorizerId:id,stateVersion,signal};
+await assert.rejects(()=>revokeClient.revoke({...revokeArgs,targetId:id}),/passkey-revoke-target/);
+wrongTarget=true;await assert.rejects(()=>revokeClient.revoke(revokeArgs),/passkey-revoke-target/);wrongTarget=false;
+wrongVersion=true;await assert.rejects(()=>revokeClient.revoke(revokeArgs),/passkey-revoke-target/);wrongVersion=false;
+assert.deepEqual(await revokeClient.revoke(revokeArgs),{revoked:true,reauthenticate:true});assert.equal(changes,1);assert(issuedPrf.every(x=>x===0));
+console.log('Managed native passkey session exact credential/version, independent recovery gate, revoke target/version proof and local zeroization PASS');
+entropy.fill(0);prf.fill(0);secondPrf.fill(0);prfReference.fill(0);

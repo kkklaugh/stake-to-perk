@@ -3,7 +3,7 @@
 import {nativePin} from './pins.mjs';
 import {walletFromEntropy,signProof} from './vault.mjs';
 import {openPasskeyEntropy,sealPasskeyEntropy} from './passkey-vault.mjs';
-import {validatePasskeyEnvelope,passkeyEnrollmentMessage,passkeyRecoveryMessage,passkeyEnvelopeDigest} from './passkey-protocol.mjs';
+import {validatePasskeyEnvelope,passkeyEnrollmentMessage,passkeyRecoveryMessage,passkeyEnvelopeDigest,passkeyRevocationMessage} from './passkey-protocol.mjs';
 const rx=/^[A-Za-z0-9_-]+$/,hex=x=>Array.from(x,v=>v.toString(16).padStart(2,'0')).join('');
 const require=(x,code='passkey-invalid')=>{if(!x)throw Error(code);};
 const hexBytes=x=>{require(typeof x==='string'&&/^[a-f0-9]{64}$/.test(x));return Uint8Array.from(x.match(/../g),v=>parseInt(v,16));};
@@ -132,5 +132,30 @@ export function createPasskeyClient({request,credentials=globalThis.navigator?.c
   const x=await unlock(args);
   try{return await openPasskeyEntropy({...x,subject:args.identity.subject,expectedAddress:args.identity.address});}finally{x.prf.fill(0);}
  }
- return {capable,startRegistration,finishRegistration,unlock,unlockEntropy};
+ async function revoke({identity,current,targetId,authorizerId,stateVersion,signal}){
+  require(identity.bound&&identity.passkeyRecoveryManagementEnabled===true,'passkey-management-paused');
+  require(credId(targetId)!==credId(authorizerId)&&/^[a-f0-9]{64}$/.test(stateVersion),'passkey-revoke-target');
+  sameBinding(identity,await current());
+  const flow=await request('passkeys/revoke/start',{targetId,authorizerId,stateVersion});
+  require(flow.credentialId===authorizerId&&flow.targetId===targetId&&flow.stateVersion===stateVersion,'passkey-revoke-target');
+  const {wire,prf}=await getAssertion(flow,signal);
+  let entropy,handle;
+  try{
+   sameBinding(identity,await current());signal?.throwIfAborted();
+   const result=await request('passkeys/revoke/finish',{flowId:flow.flowId,credential:wire});
+   require(result.credentialId===authorizerId&&result.targetId===targetId&&result.stateVersion===stateVersion,'passkey-revoke-target');
+   const envelope=validatePasskeyEnvelope(result.envelope);
+   require(result.address===identity.address&&envelope.address===identity.address&&await passkeyEnvelopeDigest(envelope)===result.envelopeDigest,'wrong-account-wallet');
+   entropy=await openPasskeyEntropy({envelope,prf,subject:identity.subject,expectedAddress:identity.address,credentialId:authorizerId,prfSalt:flow.prfSalt});
+   handle=await walletFromEntropy(entropy);require(handle.address===identity.address);
+   sameBinding(identity,await current());signal?.throwIfAborted();
+   const proof=signProof(handle,identity.address,hex(passkeyRevocationMessage({origin,subject:identity.subject,sessionId:identity.sessionId,address:identity.address,credentialId:authorizerId,flowId:result.flowId,challenge:result.challenge,envelopeDigest:result.envelopeDigest,targetId,stateVersion})));
+   const confirmed=await request('passkeys/revoke/prove',{flowId:result.flowId,proof});
+   require(confirmed?.revoked===true&&confirmed.reauthenticate===true,'passkey-revoke-denied');
+   // All subject sessions are invalidated atomically. The caller locks and
+   // reauthenticates; this receipt never authorizes another wallet operation.
+   return confirmed;
+  }finally{handle?.close();entropy?.fill(0);prf.fill(0);}
+ }
+ return {capable,startRegistration,finishRegistration,unlock,unlockEntropy,revoke};
 }

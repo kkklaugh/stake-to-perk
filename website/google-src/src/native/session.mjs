@@ -13,8 +13,8 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
  for(const method of ['snapshot','submit'])if(typeof chain?.[method]!=='function')throw Error('missing-chain');
  for(const method of ['transaction','message'])if(typeof review?.[method]!=='function'||typeof policy?.[method]!=='function')throw Error('missing-reviewed-policy');
  for(const method of ['reserve','read','markAttempt'])if(typeof journal?.[method]!=='function')throw Error('missing-persistent-journal');
- let key=null,account=null,version=0,last=0,busy=false,approvedPending=null,idleTimer=null,controller=null;
- function clear(notify=true){version++;clearTimeout(idleTimer);idleTimer=null;controller?.abort();controller=null;key?.close();key=null;account=null;last=0;approvedPending=null;if(notify)onLock();}
+ let key=null,account=null,version=0,last=0,busy=false,approvedPending=null,idleTimer=null,verificationTimer=null,controller=null;
+ function clear(notify=true){version++;clearTimeout(idleTimer);idleTimer=null;clearTimeout(verificationTimer);verificationTimer=null;controller?.abort();controller=null;key?.close();key=null;account=null;last=0;approvedPending=null;if(notify)onLock();}
  function assertLive(v,expected){if(v!==version||!key||account!==expected)throw Error('stale-wallet-api');if(clock()-last>=idleMs){clear();throw Error('native-wallet-locked');}}
  function touch(){last=clock();clearTimeout(idleTimer);idleTimer=setTimeout(clear,idleMs);idleTimer.unref?.();}
  async function checked(v,expected){
@@ -27,6 +27,9 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
   return found;
  }
  async function run(f){if(busy)throw Error('signer-busy');busy=true;try{return await f();}finally{busy=false;}}
+ function verifiedSession(found,credentialId,verificationVersion){
+  return found?.passkeyRecoveryManagementEnabled===true&&found.passkeySessionVerified===true&&found.passkeyVerifiedCredentialId===credentialId&&typeof verificationVersion==='string'&&verificationVersion.length>0&&found.passkeyVerificationVersion===verificationVersion;
+ }
  const provider={
   name:'Dyad wallet',
   async enable(){
@@ -35,19 +38,27 @@ export function nativeWalletProvider({identity,chain,review,policy,journal,origi
    if(!found?.bound||!addr.test(found.address)||!found.subject||!found.sessionId)throw Error('backup-and-wallet-binding-required');
    const supplied=await identity.unlockInput(found);
    if(v!==version){supplied.prf?.fill(0);throw Error('native-wallet-changed');}
-   const viaPasskey=supplied.passkey===true;let unlocked;
+   const viaPasskey=supplied.passkey===true;const credentialId=viaPasskey?supplied.credentialId:null,verificationVersion=found.passkeyVerificationVersion;let unlocked;
    try{
     if(viaPasskey){
-     if(found.passkeysEnabled!==true)throw Error('native-passkey-paused');
+     if(found.passkeysEnabled!==true||found.passkeyRecoveryManagementEnabled===true&&!verifiedSession(found,credentialId,verificationVersion))throw Error('native-passkey-paused');
      unlocked=await unlockPasskeyRecovery({envelope:supplied.envelope,prf:supplied.prf,credentialId:supplied.credentialId,prfSalt:supplied.prfSalt,subject:found.subject,expectedAddress:found.address});
     }else unlocked=await unlockRecovery({envelope:supplied.envelope,subject:found.subject,password:supplied.password,expectedAddress:found.address});
    }finally{supplied.prf?.fill(0);if(typeof supplied.password==='string')supplied.password='';}
    try{const after=await identity.current();
-   if(v!==version||after?.sessionId!==found.sessionId||after.subject!==found.subject||after.address!==found.address||!after.bound||viaPasskey&&after.passkeysEnabled!==true)throw Error('native-wallet-changed');
+   if(v!==version||after?.sessionId!==found.sessionId||after.subject!==found.subject||after.address!==found.address||!after.bound||viaPasskey&&(after.passkeysEnabled!==true||found.passkeyRecoveryManagementEnabled===true&&!verifiedSession(after,credentialId,verificationVersion)))throw Error('native-wallet-changed');
    }catch(e){unlocked.close();throw e;}
    key=unlocked;account=found;const active=found;controller=new AbortController();const signal=controller.signal;touch();
-   const check=async()=>{const found=await checked(v,active);if(viaPasskey&&found.passkeysEnabled!==true){clear();throw Error('native-passkey-paused');}return found;};
-   const signing=async()=>{const found=await check();if(found.signingEnabled!==true||found.passkeysEnabled===true&&!viaPasskey)throw Error('native-signing-paused');return found;};
+   const check=async()=>{const found=await checked(v,active);if(viaPasskey&&(found.passkeysEnabled!==true||found.passkeyRecoveryManagementEnabled!==active.passkeyRecoveryManagementEnabled||active.passkeyRecoveryManagementEnabled===true&&!verifiedSession(found,credentialId,verificationVersion))){clear();throw Error('native-passkey-paused');}return found;};
+   const signing=async()=>{const found=await check();if(found.signingEnabled!==true||found.passkeysEnabled===true&&(!viaPasskey||!verifiedSession(found,credentialId,verificationVersion)||found.passkeyRecoveryReady!==true))throw Error('native-signing-paused');return found;};
+   // Revocation on another device invalidates the actual server sessions.
+   // Poll only active managed handles; background reads do not extend idle
+   // time or fresh verification. Operations also recheck before returning
+   // a witness or attempting a network submission.
+   if(viaPasskey&&active.passkeyRecoveryManagementEnabled===true){
+    const poll=async()=>{try{await check();}catch{if(v===version)clear();return;}if(v===version){verificationTimer=setTimeout(poll,10000);verificationTimer.unref?.();}};
+    verificationTimer=setTimeout(poll,10000);verificationTimer.unref?.();
+   }
    async function currentSnapshot(){await check();const s=await chain.snapshot(active.address);await check();if(s?.network!=='preprod'||s.address!==active.address||s.verifiedPreprod!==true||!Array.isArray(s.utxos)||typeof s.balanceCbor!=='string')throw Error('unverified-preprod-snapshot');return s;}
    return {
     getNetworkId:async()=>{await check();return 0;},

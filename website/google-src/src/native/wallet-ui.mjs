@@ -11,9 +11,9 @@ import {isCredentialId,isHex,isAddress} from './passkey-protocol.mjs';
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>{$(id).hidden=!yes;};
 const status=s=>{$('status').textContent=s;};
-const sections=['login','new','restore','protect','unlock','ready','passkey-create','passkey-migrate','passkey-use','passkey-confirm'];
+const sections=['login','new','restore','protect','unlock','ready','passkey-create','passkey-migrate','passkey-use','passkey-confirm','passkey-revoke'];
 let identity=null,handle=null,envelope=null,version=0,busy=false,pendingUnlock=null,reviewCancel=null,previouslyUnlocked=false;
-let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null;
+let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null,passkeyDirectory=null;
 function hideRecovery(){clearTimeout(recoveryTimer);recoveryTimer=null;$('recovery-display').value='';show('advanced-export',false);}
 const clearSecrets=()=>{for(const id of ['phrase','confirm','restore-phrase','pass','pass2','unlock-pass','legacy-pass','legacy-phrase'])$(id).value='';hideRecovery();};
 function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;registration=null;authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
@@ -45,7 +45,7 @@ const controller=nativeWalletProvider({onLock:expired,
  reserve:async record=>(await api('journal/reserve',record)).ok,
  markAttempt:async(address,hash)=>(await api('journal/attempt',{address,hash})).ok}
 });
-nativeRpc({getApi:()=>identity?.signingEnabled===true&&(identity.passkeysEnabled!==true||authViaPasskey)?handle:null,lock});
+nativeRpc({getApi:()=>identity?.signingEnabled===true&&(identity.passkeysEnabled!==true||authViaPasskey&&identity.passkeyRecoveryManagementEnabled===true&&identity.passkeyRecoveryReady===true&&identity.passkeySessionVerified===true)?handle:null,lock});
 const storageKey=s=>'dyad-native-v1:'+s;
 function readBackup(s){try{return JSON.parse(localStorage.getItem(storageKey(s)));}catch{return null;}}
 function saveBackup(s,v){localStorage.setItem(storageKey(s),JSON.stringify(v));}
@@ -54,12 +54,21 @@ async function ensureCurrent(v,old){
  if(v!==version||!current||current.subject!==old.subject||current.sessionId!==old.sessionId)throw Error('identity-changed');
  return current;
 }
+async function readPasskeys(old){
+ const list=await api('passkeys');
+ if(list?.enabled!==true||!Array.isArray(list.credentials)||list.credentials.length>5||list.credentials.some(x=>!isCredentialId(x.id)||!isHex(x.prfSalt,64)||!isAddress(x.address)||x.address!==old.address)||new Set(list.credentials.map(x=>x.id)).size!==list.credentials.length||!old.bound&&list.credentials.length)throw Error('passkey-directory-unavailable');
+ if(old.passkeyRecoveryManagementEnabled===true){
+  if(typeof list.recoveryReady!=='boolean'||!isHex(list.stateVersion,64)||list.credentials.some(x=>typeof x.recoveryVerified!=='boolean')||list.recoveryReady!==(list.credentials.filter(x=>x.recoveryVerified).length>=2))throw Error('passkey-directory-unavailable');
+ }
+ passkeyDirectory=list;passkeys=list.credentials;return list;
+}
+const credentialLabel=(c,i)=>'Passkey '+(i+1)+(typeof c.recoveryVerified==='boolean'?(c.recoveryVerified?' · recovery verified':' · recovery not yet verified'):'');
 function showPasskeyLanding(){
  if(!identity)return render('login');
  if(!identity.bound)return render('passkey-create');
  if(!passkeys.length)return render('passkey-migrate');
  const select=$('passkey-select'),old=select.value;select.replaceChildren();
- passkeys.forEach((c,i)=>{const o=document.createElement('option');o.value=c.id;o.textContent='Registered passkey '+(i+1);select.append(o);});
+ passkeys.forEach((c,i)=>{const o=document.createElement('option');o.value=c.id;o.textContent=credentialLabel(c,i);select.append(o);});
  if(passkeys.some(x=>x.id===old))select.value=old;
  show('credential-selection',passkeys.length>1);render('passkey-use');
 }
@@ -71,23 +80,29 @@ function passkeyGuard(v,old){return async()=>{const x=await ensureCurrent(v,old)
 function beginPasskeyOperation(){passkeyAbort?.abort();passkeyAbort=new AbortController();return passkeyAbort.signal;}
 function showReady(old,viaPasskey){
  authViaPasskey=viaPasskey;$('address').textContent=bech32(old.address);
- $('funding-note').textContent=identity.signingEnabled===true?'Receive test ADA at this address only.':'Identity and recovery acceptance only. Do not fund this wallet yet.';
+ const management=identity.passkeyRecoveryManagementEnabled===true,ready=management&&identity.passkeyRecoveryReady===true;
+ $('funding-note').textContent=identity.signingEnabled===true&&(!identity.passkeysEnabled||ready&&identity.passkeySessionVerified===true)?'Receive test ADA at this address only.':'Identity and recovery acceptance only. Do not fund this wallet yet.';
  show('export',!!envelope&&envelope.address===old.address);show('add-passkey',viaPasskey);show('passkey-advanced',viaPasskey);
- render('ready');status(identity.signingEnabled!==true?'Recovery verified. Signing is disabled for this acceptance stage.':window.opener&&!previouslyUnlocked?'Recovery verified. Receive test-network funds only.':'Recovery verified. Return to Dyad and reconnect to use this wallet.');previouslyUnlocked=true;
+ show('passkey-management',viaPasskey&&management);
+ if(management){
+  const count=passkeys.filter(c=>c.recoveryVerified).length;
+  $('recovery-readiness').textContent=ready?count+' distinct passkeys have restored this wallet. Verify provider independence before funding.':count+' recovery-verified passkey'+(count===1?'':'s')+'. A second verified recovery is required before transaction access.';
+  show('verify-backup',passkeys.length>1);show('manage-passkeys',passkeys.length>1&&count>=1);
+ }
+ render('ready');status(identity.signingEnabled!==true||identity.passkeysEnabled===true&&(!ready||identity.passkeySessionVerified!==true)?'Recovery verified. Signing is disabled for this acceptance stage.':window.opener&&!previouslyUnlocked?'Recovery verified. Receive test-network funds only.':'Recovery verified. Return to Dyad and reconnect to use this wallet.');previouslyUnlocked=true;
 }
 async function start(){
  lock();const v=version;
  try{
-  identity=await api('session');passkeys=[];passkeyClient=null;envelope=null;
+  identity=await api('session');passkeys=[];passkeyDirectory=null;passkeyClient=null;envelope=null;
   if(v!==version||document.hidden)return;
   show('logout',!!identity);
   if(!identity){render('login');show('google',!window.opener);show('standalone-login',!!window.opener);show('retry-login',!!window.opener);status(window.opener?'Sign in in a separate secure tab, then return here and continue.':'Sign in to create or restore your own wallet.');return;}
   if(identity.passkeysEnabled===true){
    passkeys=[];passkeyClient=createPasskeyClient({request:api});
-   const list=await api('passkeys');
+   await readPasskeys(identity);
    if(v!==version)return;
-   if(list?.enabled!==true||!Array.isArray(list.credentials)||list.credentials.length>5||list.credentials.some(x=>!isCredentialId(x.id)||!isHex(x.prfSalt,64)||!isAddress(x.address)||x.address!==identity.address)||new Set(list.credentials.map(x=>x.id)).size!==list.credentials.length||!identity.bound&&list.credentials.length)throw Error('passkey-directory-unavailable');
-   passkeys=list.credentials;envelope=identity.bound?readBackup(identity.subject):null;
+   envelope=identity.bound?readBackup(identity.subject):null;
    showPasskeyLanding();
    status(identity.bound?(passkeys.length?'Unlock your existing wallet with its registered passkey.':'Verify your existing wallet once to add a passkey.'):'Your wallet will be created privately on this device and protected by a passkey.');
    if(!passkeyClient.capable())status('This browser cannot use passkeys. Try a supported browser/device; no wallet was created.');
@@ -202,7 +217,7 @@ $('unlock-passkey').onclick=()=>run(async()=>{
   await current();pendingUnlock={...supplied,passkey:true};
   const unlocked=await controller.provider.enable();
   const after=await current();if(!after.bound||after.address!==old.address)throw Error('wrong-account-wallet');
-  identity=after;handle=unlocked;showReady(old,true);
+  identity=after;handle=unlocked;if(after.passkeyRecoveryManagementEnabled===true){await readPasskeys(after);await current();}showReady(old,true);
  }catch(e){controller.lock();throw e;}finally{pendingUnlock=null;supplied?.prf.fill(0);}
 });
 $('show-recovery').onclick=()=>run(async()=>{
@@ -213,6 +228,28 @@ $('show-recovery').onclick=()=>run(async()=>{
  finally{entropy?.fill(0);}
 });
 $('hide-recovery').onclick=hideRecovery;
+$('verify-backup').onclick=()=>{lock();showPasskeyLanding();status('Choose another passkey and unlock it. Test on a different device/provider when possible.');};
+function fillRevocationSelects(){
+ const target=$('revoke-target'),authorizer=$('revoke-authorizer');
+ for(const x of [target,authorizer]){x.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose passkey';x.append(blank);}
+ passkeys.forEach((c,i)=>{for(const select of [target,authorizer]){if(select===authorizer&&!c.recoveryVerified)continue;const option=document.createElement('option');option.value=c.id;option.textContent=credentialLabel(c,i);select.append(option);}});
+}
+$('manage-passkeys').onclick=()=>run(async()=>{
+ if(!handle||!authViaPasskey||identity?.passkeyRecoveryManagementEnabled!==true)throw Error('locked');
+ const old=identity,v=version;await readPasskeys(old);await ensureCurrent(v,old);
+ if(passkeys.length<2||!passkeys.some(c=>c.recoveryVerified))throw Error('recovery-route-required');
+ // Do not leave an application signer handle open while revoking credentials.
+ lock();fillRevocationSelects();render('passkey-revoke');status('Choose a passkey to revoke and a verified passkey that you will retain.');
+});
+$('cancel-revoke').onclick=()=>run(start);
+$('confirm-revoke').onclick=()=>run(async()=>{
+ const old=identity,v=version,targetId=$('revoke-target').value,authorizerId=$('revoke-authorizer').value,stateVersion=passkeyDirectory?.stateVersion;
+ if(old?.passkeyRecoveryManagementEnabled!==true||!targetId||targetId===authorizerId||!passkeys.some(c=>c.id===targetId)||!passkeys.some(c=>c.id===authorizerId&&c.recoveryVerified)||!isHex(stateVersion,64))throw Error('recovery-route-required');
+ const signal=beginPasskeyOperation(),current=passkeyGuard(v,old);
+ await passkeyClient.revoke({identity:old,current,targetId,authorizerId,stateVersion,signal});
+ lock();identity=null;handle=null;passkeys=[];passkeyDirectory=null;passkeyClient=null;
+ await start();status('Passkey revoked. All wallet sessions were closed. Sign in with Google and verify a retained passkey.');
+});
 
 addEventListener('pagehide',lock);
 document.addEventListener('visibilitychange',()=>{
