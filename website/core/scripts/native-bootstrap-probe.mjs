@@ -38,29 +38,55 @@ function parentMode(env,pin){
  const key=allowedKey(env,'DYAD_NATIVE_BOOTSTRAP_PROBE_SECRET');return key?{key,pin}:null;
 }
 function canonicalB64(v){const b=Buffer.from(v,'base64url');need(b.toString('base64url')===v);return b;}
-async function checkJwt(raw,pin,fetcher,now){
+async function checkJwt(raw,pin,fetcher,now,phase=()=>{}){
  try{
-  need(token(raw));const parts=raw.split('.'),[a,b,c]=parts.map(canonicalB64),h=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(a)),x=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
-  need(exact(h,['typ','alg','kid'])&&h.typ==='JWT'&&h.alg==='RS256'&&typeof h.kid==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(h.kid));
+  phase('jwt-format');need(token(raw));const parts=raw.split('.'),[a,b,c]=parts.map(canonicalB64),h=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(a)),x=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
+  phase('jwt-header');need(exact(h,['typ','alg','kid'])&&h.typ==='JWT'&&h.alg==='RS256'&&typeof h.kid==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(h.kid));
   const iss='https://oidc.vercel.com/'+pin.ownerSlug,time=()=>{const n=Math.floor(now()/1000);return int(x.iat)&&int(x.nbf)&&int(x.exp)&&x.iat<=n+5&&x.nbf<=n+5&&x.exp>n&&x.exp>x.iat&&x.exp-x.iat<=7500&&x.nbf>=x.iat-5;};
-  need(time()&&x.iss===iss&&x.aud===AUDIENCE&&x.sub==='owner:'+pin.ownerSlug+':project:'+pin.signerProjectSlug+':environment:production'&&x.owner===pin.ownerSlug&&x.owner_id===pin.ownerId&&x.project===pin.signerProjectSlug&&x.project_id===SIGNER_PROJECT&&x.deployment_id===pin.signerDeploymentId&&x.environment==='production'&&!Object.hasOwn(x,'user_id')&&!Object.hasOwn(x,'custom_environment_id'));
-  const r=await fetcher(iss+'/.well-known/jwks',{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(5000)});need(r.ok&&jsonContent(r));const keys=await body(r,65536);need(Array.isArray(keys.keys)&&keys.keys.length<=16);
-  const match=keys.keys.filter(k=>k?.kid===h.kid);need(match.length===1);const j=match[0];need(j.kty==='RSA'&&(!j.use||j.use==='sig')&&(!j.alg||j.alg==='RS256')&&!Object.hasOwn(j,'d'));const k=createPublicKey({key:j,format:'jwk'});need(k.asymmetricKeyType==='rsa'&&k.asymmetricKeyDetails.modulusLength>=2048&&k.asymmetricKeyDetails.modulusLength<=4096);
-  return time()&&verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),k,c);
+  phase('jwt-clock');need(time());
+  phase('jwt-issuer-audience');need(x.iss===iss&&x.aud===AUDIENCE);
+  phase('jwt-subject');need(x.sub==='owner:'+pin.ownerSlug+':project:'+pin.signerProjectSlug+':environment:production');
+  phase('jwt-owner');need(x.owner===pin.ownerSlug&&x.owner_id===pin.ownerId);
+  phase('jwt-project');need(x.project===pin.signerProjectSlug&&x.project_id===SIGNER_PROJECT);
+  phase('jwt-deployment');need(x.deployment_id===pin.signerDeploymentId);
+  phase('jwt-environment');need(x.environment==='production'&&!Object.hasOwn(x,'user_id')&&!Object.hasOwn(x,'custom_environment_id'));
+  phase('jwks-transport');const r=await fetcher(iss+'/.well-known/jwks',{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(5000)});phase('jwks-http');need(r.ok);phase('jwks-content-type');need(jsonContent(r));phase('jwks-response');const keys=await body(r,65536);need(Array.isArray(keys.keys)&&keys.keys.length<=16);
+  phase('jwks-key');const match=keys.keys.filter(k=>k?.kid===h.kid);need(match.length===1);const j=match[0];need(j.kty==='RSA'&&(!j.use||j.use==='sig')&&(!j.alg||j.alg==='RS256')&&!Object.hasOwn(j,'d'));const k=createPublicKey({key:j,format:'jwk'});need(k.asymmetricKeyType==='rsa'&&k.asymmetricKeyDetails.modulusLength>=2048&&k.asymmetricKeyDetails.modulusLength<=4096);
+  phase('jwt-signature');return time()&&verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),k,c);
  }catch{return false;}
 }
-export function createBootstrapParent({env,pin,fetcher=fetch,now=Date.now}={}){
+// Temporary private diagnostics: finite categories, never values, raw
+// token, request headers, HMAC material, payload, error stack or identity.
+// The application's externally visible denial remains identical.
+const parentFailureCodes=Object.freeze(['request-scope','trusted-header-missing','trusted-header-format','jwt-format','jwt-header','jwt-clock','jwt-issuer-audience','jwt-subject','jwt-owner','jwt-project','jwt-deployment','jwt-environment','jwks-transport','jwks-http','jwks-content-type','jwks-response','jwks-key','jwt-signature','probe-body','probe-hmac-freshness','post-mode']);
+export function createBootstrapParent({env,pin,fetcher=fetch,now=Date.now,diagnostic=()=>{}}={}){
  const mode=parentMode(env,pin);if(!mode)return null;
  return async req=>{
+  let phase='request-scope',logEligible=false;
+  const setPhase=x=>{if(parentFailureCodes.includes(x))phase=x;};
   try{
-   const url=new URL(req.url);need(url.origin===PARENT&&url.pathname===PATH&&!url.search&&req.method==='POST'&&!browser(req)&&!req.headers.has('authorization')&&!req.headers.has('x-dyad-native-intent-oidc')&&jsonContent(req)&&token(req.headers.get('x-vercel-trusted-oidc-idp-token')));
-   need(await checkJwt(req.headers.get('x-dyad-bootstrap-probe-oidc'),pin,fetcher,now));
-   const q=await body(req,2048);validProbe(q,mode.key,pin.signerDeploymentId,now);
-   need(parentMode(env,pin));
+   const url=new URL(req.url);
+   logEligible=url.origin===PARENT&&url.pathname===PATH&&!url.search&&req.method==='POST'&&jsonContent(req);
+   need(logEligible&&!browser(req)&&!req.headers.has('authorization')&&!req.headers.has('x-dyad-native-intent-oidc'));
+   phase='trusted-header-missing';const rawTrusted=req.headers.get('x-vercel-trusted-oidc-idp-token');need(rawTrusted!==null);
+   phase='trusted-header-format';need(token(rawTrusted));
+   need(await checkJwt(req.headers.get('x-dyad-bootstrap-probe-oidc'),pin,fetcher,now,setPhase));
+   phase='probe-body';const q=await body(req,2048);
+   phase='probe-hmac-freshness';validProbe(q,mode.key,pin.signerDeploymentId,now);
+   phase='post-mode';need(parentMode(env,pin));
    const r={challenge:q.body.challenge,requestDigest:digest(JSON.stringify(canon(q.body,qf))),expiresAt:now()+5000,network:'preprod',transactionsEnabled:false,parentProjectId:PARENT_PROJECT,parentDeploymentId:env.VERCEL_DEPLOYMENT_ID,parentCommitSha:env.VERCEL_GIT_COMMIT_SHA,parentRef:env.VERCEL_GIT_COMMIT_REF,parentEnvironment:env.VERCEL_ENV,signerProjectId:SIGNER_PROJECT,signerDeploymentId:pin.signerDeploymentId,parentFlags:flags(env),source:SOURCE};
    return reply({body:r,mac:mac(mode.key,'probe-response',canon(r,rf))});
-  }catch{return reply({code:'proof-denied'},403);}
+  }catch{
+   if(logEligible&&parentFailureCodes.includes(phase))try{diagnostic(phase);}catch{}
+   return reply({code:'proof-denied'},403);
+  }
  };
+}
+// Live-entry opts into a once-per-fixed-reason private runtime log. Bounded
+// to the small immutable alphabet for this module instance.
+const parentLogged=new Set();
+export function recordBootstrapParentFailure(code){
+ if(parentFailureCodes.includes(code)&&!parentLogged.has(code)){parentLogged.add(code);console.warn('native-proof-parent:'+code);}
 }
 export function makeBootstrapTrigger({challenge,issuedAt,key}){need(hash(challenge)&&int(issuedAt)&&hash(key));return mac(key,'trigger',[challenge,issuedAt]);}
 export function createBootstrapSigner({env,pin,fetcher=fetch,getTrustedSourceToken,getAudienceToken,now=Date.now}={}){

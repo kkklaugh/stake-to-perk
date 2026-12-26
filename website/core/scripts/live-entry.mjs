@@ -1,5 +1,5 @@
 import {nativeHandoffRoute} from './native-handoff.mjs';
-import {createBootstrapParent,PATH as nativeBootstrapProbePath} from './native-bootstrap-probe.mjs';
+import {createBootstrapParent,recordBootstrapParentFailure,PATH as nativeBootstrapProbePath} from './native-bootstrap-probe.mjs';
 import {reviewedBootstrapParentPin} from './native-bootstrap-probe-pins.mjs';
 import {parentChainReadPath,createParentChainRead,nativeEvergreenRoute} from './parent-chain-read.mjs';
 import {walletPreparationPath} from './wallet-preparation-api.mjs';
@@ -21,7 +21,7 @@ const noStore={"Cache-Control":"no-store"};
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  if(url.pathname===nativeBootstrapProbePath){
-  const proof=createBootstrapParent({env:process.env,pin:reviewedBootstrapParentPin});
+  const proof=createBootstrapParent({env:process.env,pin:reviewedBootstrapParentPin,diagnostic:recordBootstrapParentFailure});
   return proof?proof(req):Response.json({code:'probe-off'},{status:404,headers:{'cache-control':'no-store'}});
  }
  if(url.pathname===parentChainReadPath)return createParentChainRead()(req);

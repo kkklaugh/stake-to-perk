@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,sign} from 'node:crypto';
-import {SOURCE,PARENT,PATH,AUDIENCE,PARENT_PROJECT,SIGNER_PROJECT,createBootstrapParent,createBootstrapSigner,makeBootstrapTrigger} from '../core/scripts/native-bootstrap-probe.mjs';
+import {SOURCE,PARENT,PATH,AUDIENCE,PARENT_PROJECT,SIGNER_PROJECT,createBootstrapParent,createBootstrapSigner,makeBootstrapTrigger,recordBootstrapParentFailure} from '../core/scripts/native-bootstrap-probe.mjs';
 import {reviewedBootstrapParentPin,reviewedBootstrapSignerPin} from '../core/scripts/native-bootstrap-probe-pins.mjs';
 
 const rand=()=>randomBytes(32).toString('hex'),key=rand(),trigger=rand(),now=Date.now();
@@ -35,4 +35,35 @@ let actualTokenId=actualPin.signerDeploymentId;
 const actualSigner=createBootstrapSigner({env:{...signerEnv,VERCEL_DEPLOYMENT_ID:actualPin.signerDeploymentId},pin:signerPin,now:()=>now,getTrustedSourceToken:async()=>'fixture.trusted.sig',getAudienceToken:async()=>jwt({owner_id:actualPin.ownerId,deployment_id:actualTokenId}),fetcher:async(url,opt)=>actualParent(new Request(url,{method:opt.method,headers:opt.headers,body:opt.body}))});
 const verifiedActual=await actualSigner(request({challenge:rand(),issuedAt:now}));assert.equal(verifiedActual.status,200);assert.equal((await verifiedActual.json()).signerDeploymentId,actualPin.signerDeploymentId);
 actualTokenId='dpl_7kDuson3rdCUNye31wfpMDR2Lset';assert.equal((await actualSigner(request({challenge:rand(),issuedAt:now}))).status,403);
+// Temporary private diagnostics classify fixed rejection reasons without
+// changing HTTP denial bodies or permitting any previously denied proof.
+const observed=[];let jwksMode='ok';
+const diagParent=createBootstrapParent({env:parentEnv,pin:parentPin,now:()=>now,diagnostic:phase=>observed.push(phase),fetcher:async()=>{
+ if(jwksMode==='transport')throw Error('PRIVATE synthetic fixture');
+ if(jwksMode==='http')return new Response('',{status:503});
+ if(jwksMode==='content-type')return new Response('{}',{headers:{'content-type':'text/plain'}});
+ if(jwksMode==='shape')return Response.json({wrong:[]});
+ if(jwksMode==='key')return Response.json({keys:[{...jwk,kid:'wrong'}]});
+ return Response.json({keys:[jwk]});
+}});
+const diagRequest=(headers={},body='{}',url=AUDIENCE)=>new Request(url,{method:'POST',headers:{'content-type':'application/json',...headers},body});
+const validHeaders={'x-vercel-trusted-oidc-idp-token':'fixture.trusted.sig','x-dyad-bootstrap-probe-oidc':jwt({})};
+async function deniedPhase(expected,headers=validHeaders,body='{}'){
+ const result=await diagParent(diagRequest(headers,body));assert.equal(result.status,403);assert.deepEqual(await result.json(),{code:'proof-denied'});assert.equal(observed.at(-1),expected);
+}
+await deniedPhase('request-scope',{...validHeaders,origin:PARENT});
+await deniedPhase('trusted-header-missing',{'x-dyad-bootstrap-probe-oidc':jwt({})});
+await deniedPhase('trusted-header-format',{...validHeaders,'x-vercel-trusted-oidc-idp-token':'bad'});
+await deniedPhase('jwt-format',{'x-vercel-trusted-oidc-idp-token':'fixture.trusted.sig'});
+const parts=jwt({}).split('.');
+await deniedPhase('jwt-header',{...validHeaders,'x-dyad-bootstrap-probe-oidc':[Buffer.from(JSON.stringify({typ:'JWT',alg:'none',kid:'fixture'})).toString('base64url'),parts[1],parts[2]].join('.')});
+for(const [expected,changes] of [['jwt-clock',{exp:Math.floor(now/1000)-1}],['jwt-issuer-audience',{aud:PARENT}],['jwt-subject',{sub:'wrong'}],['jwt-owner',{owner_id:'wrong'}],['jwt-project',{project_id:'wrong'}],['jwt-deployment',{deployment_id:'wrong'}],['jwt-environment',{environment:'preview'}]])await deniedPhase(expected,{...validHeaders,'x-dyad-bootstrap-probe-oidc':jwt(changes)});
+for(const [m,expected] of [['transport','jwks-transport'],['http','jwks-http'],['content-type','jwks-content-type'],['shape','jwks-response'],['key','jwks-key']]){jwksMode=m;await deniedPhase(expected);}
+jwksMode='ok';const badSignature=Buffer.alloc(256).toString('base64url');
+await deniedPhase('jwt-signature',{...validHeaders,'x-dyad-bootstrap-probe-oidc':[parts[0],parts[1],badSignature].join('.')});
+await deniedPhase('probe-body',validHeaders,'not json');
+await deniedPhase('probe-hmac-freshness');
+const captured=[];const originalWarn=console.warn;try{console.warn=x=>captured.push(x);recordBootstrapParentFailure('trusted-header-missing');recordBootstrapParentFailure('trusted-header-missing');recordBootstrapParentFailure('arbitrary private string');recordBootstrapParentFailure('jwt-clock');}finally{console.warn=originalWarn;}
+assert.deepEqual(captured,['native-proof-parent:trusted-header-missing','native-proof-parent:jwt-clock']);
+const preCount=observed.length;await diagParent(diagRequest(validHeaders,'{}',PARENT+'/wrong'));assert.equal(observed.length,preCount);
 console.log('Bootstrap proof-only integrated nofund: real synthetic RSA exact signer deployment/audience, independent HMAC trigger/probe/response, actual self metadata/zero flags, wrong role/host/route/secret/replay/claim/response denied, exchange failure no fallback, no wallet/DB/tx code PASS');
