@@ -1,3 +1,5 @@
+import {nativeHandoffScope,nativeHandoffParentIssuer} from './native-handoff.mjs';
+import {createNativeHandoffSnapshot} from './native-handoff-snapshot.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {nativeTermsStageAccess} from './native-terms-scope.mjs';
 import {nativeStakeQuoteScope} from './parent-chain-read.mjs';
@@ -150,7 +152,9 @@ export async function evergreen(req) {
     // capability. Neither Vercel OIDC admission nor public directory access
     // is an application-level native signer credential.
     const nativeTermsAccess=nativeTermsStageAccess({env,origin,walletConfig,scope,knownTokens:[key,walletToken,token,healthToken]});
-    return createEvergreen({store,partnerConfig,nativeTermsAccess,nativeStakeQuoteAllowed:nativeStakeQuoteScope(env,origin,walletConfig),secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
+    const handoffIssuer=oidc&&nativeHandoffScope(env,origin,scope)?nativeHandoffParentIssuer(env):null;
+    const nativeHandoffConfig=handoffIssuer?{issuer:handoffIssuer,snapshot:createNativeHandoffSnapshot(fetch,Date.now)}:undefined;
+    return createEvergreen({store,partnerConfig,nativeHandoffConfig,nativeTermsAccess,nativeStakeQuoteAllowed:nativeStakeQuoteScope(env,origin,walletConfig),secret,verifyProof:verifyWalletProof,chain,autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace:scope.namespace,enrollmentAllowed,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha:walletConfig?env.VERCEL_GIT_COMMIT_SHA:undefined,preparationRuntime:walletConfig?.mode==='preview'?createWalletPreparationRuntime(fetch):undefined})(req);
   } catch { return unavailable(); }
 }
 

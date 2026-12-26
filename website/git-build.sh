@@ -16,6 +16,7 @@ node checks/google-wallet-scope.mjs
 
 node checks/partner-api.mjs
 node checks/evergreen-pay.mjs
+node checks/native-handoff-parent.mjs
 
 node checks/autopay-scope.mjs
 node checks/pay-wallet-v3-public-scope.mjs

@@ -1,7 +1,7 @@
 import {discoverWallets,walletCoinValue} from '/wallet.mjs';
 import {displayWalletAddress} from '/wallet-address.mjs';
 
-export function walletControls({session,connect,disconnect,recheck,t,hosted,legacyHosted}) {
+export function walletControls({session,connect,disconnect,recheck,t,hosted,legacyHosted,nativeSameTab}) {
   const get = id=>document.getElementById(id);
   const widget = get('wallet-widget');
   const trigger = get('wallet-toggle');
@@ -22,7 +22,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted,lega
   let language;
 
   function name(id) {
-    if(id===hosted?.id) return t('googleName');
+    if(id===hosted?.id) return t(current?.api?.nativeHandoffReadOnly?'nativeSameTabLabel':'googleName');
     if(id===legacyHosted?.id)return 'UTXOS';
     return discoverWallets(window.cardano).find(wallet=>wallet.id===id)?.name || id;
   }
@@ -118,6 +118,9 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted,lega
       };
       return button;
     }));
+    if(hosted?.id==='dyad-native'&&nativeSameTab?.()){
+      const other=document.createElement('button');other.type='button';other.className='wallet-choice';other.textContent=t('nativeSameTabSwitch');other.onclick=()=>void connect(hosted.id,{switchWallet:true});choices.append(other);
+    }
     if(legacyHosted){
       const legacy=document.createElement('button');legacy.type='button';legacy.className='wallet-choice';legacy.textContent='UTXOS · Legacy';legacy.onclick=async()=>{if(await legacyHosted.prepare())void connect(legacyHosted.id);};choices.append(legacy);
     }
@@ -144,6 +147,7 @@ export function walletControls({session,connect,disconnect,recheck,t,hosted,lega
     try { hostedState=await hosted.prepare()?'ready':'unavailable'; }
     catch { hostedState='unavailable'; }
     paintHosted();
+    if(chooser.open)paintChoices();
   }
   if(hostedButton) hostedButton.onclick=()=>{
     if (hostedState!=='ready'||state==='connecting') return;

@@ -19,7 +19,7 @@
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'sha256-+UseDk+cRKjABLgIzkB8bboFBTbGkixf4zZHOwk9BLE=' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       }
     },
     {
@@ -29,7 +29,25 @@
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'sha256-+UseDk+cRKjABLgIzkB8bboFBTbGkixf4zZHOwk9BLE=' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest https://dyad-native-wallet-preprod.vercel.app; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      },
+      "has": [
+        {
+          "type": "host",
+          "value": {
+            "eq": "stake-to-perk-preprod-git-staging-pay-wallet-v3-uni-ser-vity.vercel.app"
+          }
+        }
+      ]
+    },
+    {
+      "src": "/v2/?",
+      "dest": "/v2.html",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'sha256-+UseDk+cRKjABLgIzkB8bboFBTbGkixf4zZHOwk9BLE=' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://preprod.koios.rest; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       }
     },
     {

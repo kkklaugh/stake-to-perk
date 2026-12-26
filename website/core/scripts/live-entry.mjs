@@ -1,3 +1,4 @@
+import {nativeHandoffRoute} from './native-handoff.mjs';
 import {createBootstrapParent,PATH as nativeBootstrapProbePath} from './native-bootstrap-probe.mjs';
 import {reviewedBootstrapParentPin} from './native-bootstrap-probe-pins.mjs';
 import {parentChainReadPath,createParentChainRead,nativeEvergreenRoute} from './parent-chain-read.mjs';
@@ -24,7 +25,7 @@ export default {async fetch(req,env,ctx){
   return proof?proof(req):Response.json({code:'probe-off'},{status:404,headers:{'cache-control':'no-store'}});
  }
  if(url.pathname===parentChainReadPath)return createParentChainRead()(req);
- if(nativeEvergreenRoute.test(url.pathname))return evergreen(req);
+ if(nativeHandoffRoute.test(url.pathname)||nativeEvergreenRoute.test(url.pathname))return evergreen(req);
  if(walletPreparationPath.test(url.pathname)||payWalletPath.test(url.pathname)||partnerPath.test(url.pathname)||autopayPath.test(url.pathname))return evergreen(req);
  
  if (/^\/api\/v2\/evergreen(?:\/(?:challenge|prove|position|positions|quote|assemble|access-check|merchant-revenue|public-profile|pay-(?:quote|assemble|confirm|status|positions|access-check|portfolio-revoke)))?$/.test(url.pathname)) return evergreen(req);

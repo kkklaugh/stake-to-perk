@@ -1,3 +1,4 @@
+import {createNativeHandoff} from './native-handoff.mjs';
 import {walletPreparationPath,validPreparationRows,createWalletPreparationApi,preparationBlocks} from './wallet-preparation-api.mjs';
 import {payWalletPath,createPayWalletApi,createPayWalletAccounting,validPayWalletRows} from './pay-wallet-api.mjs';
 import {autopayPath,createAutopayApi,createAutopayAccounting,validAutopayRows,validAutopayRevenue} from './autopay-api.mjs';
@@ -23,7 +24,7 @@ function validPaySessions(sessions) {
     new Set(sessions.map(row => row.id)).size === sessions.length);
 }
 
-async function jsonBody(req) {
+async function jsonBody(req,limit=maxBody) {
   if (req.headers.get('content-type')?.split(';')[0] !== 'application/json' || !req.body) throw Error('body');
   const reader = req.body.getReader();
   const parts = [];
@@ -31,7 +32,7 @@ async function jsonBody(req) {
   for (;;) {
     const {value,done} = await reader.read();
     if (done) break;
-    if ((size += value.length) > maxBody) { await reader.cancel(); throw Error('body'); }
+    if ((size += value.length) > limit) { await reader.cancel(); throw Error('body'); }
     parts.push(value);
   }
   const raw = JSON.parse(Buffer.concat(parts).toString('utf8'));
@@ -64,7 +65,7 @@ export function checkEvergreenState(state) {
   return state;
 }
 
-export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess,nativeStakeQuoteAllowed=false}) {
+export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,partnerConfig=[],autopayFactory,legacyAutopayFactory,keeperAccess,keeperNamespace,enrollmentAllowed=()=>true,allowLegacyManualForMigrationFixture=false,walletFactory,walletConfig,walletKeeperAccess,walletDeploymentSha,preparationRuntime,nativeTermsAccess,nativeStakeQuoteAllowed=false,nativeHandoffConfig}) {
   const mac = (purpose,data) => createHmac('sha256',secret).update(version+':'+purpose+':').update(data).digest();
   const shopId = identity => mac('shop',identity.payment).toString('hex').slice(0,32);
   const seal = (purpose,payload) => {
@@ -200,6 +201,18 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     return reject('busy',409);
   }
 
+  const handoffReadOnly=(input,origin)=>readPaySession(input,origin)?.nativeReadOnly===true;
+  const nativeHandoff=nativeHandoffConfig&&createNativeHandoff({enabled:true,clock,seal,open,verifyProof,consume,reply,reject,snapshot:nativeHandoffConfig.snapshot,issuer:nativeHandoffConfig.issuer,
+    readPortfolio:async (input,origin)=>handoffReadOnly(input,origin)&&allowsPayPortfolio(input,origin,(await read()).state),
+    issuePortfolio:({claim,state,address,origin})=>{
+      const now=clock(),active=(state.paySessions??[]).filter(row=>row.expires>now);
+      if(active.length>=maxPaySessions)return {error:'portfolio-capacity',status:429};
+      const accessPassExpiresAt=now+30*60*1000;
+      const session={id:claim.nonce,expires:accessPassExpiresAt};
+      const accessPass=seal('pay-portfolio',{...session,origin,address,nativeReadOnly:true});
+      return {paySessions:[...active,session],reply:reply({address,accessPass,accessPassExpiresAt,readOnly:true})};
+    }});
+
   const autopayChain=autopayFactory&&autopayFactory(mac);
   const legacyAccounting=createAutopayAccounting({autopay:autopayChain,legacyAutopay:legacyAutopayFactory&&legacyAutopayFactory(mac),mac});
   const manualBlocks=(state,shop,member)=>manualPayBlocks(state,shop,member,mac,clock());
@@ -235,12 +248,21 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
 
   return async function evergreen(req) {
     const url = new URL(req.url);
+    if(/^\/api\/v2\/evergreen\/native-handoff-(?:terms|start|redeem|snapshot)$/.test(url.pathname)){
+      if(!nativeHandoff||url.search)return reject('native-handoff-unavailable',503);
+      const action=url.pathname.split('/').at(-1);
+      if(action==='native-handoff-terms')return req.method==='GET'?nativeHandoff(action,{},url.origin):reject('method',405);
+      if(req.method!=='POST'||req.headers.get('origin')!==url.origin||req.headers.get('sec-fetch-site')!=='same-origin'||req.headers.get('sec-fetch-mode')!=='cors')return reject('origin',403);
+      let input;try{const len=req.headers.get('content-length');if(len!==null&&(!/^\d+$/.test(len)||Number(len)>20000))throw Error('size');input=await jsonBody(req,20000);}catch{return reject('bad-request');}
+      try{return await nativeHandoff(action,input,url.origin);}catch{return reject('native-handoff-unavailable',503);}
+    }
     const preparationRoute=walletPreparationPath.exec(url.pathname);
     if(preparationRoute){
       if(!preparationApi)return reject('wallet-preparation-disabled',503);
       if(req.method!=='POST')return reject('method',405);
       if(req.headers.get('origin')!==url.origin)return reject('origin',403);
       let input;try{input=await jsonBody(req);}catch{return reject('bad-request');}
+      if(handoffReadOnly(input,url.origin))return reject('native-handoff-read-only',403);
       return preparationApi(preparationRoute[1],input,url.origin);
     }
     const walletRoute=payWalletPath.exec(url.pathname);
@@ -252,6 +274,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
       if(method==='GET')return walletApi(action,{},url.origin);
       if(req.headers.get('origin')!==url.origin)return reject('origin',403);
       let input;try{input=await jsonBody(req);}catch{return reject('bad-request');}
+      if(handoffReadOnly(input,url.origin)&&!['positions','status'].includes(action))return reject('native-handoff-read-only',403);
       const keeper=walletKeeperAccess?.(req,url.origin)===true;
       if(keeper&&(typeof walletDeploymentSha!=='string'||!/^[a-f0-9]{40}$/.test(walletDeploymentSha)))return reject('wallet-unavailable',503);
       const response=await walletApi(action,input,url.origin,keeper);
@@ -271,6 +294,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
       if (req.headers.get('origin')!==url.origin) return reject('origin',403);
       let input;
       try {input=await jsonBody(req);} catch {return reject('bad-request');}
+      if(handoffReadOnly(input,url.origin)&&!['positions','status'].includes(action))return reject('native-handoff-read-only',403);
       return autopay(action,input,url.origin);
     }
     if(partnerPath.test(url.pathname))return partnerApi(req);
@@ -292,7 +316,7 @@ export function createEvergreen({store,secret,verifyProof,chain,clock=Date.now,p
     let input;
     try { input = await jsonBody(req); } catch { return reject('bad-request'); }
     try {
-      if (payAction.test(action)) return await pay.handle(action,input,url.origin);
+      if (payAction.test(action)){if(handoffReadOnly(input,url.origin)&&!['pay-positions','pay-status','pay-access-check'].includes(action))return reject('native-handoff-read-only',403);return await pay.handle(action,input,url.origin);}
       if (action === 'challenge') {
         const {operation,address} = input;
         if (!['register','publish','unlist','profile','access','pay-access','pay-portfolio'].includes(operation) || !walletIdentity(address)) return reject('bad-request');

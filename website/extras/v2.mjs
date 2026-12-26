@@ -9,6 +9,7 @@ import {bindSlideSign} from '/slide-sign.mjs';
 import {walletProviderID,prepareHostedWallet,getHostedWalletProvider,clearHostedConnection} from '/google/google-wallet.mjs';
 import {WalletSession} from '/wallet.mjs';
 import {nativeWalletAvailable,nativeWalletId,getNativeWalletProvider,clearNativeConnection,focusNativeConnection} from '/native-wallet-bridge.mjs';
+import {createNativeHandoffClient} from '/native-wallet-handoff.mjs';
 import {mergeWitness} from '/parity/merge-witness.mjs';
 import {assertAssembledPreview,assertAutopayQuoteRisk,assertPinnedAutopayTerms,assertAutopayWalletIntent} from '/autopay-assemble-guard.mjs';
 import {memberFeeScheme,memberFeeTerms,memberFeeRecord,memberFeeBudget,validMemberFeeOpenQuote,validMemberFeeCancelQuote,memberFeePosition} from '/v2.member-fee.mjs';
@@ -63,6 +64,7 @@ const copy = {
   nativeProofTimeoutNote:['使用原有 Passkey 重新連接即可，不需建立新錢包。','Reconnect with your existing passkey. Do not create a new wallet.'],
   nativeProofReconnect:['重新連接','Reconnect'],
   nativeProofClosed:['錢包連線已中斷','Wallet connection closed'],
+  nativeSameTabReturning:['正在完成錢包登入…','Finishing wallet sign-in…'],nativeSameTabFailed:['登入未完成，請用原本的 Google 帳號與 Passkey 重新連接。','Sign-in was not completed. Reconnect using your original Google account and passkey.'],nativeSameTabReadOnly:['目前為唯讀測試錢包，尚未開放交易。','This test wallet is read-only; transactions are not enabled.'],nativeSameTabSwitch:['切換 Google 帳號','Switch Google account'],nativeSameTabLabel:['Google 錢包 · 唯讀','Google wallet · read-only'],
   payEventExpiry:['會員資格到期日','Membership expires'],payEventPending:['付款待確認','Payment pending'],payEventActive:['會員付款已確認','Membership payment confirmed'],
 
   payRevenueTitle:['Pay 已確認收款','Confirmed Pay receipts'],payRevenueNote:['累計鏈上確認的直接付款，不包含質押本金或手續費。','Cumulative confirmed direct payments, excluding stake principal and network fees.'],
@@ -557,6 +559,8 @@ async function request(path,body) {
   if (path.startsWith(API) && (result.network!=='preprod'||result.version!==version)) throw Error('version');
   return result;
 }
+const nativeHandoff=createNativeHandoffClient({request});
+let nativeSameTabReady=false;
 const statusKey=error=>Object.hasOwn(copy,error?.code??'')?error.code:['TimeoutError','AbortError'].includes(error?.name)?'request-timeout':'error';
 
 function refreshState(id,loading,disabled=false) {
@@ -1198,6 +1202,7 @@ function clearWallet(state) {
   closePayMethod();
   clearHostedConnection();
   clearNativeConnection();
+  nativeHandoff.clear();
   walletState=state;
   memberState=creatorState='noWallet';
   merchantChain=observed=quote=receipt=receiptState=null;membershipGroups=[];receiptArchive=[];payMemberships=[];autopayPositions=[];portfolioPass=null;portfolioExpiry=0;portfolioAuthorizing=false;payMemberState='noWallet';payPositionRequest++;applyPayProfile(null);
@@ -1213,19 +1218,29 @@ async function recheck(active,generationAtStart=generation) {
   catch { if(generationAtStart===generation) clearWallet('changed'); return false; }
   return generationAtStart===generation && session.current===active;
 }
-async function connect(providerId) {
+async function connect(providerId,options={}) {
+  const completed=options.completed??null;
   clearWallet('connecting');
   const token=generation;
   const native=providerId===nativeWalletId;
+  if(native&&!completed&&nativeSameTabReady){
+    try{await nativeHandoff.begin(view,{switchWallet:options.switchWallet===true});}catch{if(token===generation)clearWallet('nativeSameTabFailed');}
+    return;
+  }
   const hosted=providerId===walletProviderID;
-  const result=await session.connect(native?{[nativeWalletId]:getNativeWalletProvider()}:hosted?{[walletProviderID]:getHostedWalletProvider()}:window.cardano,providerId);
+  const result=await session.connect(native?{[nativeWalletId]:completed?nativeHandoff.provider(completed):getNativeWalletProvider()}:hosted?{[walletProviderID]:getHostedWalletProvider()}:window.cardano,providerId);
   if (token!==generation) return;
   if (!session.current) {
+    if(completed)void request(API+'/pay-portfolio-revoke',{wallet:{networkId:0,changeAddress:completed.address},accessPass:completed.accessPass}).catch(()=>{});
     clearWallet({denied:'denied','wrong-network':'wrong',missing:'missing','chain-unavailable':'nativeChainUnavailable'}[result.state]??(hosted||native?'googleFailed':'error'));
     return;
   }
   if (!walletIdentity(session.current.address)) { clearWallet('wrong'); return; }
   walletState='connected';
+  if(completed){
+    if(session.current.address!==completed.address){clearWallet('nativeSameTabFailed');return;}
+    portfolioPass=completed.accessPass;portfolioExpiry=completed.accessPassExpiresAt;payMemberState='checking';nativeProofPhase='';
+  }
   try{
     const stored=JSON.parse(localStorage.getItem(profileStorageKey()));
     if(merchantId.test(stored?.id??'')&&typeof stored.name==='string'&&Array.isArray(stored.offers)&&typeof stored.public==='boolean')applyProfile(stored);
@@ -1252,14 +1267,15 @@ async function connect(providerId) {
   void syncPublicProfile(session.current);
   // Wallet consent precedes one address-bound, read-only identity signature.
   // Never issue another signature automatically on navigation or polling.
-  if(native){nativeProofPhase='ready';payMemberState='auth';render();}else await authorizePayPortfolio();
+  if(completed){nativeProofPhase='';render();await readPayPositions();if(revenueTab)await readRevenue();}
+  else if(native){nativeProofPhase='ready';payMemberState='auth';render();}else await authorizePayPortfolio();
   if(token!==generation||!session.current)return;
   if(merchantPage&&revenueTab&&!validPortfolio())void readRevenue();
   if (receipt) void checkReceipt();
   if(choice&&!merchantPage&&receiptState!=='awaiting')choose(choice.merchant,choice.tier,choice.mode);
 }
 const useNative=nativeWalletAvailable();
-const walletUi=walletControls({session,connect,t,hosted:useNative?{id:nativeWalletId,prepare:async()=>true}:{id:walletProviderID,prepare:prepareHostedWallet},legacyHosted:useNative?{id:walletProviderID,prepare:prepareHostedWallet}:null,
+const walletUi=walletControls({session,connect,t,hosted:useNative?{id:nativeWalletId,prepare:async()=>{nativeSameTabReady=await nativeHandoff.available();return true;}}:{id:walletProviderID,prepare:prepareHostedWallet},legacyHosted:useNative?{id:walletProviderID,prepare:prepareHostedWallet}:null,nativeSameTab:()=>nativeSameTabReady&&!!nativeHandoff.previousOwner(),
   disconnect:()=>clearWallet('noWallet'),recheck});
 const v3Context=()=>session.current?{active:session.current,accessPass:validPortfolio()?portfolioPass:null,snapshot:options=>session.snapshot(options??{identityOnly:true}),sign:(cbor,options)=>session.sign(cbor,options),submit:cbor=>{const active=session.current;if(!active)throw Error('wallet-changed');return active.api.submitTx(cbor);}}:null;
 // This lazy-loaded guard exists only when the audited V3 build is present.
@@ -1353,6 +1369,7 @@ async function readPayDirectory(foreground=false){return readDirectory(foregroun
 async function authorizePayPortfolio(){
   if(!session.current||portfolioAuthorizing||busy)return;
   if(validPortfolio()){void readPayPositions();return;}
+  if(session.current.api.nativeHandoffReadOnly){clearWallet('nativeSameTabFailed');$('wallet-toggle').click();return;}
   const token=generation,native=session.current.id===nativeWalletId;
   portfolioAuthorizing=true;payMemberState='checking';
   if(native){nativeProofPhase='challenge';stopNativeProofTimer();nativeProofDeadline=Date.now()+90000;nativeProofTimer=setTimeout(()=>{if(token===generation)expireNativeProof();},90000);}render();
@@ -1412,6 +1429,7 @@ function choose(merchant,tier,mode='stake') {
   window.history.replaceState(null,'',next);
   render();
   if (!session.current) { pendingChoice={merchant,tier,mode};$('wallet-toggle').click(); return; }
+  if(session.current.api.nativeHandoffReadOnly){feedback='nativeSameTabReadOnly';render();return;}
   if(mode==='stake'&&observed?.positions.length){feedback='already-subscribed';render();return;}
   if(mode==='pay'&&payMemberships.some(p=>p.shop===merchant&&p.pendingTxHash)){feedback='pay-pending';render();void readPayPositions();return;}
   const selected=(mode==='pay'?payListings:listings).find(x=>x.id===shop)?.offers.find(x=>x.id===tier);
@@ -1494,6 +1512,7 @@ async function run(task,{showWait=true}={}) {
   }
 }
 async function prove(operation,params={},mode='stake') {
+  if(session.current?.api.nativeHandoffReadOnly){feedback='nativeSameTabReadOnly';render();return;}
   const endpoint=API;
   return run(async active=>{
     const {changeAddress:address}=await session.snapshot({identityOnly:true});
@@ -1543,6 +1562,7 @@ async function prove(operation,params={},mode='stake') {
   });
 }
 async function prepare(input) {
+  if(session.current?.api.nativeHandoffReadOnly){feedback='nativeSameTabReadOnly';render();return;}
   if (receiptState==='awaiting'||busy) return;
   if(input.action==='pay'||input.action==='autopay-open'&&(!memberFeeTerms(autopayConfig)||autopayConfig.enrollmentOpen!==true)){
     feedback='autopay-enrollment-paused';render();return;
@@ -1805,6 +1825,18 @@ $('setting-zh').onclick=()=>{if(language)$('language').click();};
 $('setting-en').onclick=()=>{if(!language)$('language').click();};
 $('setting-wallet').onclick=()=>$('wallet-toggle').click();
 render();
+if(useNative&&nativeHandoff.pending()){
+ const returningGeneration=generation;
+ walletState='nativeSameTabReturning';render();
+ void (async()=>{try{
+   const completed=await nativeHandoff.resume();
+   if(returningGeneration!==generation){if(completed)void request(API+'/pay-portfolio-revoke',{wallet:{networkId:0,changeAddress:completed.address},accessPass:completed.accessPass}).catch(()=>{});return;}
+   if(!completed)throw Error('no handoff');
+   nativeSameTabReady=true;
+   if(completed.view==='subscriptions')setView('subscriptions',{push:false});
+   await connect(nativeWalletId,{completed});
+ }catch{if(returningGeneration===generation)clearWallet('nativeSameTabFailed');}})();
+}
 syncPullRefresh=bindPullRefresh({media:mobileChromeMedia,indicator:$('v2-pull-indicator'),
   header:document.querySelector('body>header'),surface:document.querySelector('main.shell-main'),status:$('v2-pull-status'),text:t,getAction:pullAction});
 
