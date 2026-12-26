@@ -13,7 +13,7 @@ const show=(id,yes)=>{$(id).hidden=!yes;};
 const status=s=>{$('status').textContent=s;};
 const sections=['login','new','restore','protect','unlock','ready','passkey-create','passkey-migrate','passkey-use','passkey-confirm','passkey-revoke'];
 let identity=null,handle=null,envelope=null,version=0,busy=false,pendingUnlock=null,reviewCancel=null,previouslyUnlocked=false;
-let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null,passkeyDirectory=null,devicePromptOpen=false,passkeyTimer=null;
+let passkeys=[],passkeyClient=null,registration=null,passkeyAbort=null,authViaPasskey=false,recoveryTimer=null,passkeyDirectory=null,devicePromptOpen=false,passkeyTimer=null,deferredStatus=null;
 function hideRecovery(){clearTimeout(recoveryTimer);recoveryTimer=null;$('recovery-display').value='';show('advanced-export',false);}
 const clearSecrets=()=>{for(const id of ['phrase','confirm','restore-phrase','pass','pass2','unlock-pass','legacy-pass','legacy-phrase'])$(id).value='';hideRecovery();};
 function lockUi(){version++;reviewCancel?.();passkeyAbort?.abort();passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);registration=null;authViaPasskey=false;handle=null;pendingUnlock?.prf?.fill(0);pendingUnlock=null;clearSecrets();$('backup-file').value='';$('legacy-file').value='';$('address').textContent='';show('ready',false);}
@@ -76,7 +76,24 @@ function selectedCredential(){
  const id=$('passkey-select').value;
  if(!passkeys.some(c=>c.id===id))throw Error('passkey-not-registered');return id;
 }
-function passkeyGuard(v,old){return async()=>{const x=await ensureCurrent(v,old);if(!x.passkeysEnabled||document.hidden)throw Error('passkey-paused');return x;};}
+function passkeyGuard(v,old){
+ const signal=passkeyAbort?.signal;
+ return async()=>{
+  // Some platform prompts temporarily hide Safari. Let the native prompt
+  // complete, then allow a short bounded interval for foreground return,
+  // without decrypting/creating a wallet or sending proof while hidden.
+  if(document.hidden){
+   status('Return to this wallet page to continue device verification.');
+   await new Promise(resolve=>{let timer;const finish=()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',visible);signal?.removeEventListener('abort',finish);resolve();};const visible=()=>{if(!document.hidden)finish();};timer=setTimeout(finish,5000);document.addEventListener('visibilitychange',visible);signal?.addEventListener('abort',finish,{once:true});if(!document.hidden||signal?.aborted)finish();});
+  }
+  signal?.throwIfAborted();
+  if(document.hidden)throw Error('passkey-focus-required');
+  const x=await ensureCurrent(v,old);
+  if(!x.passkeysEnabled)throw Error('passkey-paused');
+  if(document.hidden)throw Error('passkey-focus-required');
+  return x;
+ };
+}
 function beginPasskeyOperation(){
  passkeyAbort?.abort();clearTimeout(passkeyTimer);
  passkeyAbort=new AbortController();const pending=passkeyAbort;
@@ -126,7 +143,16 @@ async function start(){
   }
  }catch{render('login');status('Wallet identity unavailable. Retry when the service is restored.');}
 }
-function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;const message=e?.message==='passkey-prf-unsupported'?'This passkey provider does not support secure wallet encryption. Try another supported device/browser. No wallet was replaced.':['NotAllowedError','AbortError','TimeoutError'].includes(e?.name)?'Device verification did not complete. Cancel any remaining provider prompt, return here, and try another supported provider or a direct phone browser. No wallet was replaced.':'Could not verify this passkey or wallet. Reconnect and check the existing wallet before retrying.';if(!document.hidden){await start();status(message);}else lock();}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
+function passkeyError(e){
+ const code=e?.message;
+ if(code==='passkey-prf-unsupported')return 'This provider did not return secure wallet encryption data. Try a supported passkey provider on this device. No wallet was replaced.';
+ if(code==='existing-wallet-backup-required')return 'This device does not have your original wallet backup. Import the encrypted backup and enter its passphrase, or enter the original 24 recovery words. A password alone cannot restore a wallet.';
+ if(code==='invalid-recovery'||code==='wrong-account-wallet'||code==='legacy-wallet-proof-failed')return 'The original backup, recovery words or passphrase did not unlock the wallet already bound to this account. Check them privately. Your existing wallet was not changed.';
+ if(code==='passkey-focus-required')return 'Return to the wallet page after Face ID or your device prompt, then retry. No wallet was changed.';
+ if(['NotAllowedError','AbortError','TimeoutError'].includes(e?.name))return 'Device verification did not complete. Cancel any remaining provider prompt, return here, and try another supported provider or a direct phone browser. No wallet was replaced.';
+ return 'Could not verify this passkey or wallet. Reconnect and check the existing wallet before retrying.';
+}
+function run(fn){if(busy)return;busy=true;for(const x of document.querySelectorAll('button'))x.disabled=true;void fn().catch(async e=>{clearSecrets();if(identity?.passkeysEnabled===true){registration=null;const message=passkeyError(e);if(!document.hidden){await start();status(message);}else{lock();deferredStatus=message;}}else status('Could not verify this action. Check the recovery words/passphrase and retry, or sign out and reconnect.');}).finally(()=>{passkeyAbort=null;clearTimeout(passkeyTimer);passkeyTimer=null;devicePromptOpen=false;show('cancel-device-prompt',false);busy=false;for(const x of document.querySelectorAll('button'))x.disabled=false;});}
 $('retry-login').onclick=()=>run(start);
 $('google').onclick=()=>run(async()=>{if(window.opener)throw Error('standalone-sign-in-required');const r=await api('oauth/start',{});const u=new URL(r.url);if(u.origin!=='https://accounts.google.com')throw Error('oauth-origin');location.assign(u.href);});
 $('save').onclick=()=>run(async()=>{
@@ -189,7 +215,7 @@ async function startPasskey(mode){
  await current();
  registration={mode,flow,old,oldId,version:v};
  show('legacy-confirm',mode==='legacy');show('legacy-pass-label',!!envelope&&envelope.address===old.address);
- $('passkey-confirm-note').textContent=mode==='additional'?'Confirm the new backup passkey, then verify your existing passkey.':mode==='legacy'?'Confirm this new passkey, then verify the existing wallet.':'Confirm the passkey to create and protect your wallet.';
+ $('passkey-confirm-note').textContent=mode==='additional'?'Confirm the new backup passkey, then verify your existing passkey.':mode==='legacy'?'Enter the original backup first, then confirm this new passkey.':'Confirm the passkey to create and protect your wallet.';
  render('passkey-confirm');status('Complete one more device verification to finish.');
 }
 $('create-passkey').onclick=()=>run(()=>startPasskey('new'));
@@ -201,21 +227,34 @@ $('cancel-passkey').onclick=()=>run(start);
 $('legacy-file').onchange=()=>run(async()=>{const file=$('legacy-file').files?.[0];if(!file||file.size>4096||!identity?.bound)throw Error('invalid-backup');const x=JSON.parse(await file.text());if(x.subject!==identity.subject||x.address!==identity.address)throw Error('wrong-account-wallet');envelope=x;$('legacy-file').value='';show('legacy-pass-label',true);status('Existing encrypted backup loaded. Enter its passphrase once.');});
 $('confirm-passkey').onclick=()=>run(async()=>{
  const reg=registration;if(!reg||reg.version!==version)throw Error('registration-expired');
- const {old,flow,mode,oldId}=reg,signal=beginPasskeyOperation(),current=passkeyGuard(reg.version,old);
- async function entropyProvider(){
-  if(mode==='new')return generateRecoveryEntropy();
-  if(mode==='additional')return passkeyClient.unlockEntropy({id:oldId,identity:old,current,signal});
-  const words=$('legacy-phrase').value.trim(),password=$('legacy-pass').value;clearSecrets();
-  if(words)return recoveryEntropy(words);
-  if(!envelope||!password)throw Error('existing-wallet-proof-required');
-  return openLegacyRecoveryEntropy({envelope,subject:old.subject,password,expectedAddress:old.address});
+ const {old,flow,mode,oldId}=reg;
+ let words='',password='',legacyBackup=null;
+ if(mode==='legacy'){
+  words=$('legacy-phrase').value.trim();password=$('legacy-pass').value;legacyBackup=envelope;
+  // Keep the provisional enrollment available while asking for a missing
+  // backup: no additional device prompt or server call is needed yet.
+  if(!words&&(!legacyBackup||!password)){status(passkeyError(Error('existing-wallet-backup-required')));return;}
+  // Capture once in this bounded local operation, never in storage. Clear
+  // DOM immediately. Native OS dialogs can temporarily hide the page.
+  clearSecrets();
  }
- const result=await passkeyClient.finishRegistration({flow,identity:old,current,entropyProvider,signal});
- await current();registration=null;clearSecrets();
- // Force fresh server read and actual passkey restore for later access;
- // no address is changed and the old encrypted backup is never overwritten.
- await start();
- status(mode==='additional'?'Backup passkey added. Verify recovery on another device before funding.':'Passkey wallet created or upgraded. Unlock with your passkey; verify recovery on another device before funding.');
+ const signal=beginPasskeyOperation(),current=passkeyGuard(reg.version,old);
+ try{
+  async function entropyProvider(){
+   if(mode==='new')return generateRecoveryEntropy();
+   if(mode==='additional')return passkeyClient.unlockEntropy({id:oldId,identity:old,current,signal});
+   try{
+    if(words)return recoveryEntropy(words);
+    return await openLegacyRecoveryEntropy({envelope:legacyBackup,subject:old.subject,password,expectedAddress:old.address});
+   }catch{throw Error('legacy-wallet-proof-failed');}
+  }
+  const result=await passkeyClient.finishRegistration({flow,identity:old,current,entropyProvider,signal});
+  await current();registration=null;clearSecrets();
+  // Force fresh server read and actual passkey restore for later access;
+  // no address is changed and the old encrypted backup is never overwritten.
+  await start();
+  status(mode==='additional'?'Backup passkey added. Verify recovery on another device before funding.':'Passkey wallet created or upgraded. Unlock with your passkey; verify recovery on another device before funding.');
+ }finally{words='';password='';legacyBackup=null;}
 });
 $('unlock-passkey').onclick=()=>run(async()=>{
  const old=identity,v=version,id=selectedCredential(),signal=beginPasskeyOperation(),current=passkeyGuard(v,old);
@@ -262,6 +301,6 @@ $('confirm-revoke').onclick=()=>run(async()=>{
 addEventListener('pagehide',lock);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){reviewCancel?.();if(devicePromptOpen){clearSecrets();}else if(passkeyAbort&&!passkeyAbort.signal.aborted){lock();}else if(!handle){lock();}else{clearSecrets();$('backup-file').value='';}}
- else if(!handle&&!busy)void start();
+ else if(!handle&&!busy)void start().then(()=>{if(deferredStatus){status(deferredStatus);deferredStatus=null;}});
 });
 void start();
