@@ -10,7 +10,9 @@ const parentEnv={VERCEL_PROJECT_ID:PARENT_PROJECT,VERCEL_ENV:'preview',VERCEL_DE
 const signerEnv={VERCEL_PROJECT_ID:SIGNER_PROJECT,VERCEL_ENV:'production',VERCEL_DEPLOYMENT_ID:signerDeploymentId,VERCEL_URL:signerHost,DYAD_NATIVE_BOOTSTRAP_PROBE_ENABLED:'1',DYAD_NATIVE_BOOTSTRAP_PROBE_SECRET:key,DYAD_NATIVE_BOOTSTRAP_TRIGGER_SECRET:trigger,DYAD_NATIVE_SIGNING_ENABLED:'1'};
 const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048}),jwk={...publicKey.export({format:'jwk'}),kid:'fixture',use:'sig',alg:'RS256'};
 const jwt=changes=>{const t=Math.floor(now/1000),claims={iss:'https://oidc.vercel.com/'+parentPin.ownerSlug,aud:AUDIENCE,sub:'owner:'+parentPin.ownerSlug+':project:'+parentPin.signerProjectSlug+':environment:production',owner:parentPin.ownerSlug,owner_id:parentPin.ownerId,project:parentPin.signerProjectSlug,project_id:SIGNER_PROJECT,deployment_id:signerDeploymentId,environment:'production',iat:t,nbf:t,exp:t+3600,...changes};const h=Buffer.from(JSON.stringify({typ:'JWT',alg:'RS256',kid:'fixture'})).toString('base64url'),b=Buffer.from(JSON.stringify(claims)).toString('base64url'),m=h+'.'+b;return m+'.'+sign('RSA-SHA256',Buffer.from(m),privateKey).toString('base64url');};
-assert.equal(reviewedBootstrapSignerPin,null);assert.equal(reviewedBootstrapParentPin,null);
+assert.equal(reviewedBootstrapSignerPin,null);
+assert.deepEqual(reviewedBootstrapParentPin,{enabled:true,source:SOURCE,ownerSlug:'uni-ser-vity',ownerId:'team_6rs1KeTK7oIfAiubUPSel9pp',signerProjectSlug:'dyad-native-wallet-preprod',signerDeploymentId:'dpl_49BgL4WHEZsxJ8MRSdCQaqHcG5wd'});
+assert.equal(createBootstrapParent({env:{},pin:reviewedBootstrapParentPin}),null);
 let mode='ok',calls=0,jwks=0;
 const parent=createBootstrapParent({env:parentEnv,pin:parentPin,now:()=>now,fetcher:async(url,opts)=>{jwks++;assert.equal(url,'https://oidc.vercel.com/uni-ser-vity/.well-known/jwks');assert.equal(opts.redirect,'error');return Response.json({keys:[jwk]});}});
 assert.equal(createBootstrapParent({env:parentEnv,pin:null}),null);
@@ -25,4 +27,12 @@ mode='exchange-denied';assert.equal((await signer(request({challenge:rand(),issu
 mode='bad-audience';assert.equal((await signer(request({challenge:rand(),issuedAt:now}))).status,403);assert.equal(calls,2);assert.equal(jwks,1);
 mode='tamper';assert.equal((await signer(request({challenge:rand(),issuedAt:now}))).status,403);assert.equal(calls,3);
 
+// Exercise the exact actual reviewed non-secret peer pin with a wholly
+// synthetic signer JWT/JWKS. Never obtain or use real Vercel credentials.
+const actualPin=reviewedBootstrapParentPin;
+const actualParent=createBootstrapParent({env:parentEnv,pin:actualPin,now:()=>now,fetcher:async()=>Response.json({keys:[jwk]})});
+let actualTokenId=actualPin.signerDeploymentId;
+const actualSigner=createBootstrapSigner({env:{...signerEnv,VERCEL_DEPLOYMENT_ID:actualPin.signerDeploymentId},pin:signerPin,now:()=>now,getTrustedSourceToken:async()=>'fixture.trusted.sig',getAudienceToken:async()=>jwt({owner_id:actualPin.ownerId,deployment_id:actualTokenId}),fetcher:async(url,opt)=>actualParent(new Request(url,{method:opt.method,headers:opt.headers,body:opt.body}))});
+const verifiedActual=await actualSigner(request({challenge:rand(),issuedAt:now}));assert.equal(verifiedActual.status,200);assert.equal((await verifiedActual.json()).signerDeploymentId,actualPin.signerDeploymentId);
+actualTokenId='dpl_5oMwDeJrkuWn1Hyd3DLNb3D7gSrU';assert.equal((await actualSigner(request({challenge:rand(),issuedAt:now}))).status,403);
 console.log('Bootstrap proof-only integrated nofund: real synthetic RSA exact signer deployment/audience, independent HMAC trigger/probe/response, actual self metadata/zero flags, wrong role/host/route/secret/replay/claim/response denied, exchange failure no fallback, no wallet/DB/tx code PASS');
