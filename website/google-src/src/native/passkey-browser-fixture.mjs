@@ -33,7 +33,7 @@ const managementStore={
  async state(s,now){const rows=await store.list(s.subject),v=verified.get(s.sessionId),isVerified=!!v&&live(s)&&v.expires>now&&rows.some(x=>x.id===v.id&&x.recoveryVerified);
   return {recoveryReady:rows.filter(x=>x.recoveryVerified).length>=2,stateVersion:stateVersion(rows),passkeySessionVerified:isVerified,passkeyVerifiedCredentialId:isVerified?v.id:null,passkeyVerificationVersion:isVerified?v.version:null};},
  async recordRecovery(s,f,now){if(!live(s)||revoked.has(f.credentialId)||credentials.get(f.credentialId)?.subject!==s.subject)return false;recovered.add(f.credentialId);verified.set(s.sessionId,{id:f.credentialId,version:f.id,expires:Math.min(now+120000,s.expires)});return true;},
- createRevokeFlow:(f,now)=>store.createFlow(f,now),
+ async createRevokeFlow(f,now){const rows=await store.list(f.subject);if(stateVersion(rows)!==f.stateVersion||f.credentialId===f.targetId||!rows.some(x=>x.id===f.targetId)||!rows.some(x=>x.id===f.credentialId&&x.recoveryVerified))return false;return store.createFlow(f,now);},
  consumeRevokeFlow:(s,id,phase,now)=>store.consumeFlow(s,id,phase,now),
  async revoke(s,f,now){const rows=await store.list(s.subject);if(!live(s)||stateVersion(rows)!==f.stateVersion||f.credentialId===f.targetId||!rows.some(x=>x.id===f.targetId)||!rows.some(x=>x.id===f.credentialId&&x.recoveryVerified))return false;
   revoked.add(f.targetId);for(const [cookie,item] of sessions)if(item.subject===s.subject){sessions.delete(cookie);verified.delete(item.sessionId);}
