@@ -35,6 +35,7 @@ node checks/v3-pay-wallet-actions.mjs
 node checks/v3-pay-wallet-ledger.mjs
 node checks/parent-chain-read.mjs
 node checks/native-bootstrap-probe.mjs
+node checks/native-bootstrap-preview-wrapper.mjs
 
 node --experimental-transform-types checks/pay-wallet-v3.mjs
 node --experimental-transform-types checks/pay-wallet-v3-adversarial.mjs
